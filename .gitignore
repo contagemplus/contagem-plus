@@ -1,0 +1,13 @@
+node_modules/
+.next/
+coverage/
+.DS_Store
+*.log
+*.tsbuildinfo
+*.bak
+*.tmp
+*.old
+*.orig
+*~
+.env*
+!.env.example

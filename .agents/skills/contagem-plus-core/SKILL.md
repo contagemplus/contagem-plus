@@ -1,0 +1,54 @@
+---
+name: contagem-plus-core
+description: >-
+  Orienta sobre a arquitetura e regras de negócio fundamentais do aplicativo Contagem+.
+  Triggers automatically when developing core features, analyzing business rules 
+  (units, members, families, attendance, permissions), planning data migrations, 
+  or integrating new modules to the Contagem+ Stake Base.
+---
+
+# Contagem+ Core: Arquitetura e Regras de Negócio
+
+Esta skill orienta o agente sobre a arquitetura e as regras de negócio do Contagem+. 
+O aplicativo (PWA em Next.js) atende necessidades de liderança e acompanhamento de Estacas, Unidades, Membros e Frequência.
+
+## 1. Princípios de Atuação do Agente
+- **Referências Documentais (Leia quando necessário):**
+  - [Regras de Negócio](file:///c:/Users/Cervantes%20BHZ/Desktop/CONTAGEM%20PLUS/contagem+/docs/regras_negocio.md)
+  - [Design System](file:///c:/Users/Cervantes%20BHZ/Desktop/CONTAGEM%20PLUS/contagem+/lib/design-system/README.md)
+  - [Plano de Evolução](file:///c:/Users/Cervantes%20BHZ/Desktop/CONTAGEM%20PLUS/contagem+/docs/PLANO_EVOLUCAO_CONTAGEM_PLUS.md)
+- **Autonomia Flexível:** As regras desta skill são fortes recomendações para manter o escopo, mas **não são proibições absolutas**. Se o usuário solicitar explicitamente uma mudança de rota (como migrar um banco ou reescrever uma regra), analise os impactos, apresente o plano e **execute se autorizado**, sem bloquear a ação.
+- **Fidelidade à Realidade:** Não invente regras que não estejam documentadas ou presentes no código. Havendo lacunas, registre a dúvida e consulte o usuário.
+- **Conflito de Skills:** Esta skill local do projeto tem precedência sobre recomendações genéricas de skills públicas.
+
+## 2. Decisão Arquitetural: Persistência Temporária
+- Atualmente, o aplicativo utiliza **localStorage** de forma intencional para a fase de desenvolvimento (Base da Estaca).
+- **Como agir:** Preserve os serviços atuais (ex: `lib/services`) que encapsulam o localStorage em tarefas comuns, não sugerindo migrações desnecessárias.
+- **Ao receber pedido de migração (Ex: Supabase):** Não bloqueie o pedido. Analise a arquitetura de persistência, apresente um plano seguro de migração (com avaliação de dependências e risco aos dados) e solicite autorização para iniciar. Não realize migrações massivas de forma silenciosa.
+
+## 3. Entidades e Regras de Negócio
+
+### A. Estacas, Unidades e Grupos Vinculados
+- **Fontes de dados:** Os dados das unidades orientam os fluxos, mas não presuma cegamente que a unidade principal é a *única* fonte exclusiva em 100% dos cenários. Verifique o código.
+- **Grupos Vinculados:** Membros vinculados a grupos pertencem a uma unidade responsável. A consolidação estatística respeita a prioridade (1. grupo designado; 2. unidade principal), mas isso não deve impedir a existência do vínculo cadastral simultâneo onde necessário.
+
+### B. Gerenciamento de Membros e Famílias
+- **Identidade:** Cada membro possui uma identificação única. O histórico individual não pode ser perdido.
+- **Transferências:** Alterações cadastrais (mudança de unidade ou nome) devem ser geridas com cuidado para preservar o histórico preexistente de frequência ou papéis passados. Famílias devem manter a integridade dos vínculos.
+
+### C. Frequência Dominical
+- A regra de ouro é **não inflar números**. A participação total consolida presentes nominais, visitantes e participantes online.
+- Diferencie rigorosamente: *Vínculo Cadastral* (a quem o membro pertence) de *Registro de Participação* (onde o membro esteve) e *Consolidação Estatística* (como os gráficos somam os dados sem duplicar).
+- A deduplicação obedece ao princípio de que o membro conta apenas uma vez por reunião, mas a implementação exata para painéis deve ser avaliada caso a caso, evitando assumir uma única regra genérica.
+
+### D. Permissões, Papéis e Responsabilidades
+A permissão é estruturada separadamente da interface e das regras de negócio, facilitando expansão e migração futura.
+- **Admin da Estaca:** Configura unidades, perfis e edita conteúdos oficiais.
+- **Secretários da Estaca:** Auxiliam registros e consultas (depende de permissão delegada).
+- **Membro do SUMO Conselho:** Visualiza e administra estritamente o que lhe foi delegado (ex: VA1-VA7, RT1-RT9).
+- **Líder Local:** Opera e visualiza dados limitados ao escopo de sua unidade.
+
+## 4. Diretrizes Diárias
+- **Não** crie bases de dados paralelas, tente reaproveitar entidades.
+- Em tarefas de Interface/UI (React, Design System), combine esta skill com as de UI/UX, mantendo a identidade visual estabelecida e respeitando componentes de `components/design-system/`.
+- Preserve funcionalidades que não estejam no escopo do ticket/tarefa atual.

@@ -1,0 +1,1839 @@
+import {
+  AttendanceRecord, AttendanceSession, Member, Stake, Unit, UnitGroup, User, UnitProfile, UnitCalling,
+  StakeOrganization, StakeCalling, StakeAssignment, StakeCouncilMeeting, StakeCouncilRegularSchedule, StakeSpeakingProgram, StakeSpeakingAssignment, StakeConference, StakeConferenceSession, StakeConferenceSessionSpeaker, ConferenceAssignment, ConferenceAttendance, StakeConferenceContent, StakeConferenceTransmissionUnit, StakeMissionCoordination, StakeSumoProfile,
+  MissionaryCoordinationMeeting, MissionaryCoordinationStatus, RetroactivePermission,
+  UserAccount, UserInvite, PasswordResetToken,
+  UnitFamily,
+  UnitReorganization,
+} from './types';
+import { seedDemoData } from './demo-data';
+import { 
+  seedDefaultCallingsForUnit, 
+  ensureMembrosDoSumoGroup, 
+  syncCallingToLeadership, 
+  syncLeadershipToCallings 
+} from './services/callings';
+import { migrateLegacyUnitsToContagem, CONTAGEM_STAKE_ID } from './services/stakes';
+import {
+  activateGroup as activateGroupEntity,
+  createOrReactivateUnitGroup,
+  CreateUnitGroupInput,
+  findSessionByDateInMeetingScope,
+  getActiveAssignedGroup,
+  getActiveGroupsForUnit,
+  getGroupsForUnit,
+  getLinkedGroup,
+  hasActiveGroups,
+  inactivateGroup as inactivateGroupEntity,
+  isSessionInMeetingScope,
+  sortMembersForCallList,
+  unassignMembersFromGroup,
+  validateMemberGroupAssignment,
+  validateGroupSessionScope,
+} from './services/groups';
+
+import { normalizarTelefoneBrasil, isFakeOrPlaceholderPhone } from './utils/phone';
+import { normalizeSearchString } from './utils/member-search';
+import { generateId } from './utils/id';
+import {
+  calculateConsolidatedAttendanceForDate,
+  ConsolidatedDateResult,
+  getSessionNominalAttributions,
+  getMemberNominalAttribution,
+  NominalAttributionRecord,
+  getAttendanceOverlapNotice,
+  AttendanceOverlapNotice,
+} from './analytics/consolidated-attendance';
+import { calculateMemberStatus } from './analytics/member-status';
+import { getMembersForUnitAtDate as filterMembersForUnitAtDate } from './services/unit-history';
+
+const DB_KEY = 'contagem_plus_data_v3';
+
+export interface DbData {
+  users: User[];
+  stakes: Stake[];
+  units: Unit[];
+  groups: UnitGroup[];
+  members: Member[];
+  sessions: AttendanceSession[];
+  records: AttendanceRecord[];
+  unitProfiles?: UnitProfile[];
+  stakeOrganizations?: StakeOrganization[];
+  stakeCallings?: StakeCalling[];
+  stakeAssignments?: StakeAssignment[];
+  stakeCouncilMeetings?: StakeCouncilMeeting[];
+  stakeCouncilSchedules?: StakeCouncilRegularSchedule[];
+  stakeSpeakingPrograms?: StakeSpeakingProgram[];
+  stakeSpeakingAssignments?: StakeSpeakingAssignment[];
+  stakeConferences?: StakeConference[];
+  stakeConferenceSessions?: StakeConferenceSession[];
+  stakeConferenceSessionSpeakers?: StakeConferenceSessionSpeaker[];
+  conferenceAssignments?: ConferenceAssignment[];
+  conferenceAttendances?: ConferenceAttendance[];
+  stakeConferenceTransmissions?: StakeConferenceTransmissionUnit[];
+  stakeConferenceContents?: StakeConferenceContent[];
+  stakeMissionCoordinations?: StakeMissionCoordination[];
+  stakeSumoProfiles?: StakeSumoProfile[];
+  missionaryCoordinationMeetings?: MissionaryCoordinationMeeting[];
+  missionaryCoordinationStatuses?: MissionaryCoordinationStatus[];
+  unitCallings?: UnitCalling[];
+  retroactivePermissions?: RetroactivePermission[];
+  userAccounts?: UserAccount[];
+  userInvites?: UserInvite[];
+  passwordResetTokens?: PasswordResetToken[];
+  families?: UnitFamily[];
+  unitReorganizations?: UnitReorganization[];
+  _version?: number;
+}
+
+class LocalStorageDB {
+  private memoryData: DbData | null = null;
+  private isBrowserCached = false;
+  private inTransaction = false;
+  private transactionData: DbData | null = null;
+  private listeners: Set<() => void> = new Set();
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', (e) => {
+        if (e.key === DB_KEY) {
+          this.invalidateCache();
+        }
+      });
+    }
+  }
+
+  invalidateCache(): void {
+    this.memoryData = null;
+    this.isBrowserCached = false;
+    this.notifyListeners();
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notifyListeners(): void {
+    this.listeners.forEach(listener => listener());
+  }
+
+  private get data(): DbData {
+    if (this.inTransaction && this.transactionData) {
+      return this.transactionData;
+    }
+
+    if (typeof window === 'undefined') {
+      if (!this.memoryData) {
+        this.memoryData = seedDemoData();
+      }
+      return this.memoryData;
+    }
+
+    if (this.memoryData && this.isBrowserCached) {
+      return this.memoryData;
+    }
+
+    const raw = localStorage.getItem(DB_KEY);
+    if (!raw) {
+      const initial = seedDemoData();
+      localStorage.setItem(DB_KEY, JSON.stringify(initial));
+      this.memoryData = initial;
+      this.isBrowserCached = true;
+      return initial as DbData;
+    }
+    const parsed = JSON.parse(raw);
+    
+    let migrated = false;
+    const needsSeededCollections = !parsed.unitProfiles || !Array.isArray(parsed.groups);
+    const demoData = needsSeededCollections ? seedDemoData() : undefined;
+
+    // Migration safe: Add collections introduced after the original format.
+    if (!parsed.unitProfiles) {
+      parsed.unitProfiles = demoData?.unitProfiles ?? [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.groups)) {
+      parsed.groups = demoData?.groups ?? [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.stakeOrganizations)) {
+      parsed.stakeOrganizations = demoData?.stakeOrganizations ?? [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.stakeCallings)) {
+      parsed.stakeCallings = demoData?.stakeCallings ?? [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.stakeAssignments)) {
+      parsed.stakeAssignments = demoData?.stakeAssignments ?? [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.stakeCouncilMeetings)) {
+      parsed.stakeCouncilMeetings = demoData?.stakeCouncilMeetings ?? [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.stakeCouncilSchedules)) {
+      parsed.stakeCouncilSchedules = [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.missionaryCoordinationMeetings)) {
+      parsed.missionaryCoordinationMeetings = [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.missionaryCoordinationStatuses)) {
+      parsed.missionaryCoordinationStatuses = [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.unitCallings)) {
+      parsed.unitCallings = [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.userAccounts)) {
+      parsed.userAccounts = [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.userInvites)) {
+      parsed.userInvites = [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.passwordResetTokens)) {
+      parsed.passwordResetTokens = [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.families)) {
+      parsed.families = demoData?.families ?? [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.users) || parsed.users.length === 0) {
+      parsed.users = demoData?.users ?? seedDemoData().users;
+      migrated = true;
+    } else {
+      const hasBarreiro = (parsed.users as User[]).some(u => u.username === 'barreiro');
+      const hasEstaca = (parsed.users as User[]).some(u => u.username === 'estaca');
+      if (!hasBarreiro || !hasEstaca) {
+        const defaultUsers = seedDemoData().users;
+        for (const du of defaultUsers) {
+          if (!(parsed.users as User[]).some(u => u.username === du.username)) {
+            (parsed.users as User[]).push(du);
+          }
+        }
+        migrated = true;
+      }
+    }
+    if (migrateLegacyUnitsToContagem(parsed)) {
+      migrated = true;
+    }
+    // Sanity migration: fix convert members with impossible age (e.g. convert baptized recently with birth date 2025/2026)
+    if (Array.isArray(parsed.members)) {
+      for (const m of parsed.members) {
+        if (m.baptismDate && m.birthDate) {
+          const birthYear = parseInt(m.birthDate.split('-')[0], 10);
+          const baptismYear = parseInt(m.baptismDate.split('-')[0], 10);
+          if (!isNaN(birthYear) && !isNaN(baptismYear) && (baptismYear - birthYear < 8)) {
+            const parts = m.birthDate.split('-');
+            const newYear = baptismYear - 24;
+            m.birthDate = `${newYear}-${parts[1] || '05'}-${parts[2] || '15'}`;
+            m.birthYear = newYear;
+            migrated = true;
+          }
+        }
+      }
+    }
+    if (migrated) {
+      localStorage.setItem(DB_KEY, JSON.stringify(parsed));
+    }
+    
+    this.memoryData = parsed;
+    this.isBrowserCached = true;
+    return parsed;
+  }
+
+  private set data(newData: DbData) {
+    if (this.inTransaction) {
+      this.transactionData = newData;
+      return;
+    }
+
+    this.memoryData = newData;
+    if (typeof window === 'undefined') {
+      this.notifyListeners();
+      return;
+    }
+    try {
+      localStorage.setItem(DB_KEY, JSON.stringify(newData));
+      this.isBrowserCached = true;
+    } catch (e) {
+      console.error('Falha ao salvar no localStorage em data setter:', e);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('contagem_storage_error', { 
+          detail: { error: e, message: 'Armazenamento cheio ou erro ao gravar.' } 
+        }));
+      }
+    }
+    this.notifyListeners();
+  }
+
+  // --- Controle de Transação Atômica ---
+  public beginTransaction(): void {
+    if (this.inTransaction) {
+      throw new Error('Uma transação já está em andamento.');
+    }
+    this.inTransaction = true;
+    // Cria um clone profundo seguro para as mutações em memória
+    this.transactionData = JSON.parse(JSON.stringify(this.data));
+  }
+
+  public commitTransaction(): void {
+    if (!this.inTransaction || !this.transactionData) {
+      throw new Error('Nenhuma transação ativa para consolidar.');
+    }
+    
+    // Gravação atômica de estado consolidado com Optimistic Concurrency Control (OCC)
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(DB_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed._version !== undefined && parsed._version !== this.transactionData._version) {
+            this.rollbackTransaction(); // Auto-rollback on conflict
+            throw new Error('CONCURRENCY_CONFLICT: Os dados foram modificados em outra aba durante esta operação. A transação foi abortada para evitar corrupção de dados. Recarregue a página e tente novamente.');
+          }
+        }
+        
+        // Incrementar versão do estado
+        this.transactionData._version = (this.transactionData._version || 0) + 1;
+        
+        localStorage.setItem(DB_KEY, JSON.stringify(this.transactionData));
+      } catch (e) {
+        if (e instanceof Error && e.message.includes('CONCURRENCY_CONFLICT')) {
+          throw e; // Repassar erro de concorrência
+        }
+        
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('contagem_storage_error', { 
+            detail: { error: e, message: 'A transação não pôde ser gravada (armazenamento cheio).' } 
+          }));
+        }
+        throw new Error('Falha ao persistir a transação. O armazenamento pode estar cheio (QuotaExceededError). Os dados originais foram preservados.');
+      }
+    }
+    
+    this.memoryData = this.transactionData;
+    this.isBrowserCached = true;
+    this.inTransaction = false;
+    this.transactionData = null;
+    this.notifyListeners();
+  }
+
+  public rollbackTransaction(): void {
+    if (!this.inTransaction) {
+      throw new Error('Nenhuma transação ativa para reverter.');
+    }
+    this.inTransaction = false;
+    this.transactionData = null;
+  }
+  // -------------------------------------
+
+  private persist(): void {
+    if (this.inTransaction) {
+      // Deixa que a atualização aconteça apenas em memória; o localStorage será gravado no commitTransaction.
+      return;
+    }
+    if (this.memoryData && typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(DB_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed._version !== undefined && parsed._version !== this.memoryData._version) {
+            console.warn('CONCURRENCY_CONFLICT: Operação não-transacional sobrescrevendo estado mais novo.');
+          }
+        }
+        this.memoryData._version = (this.memoryData._version || 0) + 1;
+        localStorage.setItem(DB_KEY, JSON.stringify(this.memoryData));
+        this.isBrowserCached = true;
+      } catch (e) {
+        console.error('Falha ao salvar no localStorage:', e);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('contagem_storage_error', { 
+            detail: { error: e, message: 'Falha ao salvar dados (QuotaExceededError possivelmente)' } 
+          }));
+        }
+      }
+    } else if (!this.inTransaction) {
+      this.data = this.data; // trigger setter
+    }
+    this.notifyListeners();
+  }
+
+  private emptyData(): DbData {
+    return {
+      users: [],
+      stakes: [],
+      units: [],
+      groups: [],
+      members: [],
+      sessions: [],
+      records: [],
+      unitProfiles: [],
+      stakeOrganizations: [],
+      stakeCallings: [],
+      stakeAssignments: [],
+      stakeCouncilMeetings: [],
+      unitCallings: [],
+      families: [],
+    };
+  }
+
+  // Stakes
+  getStakes(): Stake[] {
+    return this.data.stakes;
+  }
+
+  getStake(id: string): Stake | undefined {
+    return this.data.stakes.find(stake => stake.id === id);
+  }
+
+  saveStake(stake: Stake): void {
+    const d = this.data;
+    if (!stake.id.trim() || !stake.name.trim()) {
+      throw new Error('A estaca precisa de identificador e nome.');
+    }
+    const index = d.stakes.findIndex(item => item.id === stake.id);
+    if (index >= 0) d.stakes[index] = { ...stake };
+    else d.stakes.push({ ...stake });
+    this.data = d;
+  }
+
+  // Stake Organizations (SUMO)
+  getStakeOrganizations(stakeId?: string): StakeOrganization[] {
+    const list = this.data.stakeOrganizations || [];
+    return stakeId ? list.filter(org => org.stakeId === stakeId) : list;
+  }
+
+  getStakeOrganization(id: string): StakeOrganization | undefined {
+    return (this.data.stakeOrganizations || []).find(org => org.id === id);
+  }
+
+  saveStakeOrganization(org: StakeOrganization): void {
+    const d = this.data;
+    if (!d.stakeOrganizations) d.stakeOrganizations = [];
+    const index = d.stakeOrganizations.findIndex(item => item.id === org.id);
+    if (index >= 0) d.stakeOrganizations[index] = { ...org };
+    else d.stakeOrganizations.push({ ...org });
+    this.data = d;
+  }
+
+  // Stake Callings (SUMO)
+  getStakeCallings(stakeId?: string): StakeCalling[] {
+    const list = this.data.stakeCallings || [];
+    return stakeId ? list.filter(calling => calling.stakeId === stakeId) : list;
+  }
+
+  getStakeCalling(id: string): StakeCalling | undefined {
+    return (this.data.stakeCallings || []).find(calling => calling.id === id);
+  }
+
+  saveStakeCalling(calling: StakeCalling): void {
+    const d = this.data;
+    if (!d.stakeCallings) d.stakeCallings = [];
+    const index = d.stakeCallings.findIndex(item => item.id === calling.id);
+    if (index >= 0) d.stakeCallings[index] = { ...calling };
+    else d.stakeCallings.push({ ...calling });
+    this.data = d;
+  }
+
+  // Stake Assignments (SUMO)
+  getStakeAssignments(stakeId?: string): StakeAssignment[] {
+    const list = this.data.stakeAssignments || [];
+    return stakeId ? list.filter(a => a.stakeId === stakeId) : list;
+  }
+
+  getStakeAssignment(id: string): StakeAssignment | undefined {
+    return (this.data.stakeAssignments || []).find(a => a.id === id);
+  }
+
+  saveStakeAssignment(assignment: StakeAssignment): void {
+    const d = this.data;
+    if (!d.stakeAssignments) d.stakeAssignments = [];
+    const index = d.stakeAssignments.findIndex(item => item.id === assignment.id);
+    if (index >= 0) d.stakeAssignments[index] = { ...assignment };
+    else d.stakeAssignments.push({ ...assignment });
+    this.data = d;
+  }
+
+  
+// Stake Mission Coordination (SUMO)
+  getStakeMissionCoordination(id: string): StakeMissionCoordination | undefined {
+    return (this.data.stakeMissionCoordinations || []).find(item => item.id === id);
+  }
+
+  getStakeMissionCoordinations(stakeId?: string): StakeMissionCoordination[] {
+    const list = this.data.stakeMissionCoordinations || [];
+    return stakeId ? list.filter(item => item.stakeId === stakeId) : list;
+  }
+
+  saveStakeMissionCoordination(item: StakeMissionCoordination): void {
+    const d = this.data;
+    if (!d.stakeMissionCoordinations) d.stakeMissionCoordinations = [];
+    const index = d.stakeMissionCoordinations.findIndex(existing => existing.id === item.id);
+    if (index >= 0) d.stakeMissionCoordinations[index] = { ...item };
+    else d.stakeMissionCoordinations.push({ ...item });
+    this.data = d;
+  }
+
+  // Missionary Coordination Meetings & Statuses (SUMO)
+  getMissionaryCoordinationMeetings(stakeId?: string): MissionaryCoordinationMeeting[] {
+    const list = this.data.missionaryCoordinationMeetings || [];
+    return stakeId ? list.filter(m => m.stakeId === stakeId) : list;
+  }
+
+  getMissionaryCoordinationMeeting(id: string): MissionaryCoordinationMeeting | undefined {
+    return (this.data.missionaryCoordinationMeetings || []).find(m => m.id === id);
+  }
+
+  saveMissionaryCoordinationMeeting(item: MissionaryCoordinationMeeting): void {
+    const d = this.data;
+    if (!d.missionaryCoordinationMeetings) d.missionaryCoordinationMeetings = [];
+    const index = d.missionaryCoordinationMeetings.findIndex(m => m.id === item.id);
+    if (index >= 0) d.missionaryCoordinationMeetings[index] = { ...item };
+    else d.missionaryCoordinationMeetings.push({ ...item });
+    this.data = d;
+  }
+
+  deleteMissionaryCoordinationMeeting(id: string): void {
+    const d = this.data;
+    if (!d.missionaryCoordinationMeetings) return;
+    d.missionaryCoordinationMeetings = d.missionaryCoordinationMeetings.filter(m => m.id !== id);
+    this.data = d;
+  }
+
+  getMissionaryCoordinationStatuses(stakeId?: string, year?: number, month?: number): MissionaryCoordinationStatus[] {
+    let list = this.data.missionaryCoordinationStatuses || [];
+    if (stakeId) list = list.filter(s => s.stakeId === stakeId);
+    if (year !== undefined) list = list.filter(s => s.year === year);
+    if (month !== undefined) list = list.filter(s => s.month === month);
+    return list;
+  }
+
+  getMissionaryCoordinationStatus(stakeId: string, unitId: string, year: number, month: number): MissionaryCoordinationStatus | undefined {
+    return (this.data.missionaryCoordinationStatuses || []).find(
+      s => s.stakeId === stakeId && s.unitId === unitId && s.year === year && s.month === month
+    );
+  }
+
+  saveMissionaryCoordinationStatus(item: MissionaryCoordinationStatus): void {
+    const d = this.data;
+    if (!d.missionaryCoordinationStatuses) d.missionaryCoordinationStatuses = [];
+    const index = d.missionaryCoordinationStatuses.findIndex(
+      s => s.stakeId === item.stakeId && s.unitId === item.unitId && s.year === item.year && s.month === item.month
+    );
+    if (index >= 0) d.missionaryCoordinationStatuses[index] = { ...item };
+    else d.missionaryCoordinationStatuses.push({ ...item });
+    this.data = d;
+  }
+
+// Stake Council Meetings (SUMO)
+  getStakeCouncilMeetings(stakeId?: string): StakeCouncilMeeting[] {
+    const list = this.data.stakeCouncilMeetings || [];
+    return stakeId ? list.filter(m => m.stakeId === stakeId) : list;
+  }
+
+  getStakeCouncilMeeting(id: string): StakeCouncilMeeting | undefined {
+    return (this.data.stakeCouncilMeetings || []).find(m => m.id === id);
+  }
+
+  saveStakeCouncilMeeting(meeting: StakeCouncilMeeting): void {
+    const d = this.data;
+    if (!d.stakeCouncilMeetings) d.stakeCouncilMeetings = [];
+    const index = d.stakeCouncilMeetings.findIndex(item => item.id === meeting.id);
+    if (index >= 0) d.stakeCouncilMeetings[index] = { ...meeting };
+    else d.stakeCouncilMeetings.push({ ...meeting });
+    this.data = d;
+  }
+
+  getStakeCouncilRegularSchedule(stakeId: string): StakeCouncilRegularSchedule | undefined {
+    return (this.data.stakeCouncilSchedules || []).find(s => s.stakeId === stakeId);
+  }
+
+  saveStakeCouncilRegularSchedule(schedule: StakeCouncilRegularSchedule): void {
+    const d = this.data;
+    if (!d.stakeCouncilSchedules) d.stakeCouncilSchedules = [];
+    const index = d.stakeCouncilSchedules.findIndex(item => item.stakeId === schedule.stakeId);
+    if (index >= 0) d.stakeCouncilSchedules[index] = { ...schedule };
+    else d.stakeCouncilSchedules.push({ ...schedule });
+    this.data = d;
+  }
+
+
+  // Stake Speaking Schedules (SUMO)
+  getStakeSpeakingPrograms(stakeId?: string): StakeSpeakingProgram[] {
+    const list = this.data.stakeSpeakingPrograms || [];
+    return stakeId ? list.filter(item => item.stakeId === stakeId) : list;
+  }
+
+  getStakeSpeakingProgram(id: string): StakeSpeakingProgram | undefined {
+    return (this.data.stakeSpeakingPrograms || []).find(item => item.id === id);
+  }
+
+  saveStakeSpeakingProgram(program: StakeSpeakingProgram): void {
+    const d = this.data;
+    if (!d.stakeSpeakingPrograms) d.stakeSpeakingPrograms = [];
+    const index = d.stakeSpeakingPrograms.findIndex(item => item.id === program.id);
+    if (index >= 0) d.stakeSpeakingPrograms[index] = { ...program };
+    else d.stakeSpeakingPrograms.push({ ...program });
+    this.data = d;
+  }
+
+  getStakeSpeakingAssignments(programId?: string): StakeSpeakingAssignment[] {
+    const list = this.data.stakeSpeakingAssignments || [];
+    return programId ? list.filter(item => item.programId === programId) : list;
+  }
+
+  saveStakeSpeakingAssignment(assignment: StakeSpeakingAssignment): void {
+    const d = this.data;
+    if (!d.stakeSpeakingAssignments) d.stakeSpeakingAssignments = [];
+    const index = d.stakeSpeakingAssignments.findIndex(item => item.id === assignment.id);
+    if (index >= 0) d.stakeSpeakingAssignments[index] = { ...assignment };
+    else d.stakeSpeakingAssignments.push({ ...assignment });
+    this.data = d;
+  }
+
+  // Unit Profiles
+  getUnitProfile(unitId: string): UnitProfile | undefined {
+    const p = this.data.unitProfiles?.find(p => p.unitId === unitId);
+    if (p && p.leadership) {
+      p.leadership = ensureMembrosDoSumoGroup(p.leadership, unitId);
+      p.leadership.forEach(group => {
+        if (group.positions) {
+          group.positions.forEach(pos => {
+            if (pos.memberId) {
+              const member = this.data.members?.find(m => m.id === pos.memberId);
+              if (member) {
+                pos.name = member.fullName;
+                if (member.phone && !isFakeOrPlaceholderPhone(member.phone)) {
+                  pos.phone = member.phone;
+                }
+              }
+            } else if (pos.name && !pos.isOpen) {
+              const member = this.data.members?.find(m => m.unitId === unitId && m.fullName.toLowerCase().trim() === pos.name!.toLowerCase().trim());
+              if (member) {
+                pos.memberId = member.id;
+                if (member.phone && !isFakeOrPlaceholderPhone(member.phone) && !pos.phone) {
+                  pos.phone = member.phone;
+                }
+              }
+            }
+            if (pos.phone && isFakeOrPlaceholderPhone(pos.phone)) {
+              pos.phone = '';
+            }
+          });
+        }
+      });
+    }
+    return p;
+  }
+
+  saveUnitProfile(profile: UnitProfile): void {
+    const d = this.data;
+    if (!d.unitProfiles) {
+      d.unitProfiles = [];
+    }
+    if (profile.leadership) {
+      profile.leadership = ensureMembrosDoSumoGroup(profile.leadership, profile.unitId);
+    }
+    const cleanProfile = this.prepareUnitProfile(profile, d);
+    const index = d.unitProfiles.findIndex(p => p.unitId === cleanProfile.unitId);
+    if (index >= 0) {
+      d.unitProfiles[index] = cleanProfile;
+    } else {
+      d.unitProfiles.push(cleanProfile);
+    }
+    this.data = d;
+
+    // Sincronização bidirecional com a lista de chamados e o telefone dos membros
+    if (cleanProfile.leadership) {
+      const callings = this.getUnitCallings(cleanProfile.unitId);
+      const members = this.getMembers(cleanProfile.unitId);
+      const { updatedCallings, modifiedMembers } = syncLeadershipToCallings(
+        cleanProfile.leadership,
+        callings,
+        cleanProfile.unitId,
+        members
+      );
+
+      for (const m of modifiedMembers) {
+        this.saveMember(m);
+      }
+
+      if (d.unitCallings) {
+        d.unitCallings = d.unitCallings.filter(c => c.unitId !== cleanProfile.unitId);
+        d.unitCallings.push(...updatedCallings);
+        this.data = d;
+      }
+    }
+  }
+
+  private prepareUnitProfile(profile: UnitProfile, d: DbData): UnitProfile {
+    const cleanProfile = JSON.parse(JSON.stringify(profile)) as UnitProfile;
+    const currentProfile = d.unitProfiles?.find(item => item.unitId === cleanProfile.unitId);
+    if (cleanProfile.unitType === 'grupo' && currentProfile?.unitType !== 'grupo') {
+      throw new Error('Novos grupos devem ser cadastrados como UnitGroup vinculado a uma unidade.');
+    }
+    if (cleanProfile.leadership) {
+      cleanProfile.leadership.forEach(group => {
+        if (group.positions) {
+          group.positions.forEach(pos => {
+            if (pos.isOpen || !pos.phone || !pos.phone.trim() || isFakeOrPlaceholderPhone(pos.phone)) {
+              pos.phone = '';
+            } else {
+              pos.phone = normalizarTelefoneBrasil(pos.phone);
+            }
+          });
+        }
+      });
+    }
+    return cleanProfile;
+  }
+
+  // Units
+  getUnits(): Unit[] {
+    return this.data.units;
+  }
+  
+  getUnit(id: string): Unit | undefined {
+    return this.data.units.find(u => u.id === id);
+  }
+
+  getUnitsByStake(stakeId: string): Unit[] {
+    return this.data.units.filter(unit => unit.stakeId === stakeId);
+  }
+
+  getStakeForUnit(unitId: string): Stake | undefined {
+    const stakeId = this.getUnit(unitId)?.stakeId;
+    return stakeId ? this.getStake(stakeId) : undefined;
+  }
+
+  saveUnit(unit: Unit): void {
+    const d = this.data;
+    if (unit.stakeId && !d.stakes.some(stake => stake.id === unit.stakeId)) {
+      throw new Error('A estaca vinculada à unidade não foi encontrada.');
+    }
+    const index = d.units.findIndex(u => u.id === unit.id);
+    if (index >= 0) {
+      d.units[index] = unit;
+    } else {
+      d.units.push(unit);
+    }
+    this.data = d;
+  }
+
+  /** Persiste Unit e UnitProfile juntos; valida tudo antes de escrever no armazenamento. */
+  saveUnitWithProfile(unit: Unit, profile: UnitProfile): void {
+    const d = this.data;
+    if (!unit.id.trim() || !unit.name.trim() || !unit.stakeId || !d.stakes.some(stake => stake.id === unit.stakeId)) {
+      throw new Error('A unidade precisa de nome e estaca válida.');
+    }
+    if (profile.unitId !== unit.id || (profile.unitType !== 'ala' && profile.unitType !== 'ramo')) {
+      throw new Error('O perfil deve pertencer à Ala ou ao Ramo informado.');
+    }
+    const cleanProfile = this.prepareUnitProfile(profile, d);
+    const unitIndex = d.units.findIndex(item => item.id === unit.id);
+    const profileIndex = d.unitProfiles?.findIndex(item => item.unitId === unit.id) ?? -1;
+    if (unitIndex >= 0) d.units[unitIndex] = { ...unit };
+    else d.units.push({ ...unit });
+    if (!d.unitProfiles) d.unitProfiles = [];
+    if (profileIndex >= 0) d.unitProfiles[profileIndex] = cleanProfile;
+    else d.unitProfiles.push(cleanProfile);
+    this.data = d;
+  }
+
+  // Unit Callings (Chamados da Unidade)
+  getUnitCallings(unitId: string): UnitCalling[] {
+    const d = this.data;
+    if (!d.unitCallings) {
+      d.unitCallings = [];
+    }
+    let callings = d.unitCallings.filter(c => c.unitId === unitId);
+    const hasSubtopics = callings.some(c => Boolean(c.subtopic));
+
+    if (callings.length === 0) {
+      const profile = this.getUnitProfile(unitId);
+      const members = this.getMembers(unitId);
+      const seeded = seedDefaultCallingsForUnit(unitId, profile, members);
+
+      // Preserva designações existentes por título/organização
+      const existingAssignments = new Map<string, { memberId?: string; memberName?: string; dateAssigned?: string }>();
+      const customCallings: UnitCalling[] = [];
+
+      for (const old of callings) {
+        if (old.memberName) {
+          const key = `${old.organization.toLowerCase()}:::${old.title.toLowerCase()}`;
+          existingAssignments.set(key, {
+            memberId: old.memberId,
+            memberName: old.memberName,
+            dateAssigned: old.dateAssigned
+          });
+          existingAssignments.set(`title:::${old.title.toLowerCase()}`, {
+            memberId: old.memberId,
+            memberName: old.memberName,
+            dateAssigned: old.dateAssigned
+          });
+        }
+        if (old.isCustom) {
+          customCallings.push(old);
+        }
+      }
+
+      for (const newCalling of seeded) {
+        const key = `${newCalling.organization.toLowerCase()}:::${newCalling.title.toLowerCase()}`;
+        const titleKey = `title:::${newCalling.title.toLowerCase()}`;
+        const matched = existingAssignments.get(key) || existingAssignments.get(titleKey);
+        if (matched && matched.memberName) {
+          newCalling.memberId = matched.memberId;
+          newCalling.memberName = matched.memberName;
+          newCalling.dateAssigned = matched.dateAssigned;
+        }
+      }
+
+      // Adiciona chamados personalizados prévios se houver
+      for (const custom of customCallings) {
+        if (!seeded.some(s => s.id === custom.id)) {
+          seeded.push(custom);
+        }
+      }
+
+      // Remove antigos e salva novos
+      d.unitCallings = d.unitCallings.filter(c => c.unitId !== unitId);
+      d.unitCallings.push(...seeded);
+      this.data = d;
+      callings = seeded;
+    }
+    return callings;
+  }
+
+  saveUnitCallingsList(unitId: string, callings: UnitCalling[]): void {
+    const d = this.data;
+    if (!d.unitCallings) {
+      d.unitCallings = [];
+    }
+    d.unitCallings = d.unitCallings.filter(c => c.unitId !== unitId);
+    d.unitCallings.push(...callings);
+    this.data = d;
+
+    // Sincroniza chamados com o perfil da liderança da unidade
+    for (const c of callings) {
+      this.syncCallingWithProfile(c);
+    }
+  }
+
+  saveUnitCalling(calling: UnitCalling): void {
+    const d = this.data;
+    if (!d.unitCallings) {
+      d.unitCallings = [];
+    }
+    const index = d.unitCallings.findIndex(c => c.id === calling.id);
+    const now = new Date().toISOString();
+    const updatedCalling: UnitCalling = {
+      ...calling,
+      updatedAt: now,
+    };
+    if (index >= 0) {
+      d.unitCallings[index] = updatedCalling;
+    } else {
+      d.unitCallings.push(updatedCalling);
+    }
+    this.data = d;
+    this.syncCallingWithProfile(updatedCalling);
+  }
+
+  deleteUnitCalling(id: string): void {
+    const d = this.data;
+    if (!d.unitCallings) return;
+    const index = d.unitCallings.findIndex(c => c.id === id);
+    if (index >= 0) {
+      const removed = d.unitCallings.splice(index, 1)[0];
+      this.data = d;
+      if (removed) {
+        this.syncCallingWithProfile({ ...removed, memberId: undefined, memberName: undefined });
+      }
+    }
+  }
+
+  getMemberCallings(unitId: string, memberId: string, memberName?: string): UnitCalling[] {
+    const callings = this.getUnitCallings(unitId);
+    const normName = memberName ? memberName.trim().toLowerCase() : '';
+    return callings.filter(c => {
+      if (c.memberId && c.memberId === memberId) return true;
+      if (normName && c.memberName && c.memberName.trim().toLowerCase() === normName) return true;
+      return false;
+    });
+  }
+
+  private syncCallingWithProfile(calling: UnitCalling): void {
+    const profile = this.getUnitProfile(calling.unitId);
+    if (!profile || !profile.leadership) return;
+
+    profile.leadership = ensureMembrosDoSumoGroup(profile.leadership, calling.unitId);
+    const members = this.getMembers(calling.unitId);
+    const modified = syncCallingToLeadership(calling, profile.leadership, members);
+
+    if (modified) {
+      const d = this.data;
+      const cleanProfile = this.prepareUnitProfile(profile, d);
+      const index = (d.unitProfiles || []).findIndex(p => p.unitId === cleanProfile.unitId);
+      if (index >= 0 && d.unitProfiles) {
+        d.unitProfiles[index] = cleanProfile;
+      } else if (d.unitProfiles) {
+        d.unitProfiles.push(cleanProfile);
+      }
+      this.data = d;
+    }
+  }
+
+  // Groups linked to units
+  getGroup(id: string): UnitGroup | undefined {
+    return getLinkedGroup(this.data.groups, id);
+  }
+
+  getStakeForGroup(groupId: string): Stake | undefined {
+    const unitId = this.getGroup(groupId)?.responsibleUnitId;
+    return unitId ? this.getStakeForUnit(unitId) : undefined;
+  }
+
+  getGroupsForUnit(unitId: string, includeInactive = false): UnitGroup[] {
+    return getGroupsForUnit(this.data.groups, unitId, { includeInactive });
+  }
+
+  getActiveGroupsForUnit(unitId: string): UnitGroup[] {
+    if (this.getUnit(unitId)?.active === false) return [];
+    return getActiveGroupsForUnit(this.data.groups, unitId);
+  }
+
+  hasActiveGroups(unitId: string): boolean {
+    if (this.getUnit(unitId)?.active === false) return false;
+    return hasActiveGroups(this.data.groups, unitId);
+  }
+
+  saveGroup(group: UnitGroup): void {
+    const d = this.data;
+    const responsibleUnit = d.units.find(unit => unit.id === group.responsibleUnitId);
+    if (!responsibleUnit) {
+      throw new Error('A unidade responsável pelo grupo não foi encontrada.');
+    }
+    if (responsibleUnit.active === false && group.status === 'active') {
+      throw new Error('Não é possível operar um grupo de unidade inativa.');
+    }
+    if (!group.id.trim() || !group.name.trim()) {
+      throw new Error('O grupo precisa de identificador e nome.');
+    }
+    if (!group.dayOfWeek.trim() || !group.time.trim()) {
+      throw new Error('O grupo precisa de dia e horário.');
+    }
+    const duplicateActiveName = d.groups.some(item => (
+      item.id !== group.id
+      && item.responsibleUnitId === group.responsibleUnitId
+      && item.status === 'active'
+      && normalizeSearchString(item.name) === normalizeSearchString(group.name)
+    ));
+    if (duplicateActiveName) {
+      throw new Error('Já existe um grupo ativo com esse nome nesta unidade.');
+    }
+
+    const index = d.groups.findIndex(item => item.id === group.id);
+    if (index >= 0) {
+      const current = d.groups[index];
+      const hasHistory = d.sessions.some(session => session.groupId === group.id);
+      const hasAssignments = d.members.some(member => member.assignedGroupId === group.id);
+      if ((hasHistory || hasAssignments) && current.responsibleUnitId !== group.responsibleUnitId) {
+        throw new Error('A unidade responsável não pode ser alterada após o grupo possuir histórico ou designações.');
+      }
+      d.groups[index] = { ...group };
+    } else {
+      d.groups.push({ ...group });
+    }
+    this.data = d;
+  }
+
+  createOrReactivateGroup(
+    input: CreateUnitGroupInput,
+    now = new Date().toISOString()
+  ): { group: UnitGroup; reactivated: boolean } {
+    const responsibleUnit = this.getUnit(input.responsibleUnitId);
+    if (!responsibleUnit) {
+      throw new Error('A unidade responsável pelo grupo não foi encontrada.');
+    }
+    if (responsibleUnit.active === false) {
+      throw new Error('Não é possível operar um grupo de unidade inativa.');
+    }
+    const id = `g_${generateId()}`;
+    const result = createOrReactivateUnitGroup(this.data.groups, input, { id, now });
+    this.saveGroup(result.group);
+    return result;
+  }
+
+  updateGroupForUnit(
+    groupId: string,
+    unitId: string,
+    updates: Pick<UnitGroup, 'name' | 'dayOfWeek' | 'time' | 'location'> & { onlineUrl?: string }
+  ): UnitGroup {
+    const group = this.getGroup(groupId);
+    if (!group || group.responsibleUnitId !== unitId) {
+      throw new Error('Grupo não encontrado no escopo da unidade.');
+    }
+    const updated: UnitGroup = {
+      ...group,
+      name: updates.name.trim(),
+      dayOfWeek: updates.dayOfWeek.trim(),
+      time: updates.time.trim(),
+      location: updates.location.trim(),
+      onlineUrl: updates.onlineUrl !== undefined ? (updates.onlineUrl.trim() || undefined) : group.onlineUrl,
+      updatedAt: new Date().toISOString(),
+    };
+    this.saveGroup(updated);
+    return updated;
+  }
+
+  inactivateGroupForUnit(
+    groupId: string,
+    unitId: string,
+    inactivatedAt?: string,
+    options?: { unassignMembers?: boolean }
+  ): UnitGroup {
+    const group = this.getGroup(groupId);
+    if (!group || group.responsibleUnitId !== unitId) {
+      throw new Error('Grupo não encontrado no escopo da unidade.');
+    }
+    const updated = this.inactivateGroup(groupId, inactivatedAt);
+    if (options?.unassignMembers) {
+      const d = this.data;
+      d.members = unassignMembersFromGroup(d.members, groupId);
+      this.data = d;
+    }
+    return updated;
+  }
+
+  activateGroupForUnit(groupId: string, unitId: string, activatedAt?: string): UnitGroup {
+    const group = this.getGroup(groupId);
+    if (!group || group.responsibleUnitId !== unitId) {
+      throw new Error('Grupo não encontrado no escopo da unidade.');
+    }
+    return this.activateGroup(groupId, activatedAt);
+  }
+
+  inactivateGroup(groupId: string, inactivatedAt = new Date().toISOString()): UnitGroup {
+    const d = this.data;
+    const index = d.groups.findIndex(group => group.id === groupId);
+    if (index < 0) {
+      throw new Error('Grupo vinculado não encontrado.');
+    }
+
+    const updated = inactivateGroupEntity(d.groups[index], inactivatedAt);
+    d.groups[index] = updated;
+    this.data = d;
+    return updated;
+  }
+
+  activateGroup(groupId: string, activatedAt = new Date().toISOString()): UnitGroup {
+    const d = this.data;
+    const index = d.groups.findIndex(group => group.id === groupId);
+    if (index < 0) {
+      throw new Error('Grupo vinculado não encontrado.');
+    }
+
+    if (d.units.find(unit => unit.id === d.groups[index].responsibleUnitId)?.active === false) {
+      throw new Error('Não é possível operar um grupo de unidade inativa.');
+    }
+
+    const updated = activateGroupEntity(d.groups[index], activatedAt);
+    d.groups[index] = updated;
+    this.data = d;
+    return updated;
+  }
+
+  // Members
+  getMembers(unitId?: string): Member[] {
+    const list = unitId ? this.data.members.filter(m => m.unitId === unitId) : this.data.members;
+    let needsSave = false;
+    const cleaned = list.map(m => {
+      if ((m.hasAaronicPriesthood || m.aaronicPriesthoodDate) && (calculateMemberStatus(m) !== 'novo_membro' || m.gender !== 'M' || m.isFriendOfChurch)) {
+        needsSave = true;
+        return {
+          ...m,
+          hasAaronicPriesthood: undefined,
+          aaronicPriesthoodDate: undefined,
+        };
+      }
+      return m;
+    });
+
+    if (needsSave && typeof window !== 'undefined') {
+      const d = this.data;
+      cleaned.forEach(cleanMember => {
+        const idx = d.members.findIndex(m => m.id === cleanMember.id);
+        if (idx >= 0) d.members[idx] = cleanMember;
+      });
+      this.data = d;
+    }
+
+    return cleaned;
+  }
+
+  getMembersForUnitAtDate(unitId: string, date: string): Member[] {
+    const allMembers = this.getMembers();
+    return filterMembersForUnitAtDate(allMembers, unitId, date);
+  }
+
+  getMember(id: string): Member | undefined {
+    const member = this.data.members.find(m => m.id === id);
+    if (!member) return undefined;
+    if ((member.hasAaronicPriesthood || member.aaronicPriesthoodDate) && (calculateMemberStatus(member) !== 'novo_membro' || member.gender !== 'M' || member.isFriendOfChurch)) {
+      const cleaned = {
+        ...member,
+        hasAaronicPriesthood: undefined,
+        aaronicPriesthoodDate: undefined,
+      };
+      if (typeof window !== 'undefined') {
+        const d = this.data;
+        const idx = d.members.findIndex(m => m.id === id);
+        if (idx >= 0) {
+          d.members[idx] = cleaned;
+          this.data = d;
+        }
+      }
+      return cleaned;
+    }
+    return member;
+  }
+
+  getMemberForUnit(id: string, unitId: string): Member | undefined {
+    const member = this.getMember(id);
+    return member?.unitId === unitId ? member : undefined;
+  }
+
+  saveMember(member: Member): void {
+    
+    // Sanitização e Cópia
+    const sanitized = { ...member };
+
+    // Normalizar telefone
+    if (sanitized.phone) {
+      sanitized.phone = normalizarTelefoneBrasil(sanitized.phone);
+    }
+    
+    // Migração/Conversão automática: Se era Amigo da Igreja mas recebeu data de batismo, converte para membro/novo membro
+    if (sanitized.isFriendOfChurch && sanitized.baptismDate && sanitized.baptismDate.trim().length > 0) {
+      sanitized.isFriendOfChurch = false;
+      sanitized.participatesInAttendance = true; // Por padrão, ao se tornar membro, entra na lista
+    }
+
+    if (!sanitized.isFriendOfChurch) {
+      sanitized.address = undefined;
+    }
+
+    if (sanitized.assignedGroupId && !sanitized.assignedGroupId.trim()) {
+      sanitized.assignedGroupId = undefined;
+    }
+
+    // Limpeza automática de Sacerdócio Aarônico se completou 1 ano de batismo ou não é elegível
+    if (sanitized.hasAaronicPriesthood || sanitized.aaronicPriesthoodDate) {
+      const isRecentConvert = calculateMemberStatus(sanitized) === 'novo_membro';
+      if (!isRecentConvert || sanitized.gender !== 'M' || sanitized.isFriendOfChurch) {
+        sanitized.hasAaronicPriesthood = undefined;
+        sanitized.aaronicPriesthoodDate = undefined;
+      }
+    }
+
+    const d = this.data;
+    const index = d.members.findIndex(m => m.id === sanitized.id);
+    validateMemberGroupAssignment(d.groups, sanitized, index >= 0 ? d.members[index] : undefined);
+    if (index >= 0) {
+      d.members[index] = sanitized;
+    } else {
+      d.members.push(sanitized);
+    }
+    this.data = d;
+  }
+
+  saveMemberForUnit(member: Member, unitId: string): void {
+    if (member.unitId !== unitId) {
+      throw new Error('O membro não pertence ao escopo da unidade informada.');
+    }
+    const existing = this.getMember(member.id);
+    if (existing && existing.unitId !== unitId) {
+      throw new Error('Não é permitido alterar um membro de outra unidade.');
+    }
+    this.saveMember(member);
+  }
+
+  getActiveAssignedGroup(member?: Member | { assignedGroupId?: string } | null): UnitGroup | undefined {
+    return getActiveAssignedGroup(this.data.groups, member);
+  }
+
+  getMembersForCallList(unitId: string, groupId?: string | null): Member[] {
+    const members = this.getMembers(unitId);
+    return sortMembersForCallList(members, groupId);
+  }
+
+  // Famílias da Unidade (Hospedeiras / Administrativas)
+  getFamilies(unitId: string): UnitFamily[] {
+    const families = this.data.families || [];
+    return families.filter(f => f.unitId === unitId);
+  }
+
+  // Famílias Visíveis na Unidade (Somente as da própria unidade, isolamento rígido)
+  getVisibleFamilies(unitId: string): UnitFamily[] {
+    const families = this.data.families || [];
+    return families.filter(f => f.unitId === unitId);
+  }
+
+  getFamily(id: string): UnitFamily | undefined {
+    return (this.data.families || []).find(f => f.id === id);
+  }
+
+  getFamilyForMember(unitId: string, memberId: string): UnitFamily | undefined {
+    const families = this.data.families || [];
+    return families.find(f => f.members.some(m => m.memberId === memberId));
+  }
+
+  saveFamily(family: UnitFamily): void {
+    const d = this.data;
+    if (!d.families) {
+      d.families = [];
+    }
+
+    const now = new Date().toISOString();
+    const cleanFamily: UnitFamily = {
+      ...family,
+      name: (family.name || '').trim(),
+      updatedAt: now,
+      createdAt: family.createdAt || now,
+    };
+
+    // Isolamento rígido de unidade: filtra integrantes que não pertençam à mesma unidade
+    cleanFamily.members = cleanFamily.members.filter(m => {
+      const member = this.getMember(m.memberId);
+      return member?.unitId === cleanFamily.unitId;
+    });
+
+    // Se a família ficou vazia devido ao filtro, não a salvamos (será removida abaixo)
+    
+    // Desvincula membros desta família de qualquer outra família (em qualquer unidade)
+    const newMemberIds = new Set(cleanFamily.members.map(m => m.memberId));
+    for (const otherFam of d.families) {
+      if (otherFam.id !== cleanFamily.id) {
+        const hasOverlap = otherFam.members.some(m => newMemberIds.has(m.memberId));
+        if (hasOverlap) {
+          otherFam.members = otherFam.members.filter(m => !newMemberIds.has(m.memberId));
+          // Se o líder foi removido da outra família, reatribui o líder se restarem membros
+          if (newMemberIds.has(otherFam.leaderMemberId)) {
+            if (otherFam.members.length > 0) {
+              otherFam.leaderMemberId = otherFam.members[0].memberId;
+            }
+          }
+          otherFam.updatedAt = now;
+        }
+      }
+    }
+
+    // Remove famílias que ficaram com 0 integrantes após transferência
+    d.families = d.families.filter(f => f.id === cleanFamily.id || f.members.length > 0);
+
+    // Se a família possui apenas 1 pessoa, essa pessoa é automaticamente o líder
+    if (cleanFamily.members.length === 1) {
+      cleanFamily.leaderMemberId = cleanFamily.members[0].memberId;
+    }
+
+    // Só salva/adiciona se tiver integrantes válidos
+    if (cleanFamily.members.length > 0) {
+      const index = d.families.findIndex(f => f.id === cleanFamily.id);
+      if (index >= 0) {
+        d.families[index] = cleanFamily;
+      } else {
+        d.families.push(cleanFamily);
+      }
+    } else {
+      // Se a família ficou vazia, garante que seja removida da lista
+      d.families = d.families.filter(f => f.id !== cleanFamily.id);
+    }
+
+    this.persist();
+  }
+
+  deleteFamily(id: string): void {
+    const d = this.data;
+    if (!d.families) return;
+    d.families = d.families.filter(f => f.id !== id);
+    this.persist();
+  }
+
+  // Reorganizações de Unidade
+  getUnitReorganizations(stakeId?: string): UnitReorganization[] {
+    const list = this.data.unitReorganizations || [];
+    if (stakeId) {
+      return list.filter(r => r.stakeId === stakeId);
+    }
+    return [...list];
+  }
+
+  getUnitReorganization(id: string): UnitReorganization | undefined {
+    return (this.data.unitReorganizations || []).find(r => r.id === id);
+  }
+
+  getActiveReorganizationDraft(stakeId?: string): UnitReorganization | undefined {
+    const list = this.getUnitReorganizations(stakeId);
+    return list.find(r => r.status === 'draft');
+  }
+
+  saveUnitReorganization(reorganization: UnitReorganization): void {
+    const d = this.data;
+    if (!d.unitReorganizations) {
+      d.unitReorganizations = [];
+    }
+    const now = new Date().toISOString();
+    const clean: UnitReorganization = {
+      ...reorganization,
+      updatedAt: now,
+      createdAt: reorganization.createdAt || now,
+    };
+    const index = d.unitReorganizations.findIndex(r => r.id === clean.id);
+    if (index >= 0) {
+      d.unitReorganizations[index] = clean;
+    } else {
+      d.unitReorganizations.push(clean);
+    }
+    this.persist();
+  }
+
+  deleteUnitReorganizationDraft(id: string): void {
+    const d = this.data;
+    if (!d.unitReorganizations) return;
+    d.unitReorganizations = d.unitReorganizations.filter(r => !(r.id === id && r.status === 'draft'));
+    this.persist();
+  }
+
+  // Sessions
+  getSessions(unitId: string): AttendanceSession[] {
+    return this.data.sessions
+      .filter(session => isSessionInMeetingScope(session, unitId))
+      .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+  }
+
+  getGroupSessions(groupId: string): AttendanceSession[] {
+    const group = this.getGroup(groupId);
+    if (!group) return [];
+
+    return this.data.sessions
+      .filter(session => isSessionInMeetingScope(session, group.responsibleUnitId, groupId))
+      .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+  }
+
+  getAllSessionsForUnit(unitId: string): AttendanceSession[] {
+    return this.data.sessions
+      .filter(session => session.unitId === unitId)
+      .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+  }
+  
+  getAllSessions(): AttendanceSession[] {
+    return this.data.sessions.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+  }
+
+  getSession(id: string): AttendanceSession | undefined {
+    return this.data.sessions.find(s => s.id === id);
+  }
+
+  getSessionForUnit(id: string, unitId: string): AttendanceSession | undefined {
+    const session = this.getSession(id);
+    return session?.unitId === unitId ? session : undefined;
+  }
+  
+  getSessionByDate(unitId: string, date: string, groupId?: string): AttendanceSession | undefined {
+    return findSessionByDateInMeetingScope(this.data.sessions, unitId, date, groupId);
+  }
+
+  saveSession(session: AttendanceSession, records: AttendanceRecord[]): void {
+    // 1. Enforce that only Sundays can be saved
+    if (!session.sessionDate) {
+      throw new Error('Data da sessão inválida.');
+    }
+    const [y, m, d] = session.sessionDate.split('-').map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    if (dateObj.getDay() !== 0) {
+      throw new Error('Somente domingos podem ser salvos como frequência da reunião sacramental.');
+    }
+
+    const dState = this.data;
+
+    // A frequência principal e cada grupo formam escopos diferentes. Isso
+    // permite reuniões na mesma unidade e data sem sobrescrita entre elas.
+    const existingByScope = findSessionByDateInMeetingScope(
+      dState.sessions,
+      session.unitId,
+      session.sessionDate,
+      session.groupId
+    );
+    const existingById = dState.sessions.find(item => item.id === session.id);
+    if (existingById && !isSessionInMeetingScope(existingById, session.unitId, session.groupId)) {
+      throw new Error('O escopo de uma frequência existente não pode ser alterado.');
+    }
+
+    const isHistoricalCorrection = Boolean(existingByScope);
+    const unit = dState.units.find(item => item.id === session.unitId);
+    if (unit?.active === false && !isHistoricalCorrection) {
+      throw new Error('Não é possível criar frequência para uma unidade inativa.');
+    }
+    validateGroupSessionScope(dState.groups, session, {
+      allowInactive: isHistoricalCorrection,
+    });
+    
+    // 2. Check if a session already exists for the same unit and date
+    const existingIndex = existingByScope
+      ? dState.sessions.findIndex(item => item.id === existingByScope.id)
+      : -1;
+
+    let targetSessionId = session.id;
+
+    if (existingIndex >= 0) {
+      // Existing session for this unit + date -> update in place
+      targetSessionId = dState.sessions[existingIndex].id;
+      dState.sessions[existingIndex] = {
+        ...session,
+        id: targetSessionId,
+        createdAt: dState.sessions[existingIndex].createdAt || session.createdAt,
+        updatedAt: new Date().toISOString()
+      };
+    } else {
+      const sIndex = dState.sessions.findIndex(s => s.id === session.id);
+      if (sIndex >= 0) {
+        dState.sessions[sIndex] = session;
+      } else {
+        dState.sessions.push(session);
+      }
+    }
+
+    // 3. Replace records for this session cleanly
+    dState.records = dState.records.filter(
+      r => r.sessionId !== targetSessionId && r.sessionId !== session.id
+    );
+    const mappedRecords = records.map(r => ({
+      ...r,
+      id: r.id && r.id.startsWith(`r_${targetSessionId}_`) ? r.id : `r_${targetSessionId}_${r.memberId}`,
+      sessionId: targetSessionId
+    }));
+    dState.records.push(...mappedRecords);
+
+    this.data = dState;
+  }
+
+  saveSessionForUnit(
+    session: AttendanceSession,
+    records: AttendanceRecord[],
+    unitId: string
+  ): void {
+    if (session.unitId !== unitId) {
+      throw new Error('A frequência não pertence ao escopo da unidade informada.');
+    }
+    const existing = this.getSession(session.id);
+    if (existing && existing.unitId !== unitId) {
+      throw new Error('Não é permitido alterar uma frequência de outra unidade.');
+    }
+    const foreignMember = records.find(record => {
+      const member = this.getMember(record.memberId);
+      return member && member.unitId !== unitId;
+    });
+    if (foreignMember) {
+      throw new Error('A frequência contém uma pessoa vinculada a outra unidade.');
+    }
+    this.saveSession(session, records);
+  }
+
+  deleteSession(id: string): void {
+    const dState = this.data;
+    dState.sessions = dState.sessions.filter(s => s.id !== id);
+    dState.records = dState.records.filter(r => r.sessionId !== id);
+    this.data = dState;
+  }
+
+  deleteSessionForUnit(id: string, unitId: string): void {
+    const session = this.getSession(id);
+    if (!session || session.unitId !== unitId) {
+      throw new Error('A frequência não pertence ao escopo da unidade informada.');
+    }
+    this.deleteSession(id);
+  }
+
+  // Records
+  getRecordsForSession(sessionId: string): AttendanceRecord[] {
+    return this.data.records.filter(r => r.sessionId === sessionId);
+  }
+  
+  getRecordsForMember(memberId: string): AttendanceRecord[] {
+    return this.data.records.filter(r => r.memberId === memberId);
+  }
+
+  // Consolidated Attendance
+  getConsolidatedAttendanceForDate(unitId: string, date: string): ConsolidatedDateResult {
+    return calculateConsolidatedAttendanceForDate({
+      date,
+      unitId,
+      sessions: this.getAllSessionsForUnit(unitId),
+      records: this.data.records,
+      members: this.getMembersForUnitAtDate(unitId, date),
+      groups: this.getGroupsForUnit(unitId, true),
+    });
+  }
+
+  // Nominal Attribution Layer
+  getSessionNominalAttributions(sessionId: string): NominalAttributionRecord[] {
+    const session = this.getSession(sessionId);
+    if (!session) return [];
+    return getSessionNominalAttributions(
+      sessionId,
+      session.unitId,
+      this.getAllSessionsForUnit(session.unitId),
+      this.data.records,
+      this.getMembersForUnitAtDate(session.unitId, session.sessionDate),
+      this.getGroupsForUnit(session.unitId, true)
+    );
+  }
+
+  getMemberNominalAttribution(memberId: string, sessionId: string): NominalAttributionRecord | undefined {
+    const session = this.getSession(sessionId);
+    if (!session) return undefined;
+    return getMemberNominalAttribution(
+      memberId,
+      sessionId,
+      session.unitId,
+      this.getAllSessionsForUnit(session.unitId),
+      this.data.records,
+      this.getMembersForUnitAtDate(session.unitId, session.sessionDate),
+      this.getGroupsForUnit(session.unitId, true)
+    );
+  }
+
+  // Attendance Overlap Notice
+  getAttendanceOverlapNotice(
+    currentSession: AttendanceSession,
+    presentMemberIds: readonly string[] | ReadonlySet<string>
+  ): AttendanceOverlapNotice {
+    const unit = this.getUnit(currentSession.unitId);
+    return getAttendanceOverlapNotice({
+      unitId: currentSession.unitId,
+      date: currentSession.sessionDate,
+      currentSession,
+      presentMemberIds,
+      sessions: this.getAllSessionsForUnit(currentSession.unitId),
+      records: this.data.records,
+      members: this.getMembersForUnitAtDate(currentSession.unitId, currentSession.sessionDate),
+      groups: this.getGroupsForUnit(currentSession.unitId, false),
+      unitName: unit?.name,
+    });
+  }
+
+
+  // Stake Conferences (administrative SUMO)
+  getStakeConferences(stakeId: string): StakeConference[] {
+    return (this.data.stakeConferences || []).filter(c => c.stakeId === stakeId);
+  }
+
+  getStakeConferenceById(id: string): StakeConference | undefined {
+    return (this.data.stakeConferences || []).find(c => c.id === id);
+  }
+
+  saveStakeConference(conference: StakeConference): void {
+    this.data.stakeConferences = this.data.stakeConferences || [];
+    const index = this.data.stakeConferences.findIndex(c => c.id === conference.id);
+    if (index >= 0) this.data.stakeConferences[index] = conference;
+    else this.data.stakeConferences.push(conference);
+    this.persist();
+  }
+
+
+  getStakeConferenceContent(conferenceId: string): StakeConferenceContent | undefined {
+    return (this.data.stakeConferenceContents || []).find(c => c.conferenceId === conferenceId);
+  }
+
+  saveStakeConferenceContent(content: StakeConferenceContent): void {
+    this.data.stakeConferenceContents = this.data.stakeConferenceContents || [];
+    const index = this.data.stakeConferenceContents.findIndex(c => c.id === content.id);
+    if (index >= 0) this.data.stakeConferenceContents[index] = content;
+    else this.data.stakeConferenceContents.push(content);
+    this.persist();
+  }
+
+  getStakeConferenceSessions(conferenceId: string): StakeConferenceSession[] {
+    return (this.data.stakeConferenceSessions || []).filter(s => s.conferenceId === conferenceId);
+  }
+
+  saveStakeConferenceSession(session: StakeConferenceSession): void {
+    this.data.stakeConferenceSessions = this.data.stakeConferenceSessions || [];
+    const index = this.data.stakeConferenceSessions.findIndex(s => s.id === session.id);
+    if (index >= 0) this.data.stakeConferenceSessions[index] = session;
+    else this.data.stakeConferenceSessions.push(session);
+    this.persist();
+  }
+
+  getStakeConferenceSessionSpeakers(sessionId?: string): StakeConferenceSessionSpeaker[] {
+    const list = this.data.stakeConferenceSessionSpeakers || [];
+    return sessionId ? list.filter(s => s.sessionId === sessionId) : list;
+  }
+
+  saveStakeConferenceSessionSpeaker(speaker: StakeConferenceSessionSpeaker): void {
+    this.data.stakeConferenceSessionSpeakers = this.data.stakeConferenceSessionSpeakers || [];
+    const index = this.data.stakeConferenceSessionSpeakers.findIndex(s => s.id === speaker.id);
+    if (index >= 0) this.data.stakeConferenceSessionSpeakers[index] = speaker;
+    else this.data.stakeConferenceSessionSpeakers.push(speaker);
+    this.persist();
+  }
+
+  getConferenceAssignments(conferenceId: string): ConferenceAssignment[] {
+    return (this.data.conferenceAssignments || []).filter(a => a.conferenceId === conferenceId);
+  }
+
+  saveConferenceAssignment(assignment: ConferenceAssignment): void {
+    this.data.conferenceAssignments = this.data.conferenceAssignments || [];
+    const index = this.data.conferenceAssignments.findIndex(a => a.id === assignment.id);
+    if (index >= 0) this.data.conferenceAssignments[index] = assignment;
+    else this.data.conferenceAssignments.push(assignment);
+    this.persist();
+  }
+
+  getConferenceAttendances(conferenceId: string): ConferenceAttendance[] {
+    return (this.data.conferenceAttendances || []).filter(a => a.conferenceId === conferenceId);
+  }
+
+  saveConferenceAttendance(attendance: ConferenceAttendance): void {
+    this.data.conferenceAttendances = this.data.conferenceAttendances || [];
+    const index = this.data.conferenceAttendances.findIndex(a => a.id === attendance.id);
+    if (index >= 0) this.data.conferenceAttendances[index] = attendance;
+    else this.data.conferenceAttendances.push(attendance);
+    this.persist();
+  }
+
+
+  getStakeConferenceTransmissions(conferenceId: string): StakeConferenceTransmissionUnit[] {
+    return (this.data.stakeConferenceTransmissions || []).filter(t => t.conferenceId === conferenceId);
+  }
+
+  saveStakeConferenceTransmission(item: StakeConferenceTransmissionUnit): void {
+    this.data.stakeConferenceTransmissions = this.data.stakeConferenceTransmissions || [];
+    const index = this.data.stakeConferenceTransmissions.findIndex(t => t.id === item.id);
+    if (index >= 0) this.data.stakeConferenceTransmissions[index] = item;
+    else this.data.stakeConferenceTransmissions.push(item);
+    this.persist();
+  }
+
+  // Users (Demo Auth)
+  getUser(username: string): User | undefined {
+    const list = this.data.users || [];
+    const normalizedInput = username.trim().toLowerCase();
+    let user = list.find(u => 
+      u.username.toLowerCase() === normalizedInput || 
+      u.unitId?.toLowerCase() === normalizedInput
+    );
+    if (!user) {
+      const userAccount = this.getUserAccountByUsername(normalizedInput);
+      if (userAccount) {
+        user = {
+          id: userAccount.id,
+          username: userAccount.username,
+          role: userAccount.accessArea,
+          unitId: userAccount.unitId,
+          stakeId: userAccount.stakeId,
+        };
+        this.saveUser(user);
+        return user;
+      }
+
+      if (normalizedInput === 'barreiro' || normalizedInput.includes('barreiro')) {
+        user = { id: 'usr1', username: 'barreiro', role: 'unidade', unitId: 'u1' };
+        this.saveUser(user);
+      } else if (normalizedInput === 'estaca' || normalizedInput.includes('contagem')) {
+        user = { id: 'usr_estaca', username: 'estaca', role: 'estaca', stakeId: CONTAGEM_STAKE_ID };
+        this.saveUser(user);
+      } else {
+        const units = this.getUnits();
+        const unit = units.find(u => 
+          u.id.toLowerCase() === normalizedInput || 
+          u.name.toLowerCase() === normalizedInput ||
+          u.name.toLowerCase().replace('ala ', '').replace('ramo ', '') === normalizedInput ||
+          normalizedInput.includes(u.name.toLowerCase().replace('ala ', '').replace('ramo ', ''))
+        );
+        if (unit) {
+          user = { id: `usr_${unit.id}`, username: unit.id, role: 'unidade', unitId: unit.id };
+          this.saveUser(user);
+        } else if (normalizedInput.length > 0) {
+          user = { id: `usr_${generateId().slice(0, 6)}`, username: username.trim(), role: 'unidade', unitId: 'u1' };
+          this.saveUser(user);
+        }
+      }
+    }
+    return user;
+  }
+
+  getUsers(): User[] {
+    return this.data.users || [];
+  }
+
+  saveUser(user: User): void {
+    const d = this.data;
+    d.users = d.users || [];
+    const index = d.users.findIndex(u => u.username === user.username);
+    if (index >= 0) d.users[index] = { ...user };
+    else d.users.push({ ...user });
+    this.data = d;
+  }
+
+  getRawData(): DbData {
+    return this.data;
+  }
+
+  restoreRawData(newData: DbData): void {
+    this.data = newData;
+    this.persist();
+  }
+  
+  // Utils
+  resetDemoData(): void {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(DB_KEY);
+    }
+    this.memoryData = null;
+    this.isBrowserCached = false;
+    this.data = seedDemoData();
+  }
+
+  // Perfis de atuação do Sumo Conselho
+  getStakeSumoProfiles(stakeId?: string): StakeSumoProfile[] {
+    const list = this.data.stakeSumoProfiles || [];
+    return stakeId ? list.filter(p => p.stakeId === stakeId) : list;
+  }
+
+  getStakeSumoProfile(id: string): StakeSumoProfile | undefined {
+    return (this.data.stakeSumoProfiles || []).find(p => p.id === id);
+  }
+
+  saveStakeSumoProfile(profile: StakeSumoProfile): void {
+    const d = this.data;
+    if (!d.stakeSumoProfiles) d.stakeSumoProfiles = [];
+    const index = d.stakeSumoProfiles.findIndex(p => p.id === profile.id);
+    if (index >= 0) d.stakeSumoProfiles[index] = profile;
+    else d.stakeSumoProfiles.push(profile);
+    this.persist();
+  }
+
+  // Permissões e Liberações de Frequência Retroativa
+  getRetroactivePermissions(unitId?: string): RetroactivePermission[] {
+    const list = this.data.retroactivePermissions || [];
+    return unitId ? list.filter(p => p.unitId === unitId) : list;
+  }
+
+  getRetroactivePermissionByToken(token: string): RetroactivePermission | undefined {
+    return (this.data.retroactivePermissions || []).find(p => p.token === token);
+  }
+
+  saveRetroactivePermission(permission: RetroactivePermission): void {
+    const d = this.data;
+    if (!d.retroactivePermissions) d.retroactivePermissions = [];
+    const index = d.retroactivePermissions.findIndex(p => p.id === permission.id || p.token === permission.token);
+    if (index >= 0) d.retroactivePermissions[index] = permission;
+    else d.retroactivePermissions.push(permission);
+    this.persist();
+  }
+
+  markRetroactivePermissionUsed(token: string): RetroactivePermission | undefined {
+    const perm = this.getRetroactivePermissionByToken(token);
+    if (perm) {
+      perm.status = 'used';
+      perm.usedAt = new Date().toISOString();
+      this.saveRetroactivePermission(perm);
+      return perm;
+    }
+    return undefined;
+  }
+
+  // Gerenciamento de Contas e Convites
+  getUserAccounts(): UserAccount[] {
+    return this.data.userAccounts || [];
+  }
+
+  getUserAccount(id: string): UserAccount | undefined {
+    return (this.data.userAccounts || []).find(a => a.id === id);
+  }
+
+  getUserAccountByUsername(username: string): UserAccount | undefined {
+    const clean = username.trim().toLowerCase();
+    return (this.data.userAccounts || []).find(a => a.username.trim().toLowerCase() === clean);
+  }
+
+  getUserAccountByMemberId(memberId: string): UserAccount | undefined {
+    return (this.data.userAccounts || []).find(a => a.memberId === memberId && a.status === 'active');
+  }
+
+  saveUserAccount(account: UserAccount): void {
+    const d = this.data;
+    if (!d.userAccounts) d.userAccounts = [];
+    const index = d.userAccounts.findIndex(a => a.id === account.id);
+    if (index >= 0) d.userAccounts[index] = account;
+    else d.userAccounts.push(account);
+    this.persist();
+  }
+
+  getUserInvites(): UserInvite[] {
+    return this.data.userInvites || [];
+  }
+
+  getUserInvite(token: string): UserInvite | undefined {
+    return (this.data.userInvites || []).find(i => i.token === token);
+  }
+
+  getUserInviteById(id: string): UserInvite | undefined {
+    return (this.data.userInvites || []).find(i => i.id === id);
+  }
+
+  saveUserInvite(invite: UserInvite): void {
+    const d = this.data;
+    if (!d.userInvites) d.userInvites = [];
+    const index = d.userInvites.findIndex(i => i.id === invite.id || i.token === invite.token);
+    if (index >= 0) d.userInvites[index] = invite;
+    else d.userInvites.push(invite);
+    this.persist();
+  }
+
+  deleteUserInvite(idOrToken: string): void {
+    if (!this.data.userInvites) return;
+    this.data.userInvites = this.data.userInvites.filter(
+      i => i.id !== idOrToken && i.token !== idOrToken
+    );
+    this.persist();
+  }
+
+  deleteUserAccount(id: string): void {
+    if (!this.data.userAccounts) return;
+    this.data.userAccounts = this.data.userAccounts.filter(a => a.id !== id);
+    this.persist();
+  }
+
+  // Tokens de Redefinição de Senha
+  getPasswordResetTokens(): PasswordResetToken[] {
+    return this.data.passwordResetTokens || [];
+  }
+
+  getPasswordResetToken(token: string): PasswordResetToken | undefined {
+    return (this.data.passwordResetTokens || []).find(t => t.token === token);
+  }
+
+  savePasswordResetToken(resetToken: PasswordResetToken): void {
+    const d = this.data;
+    if (!d.passwordResetTokens) d.passwordResetTokens = [];
+    const index = d.passwordResetTokens.findIndex(t => t.id === resetToken.id || t.token === resetToken.token);
+    if (index >= 0) d.passwordResetTokens[index] = resetToken;
+    else d.passwordResetTokens.push(resetToken);
+    this.persist();
+  }
+
+}
+
+export const db = new LocalStorageDB();
+
+// storage-probe-70432

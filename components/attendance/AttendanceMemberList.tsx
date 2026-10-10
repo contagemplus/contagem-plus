@@ -1,0 +1,99 @@
+import React, { memo, useState, useEffect } from 'react';
+import { Member } from '@/lib/types';
+import { AttendanceMemberRow } from './AttendanceMemberRow';
+import { EmptyState, ListSection, SecondaryButton } from '@/components/design-system';
+
+interface AttendanceMemberListProps {
+  searchResults: { activeList: Member[]; inactiveList: Member[] };
+  attendanceMap: Record<string, boolean>;
+  handleToggle: (member: Member) => void;
+  currentGroupId?: string;
+}
+
+const BATCH_SIZE = 35;
+
+export const AttendanceMemberList = memo(function AttendanceMemberList({ searchResults, attendanceMap, handleToggle, currentGroupId }: AttendanceMemberListProps) {
+  const [visibleActiveCount, setVisibleActiveCount] = useState(BATCH_SIZE);
+  const [visibleInactiveCount, setVisibleInactiveCount] = useState(BATCH_SIZE);
+
+  useEffect(() => {
+    setVisibleActiveCount(BATCH_SIZE);
+    setVisibleInactiveCount(BATCH_SIZE);
+  }, [searchResults.activeList.length, searchResults.inactiveList.length]);
+
+  if (searchResults.activeList.length === 0 && searchResults.inactiveList.length === 0) {
+    return (
+      <div id="msg-empty-members" className="py-8">
+        <EmptyState
+          icon="group_off"
+          title="Nenhum membro encontrado"
+          description="Ajuste os filtros de busca ou verifique se o membro está cadastrado."
+        />
+      </div>
+    );
+  }
+
+  const visibleActive = searchResults.activeList.slice(0, visibleActiveCount);
+  const remainingActive = searchResults.activeList.length - visibleActiveCount;
+
+  const visibleInactive = searchResults.inactiveList.slice(0, visibleInactiveCount);
+  const remainingInactive = searchResults.inactiveList.length - visibleInactiveCount;
+
+  return (
+    <div className="flex flex-col gap-6" id="list-members-attendance">
+      {/* Membros Ativos */}
+      {searchResults.activeList.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {visibleActive.map((member) => (
+            <AttendanceMemberRow 
+              key={member.id} 
+              member={member} 
+              isPresent={!!attendanceMap[member.id]} 
+              onToggle={handleToggle} 
+              currentGroupId={currentGroupId}
+            />
+          ))}
+          {remainingActive > 0 && (
+            <div className="pt-2">
+              <SecondaryButton
+                onClick={() => setVisibleActiveCount(prev => prev + BATCH_SIZE)}
+                className="w-full text-xs font-semibold py-2.5"
+              >
+                Carregar mais ({remainingActive} restantes)
+              </SecondaryButton>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Divisória e Membros Ocultos */}
+      {searchResults.inactiveList.length > 0 && (
+        <ListSection 
+          title="Ocultos da Frequência" 
+          description="Pessoas que não estão incluídas na lista de frequência. Toque para adicionar."
+        >
+          {visibleInactive.map((member) => (
+            <AttendanceMemberRow 
+              key={member.id} 
+              member={member} 
+              isPresent={false} 
+              onToggle={handleToggle} 
+              isInactive 
+              currentGroupId={currentGroupId}
+            />
+          ))}
+          {remainingInactive > 0 && (
+            <div className="pt-2">
+              <SecondaryButton
+                onClick={() => setVisibleInactiveCount(prev => prev + BATCH_SIZE)}
+                className="w-full text-xs font-semibold py-2.5"
+              >
+                Carregar mais ocultos ({remainingInactive} restantes)
+              </SecondaryButton>
+            </div>
+          )}
+        </ListSection>
+      )}
+    </div>
+  );
+});

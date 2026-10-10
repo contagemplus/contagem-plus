@@ -1,0 +1,506 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  Card,
+  EmptyState,
+  MaterialSymbol,
+  StatusChip,
+  TextButton,
+} from '@/components/design-system';
+import type { StakeCouncilMeeting, StakeCouncilMeetingStatus } from '@/lib/types';
+import { formatMeetingDateDisplay } from '@/lib/services/stake-summary';
+import { getDayOfWeekName } from '@/lib/services/stake-council';
+
+interface CouncilMeetingListProps {
+  title: string;
+  meetings: StakeCouncilMeeting[];
+  emptyTitle?: string;
+  emptyDescription?: string;
+  operational?: boolean;
+  canManage?: boolean;
+  onEdit?: (meeting: StakeCouncilMeeting) => void;
+  onComplete?: (meeting: StakeCouncilMeeting) => void;
+  onCancel?: (meeting: StakeCouncilMeeting) => void;
+  onOpenMinute?: (meeting: StakeCouncilMeeting) => void;
+  attendeeNamesMap?: Record<string, string>;
+}
+
+const statusPresentation: Record<StakeCouncilMeetingStatus, {
+  label: string;
+  variant: 'info' | 'success' | 'neutral';
+}> = {
+  scheduled: { label: 'Agendada', variant: 'info' },
+  completed: { label: 'Concluída', variant: 'success' },
+  canceled: { label: 'Cancelada', variant: 'neutral' },
+};
+
+export function meetingStatusLabel(status: StakeCouncilMeetingStatus): string {
+  return statusPresentation[status].label;
+}
+
+function topicsLabel(count: number): string {
+  return count === 1 ? '1 assunto' : `${count} assuntos`;
+}
+
+function formatMeetingFormatLabel(meeting: StakeCouncilMeeting): string {
+  if (meeting.meetingFormat === 'online') return 'Online';
+  if (meeting.meetingFormat === 'in_person') return 'Presencial';
+  if (meeting.onlineUrl && !meeting.location) return 'Online';
+  return 'Presencial';
+}
+
+/**
+ * Card expansível de Reunião Histórica (Concluída).
+ * Exibe data, formato, assuntos tratados, mensagem espiritual, direcionamentos,
+ * apoios, desobrigações e participantes de forma institucional.
+ * Oculta completamente quaisquer blocos que não possuam dados registrados.
+ */
+function HistoricalMeetingCard({
+  meeting,
+  canManage = false,
+  onOpenMinute,
+  attendeeNamesMap,
+}: {
+  meeting: StakeCouncilMeeting;
+  canManage?: boolean;
+  onOpenMinute?: (meeting: StakeCouncilMeeting) => void;
+  attendeeNamesMap?: Record<string, string>;
+}) {
+  const dayOfWeek = getDayOfWeekName(meeting.date);
+  const formatLabel = formatMeetingFormatLabel(meeting);
+  const topicsCount =
+    meeting.minuteTopics?.length || meeting.agendaTopics?.length || 0;
+  const attendeesCount = meeting.attendeeMemberIds?.length || 0;
+  const sustainedCount = meeting.callingsSustained?.length || 0;
+  const releasedCount = meeting.callingsReleased?.length || 0;
+
+  const hasLeadershipOrPrayers = Boolean(
+    meeting.presidedBy || meeting.conductedBy || meeting.firstPrayer || meeting.closingPrayer
+  );
+  const hasSpiritualMessage = Boolean(
+    meeting.spiritualMessage || meeting.spiritualMessageSpeaker
+  );
+  const hasMinuteTopics = Boolean(
+    meeting.minuteTopics && meeting.minuteTopics.length > 0
+  );
+  const hasAgendaTopics = Boolean(
+    meeting.agendaTopics && meeting.agendaTopics.length > 0
+  );
+  const hasTopics = hasMinuteTopics || hasAgendaTopics;
+  const hasSustained = Boolean(
+    meeting.callingsSustained && meeting.callingsSustained.length > 0
+  );
+  const hasReleased = Boolean(
+    meeting.callingsReleased && meeting.callingsReleased.length > 0
+  );
+  const hasCallings = hasSustained || hasReleased;
+  const hasAttendees = Boolean(
+    meeting.attendeeMemberIds && meeting.attendeeMemberIds.length > 0
+  );
+
+  return (
+    <details className="group rounded-xl border border-outline-variant/30 overflow-hidden transition-all bg-surface-container-lowest">
+      {/* Cabeçalho do Card Expansível */}
+      <summary className="p-4 sm:p-5 cursor-pointer hover:bg-surface-container-low/40 transition flex items-start justify-between gap-3 list-none select-none [&::-webkit-details-marker]:hidden">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-management/10 text-management">
+            <MaterialSymbol name="history_edu" size={22} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-bold text-on-surface text-base">
+                {formatMeetingDateDisplay(meeting.date)}
+                {meeting.time ? ` · ${meeting.time}` : ''}
+              </h3>
+              <StatusChip label={formatLabel} variant={formatLabel === 'Online' ? 'info' : 'neutral'} />
+              <StatusChip label="Concluída" variant="success" />
+            </div>
+
+            <p className="text-xs text-on-surface-variant font-medium mt-0.5 uppercase tracking-wide">
+              {dayOfWeek}
+              {meeting.location ? ` · ${meeting.location}` : meeting.onlineUrl ? ' · Reunião Online' : ''}
+            </p>
+
+            {/* Badges de resumo rápido (oculta badges de campos sem itens) */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-on-surface-variant">
+              {topicsCount > 0 && (
+                <span className="inline-flex items-center gap-1 font-medium">
+                  <MaterialSymbol name="format_list_bulleted" size={15} />
+                  {topicsLabel(topicsCount)}
+                </span>
+              )}
+              {attendeesCount > 0 && (
+                <span className="inline-flex items-center gap-1 font-medium">
+                  <MaterialSymbol name="group" size={15} />
+                  {attendeesCount} {attendeesCount === 1 ? 'presente' : 'presentes'}
+                </span>
+              )}
+              {sustainedCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-management font-semibold">
+                  <MaterialSymbol name="how_to_reg" size={15} />
+                  {sustainedCount} {sustainedCount === 1 ? 'apoio' : 'apoios'}
+                </span>
+              )}
+              {releasedCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-on-surface-variant font-medium">
+                  <MaterialSymbol name="person_remove" size={15} />
+                  {releasedCount} {releasedCount === 1 ? 'desobrigação' : 'desobrigações'}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-management hidden sm:inline group-open:hidden">
+            Ver ata completa
+          </span>
+          <span className="text-xs font-semibold text-management hidden sm:group-open:inline">
+            Recolher ata
+          </span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-container text-on-surface-variant transition-transform duration-200 group-open:rotate-180">
+            <MaterialSymbol name="expand_more" size={20} />
+          </span>
+        </div>
+      </summary>
+
+      {/* Conteúdo Expansível da Reunião Concluída */}
+      <div className="border-t border-outline-variant/30 p-4 sm:p-6 space-y-6 bg-surface-container-lowest">
+        {/* 1. Liderança e Orações (oculto completamente se nada foi informado) */}
+        {hasLeadershipOrPrayers && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
+              <MaterialSymbol name="badge" size={16} />
+              Liderança e orações
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm bg-surface-container-low p-3.5 rounded-xl">
+              {meeting.presidedBy && (
+                <div>
+                  <span className="text-on-surface-variant font-medium">Presidiu: </span>
+                  <span className="font-semibold text-on-surface">{meeting.presidedBy}</span>
+                </div>
+              )}
+              {meeting.conductedBy && (
+                <div>
+                  <span className="text-on-surface-variant font-medium">Dirigiu: </span>
+                  <span className="font-semibold text-on-surface">{meeting.conductedBy}</span>
+                </div>
+              )}
+              {meeting.firstPrayer && (
+                <div>
+                  <span className="text-on-surface-variant font-medium">Orou na abertura: </span>
+                  <span className="font-semibold text-on-surface">{meeting.firstPrayer}</span>
+                </div>
+              )}
+              {meeting.closingPrayer && (
+                <div>
+                  <span className="text-on-surface-variant font-medium">Orou no encerramento: </span>
+                  <span className="font-semibold text-on-surface">{meeting.closingPrayer}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 2. Mensagem Espiritual (oculto completamente se não houver mensagem) */}
+        {hasSpiritualMessage && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
+              <MaterialSymbol name="auto_stories" size={16} />
+              Mensagem Espiritual
+            </h4>
+            <div className="bg-surface-container-low p-3.5 rounded-xl space-y-1.5 text-xs sm:text-sm">
+              {meeting.spiritualMessageSpeaker && (
+                <p className="font-bold text-on-surface">
+                  Compartilhada por: {meeting.spiritualMessageSpeaker}
+                </p>
+              )}
+              {meeting.spiritualMessage && (
+                <p className="text-on-surface-variant whitespace-pre-wrap leading-relaxed">
+                  {meeting.spiritualMessage}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 3. Assuntos Tratados & Direcionamentos (oculto completamente se vazio) */}
+        {hasTopics && (
+          <div className="space-y-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
+              <MaterialSymbol name="subject" size={16} />
+              Assuntos tratados e direcionamentos
+            </h4>
+
+            {hasMinuteTopics ? (
+              <div className="space-y-3">
+                {meeting.minuteTopics!.map((topic, index) => (
+                  <div
+                    key={`min-topic-${index}`}
+                    className="border border-outline-variant/30 rounded-xl p-3.5 sm:p-4 bg-surface-container-low space-y-2.5"
+                  >
+                    <div className="flex items-start gap-2">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-management text-[11px] font-bold text-white mt-0.5">
+                        {index + 1}
+                      </span>
+                      <h5 className="font-bold text-sm sm:text-base text-on-surface">
+                        {topic.title}
+                      </h5>
+                    </div>
+
+                    {topic.discussion && (
+                      <div className="pl-7 space-y-1">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+                          Discussão realizada:
+                        </span>
+                        <p className="text-xs sm:text-sm text-on-surface whitespace-pre-wrap leading-relaxed">
+                          {topic.discussion}
+                        </p>
+                      </div>
+                    )}
+
+                    {topic.direction && (
+                      <div className="ml-7 rounded-xl bg-management/5 border border-management/20 p-3 space-y-1">
+                        <span className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1">
+                          <MaterialSymbol name="flag" size={15} />
+                          Direcionamento definido pelo conselho:
+                        </span>
+                        <p className="text-xs sm:text-sm text-on-surface font-medium whitespace-pre-wrap leading-relaxed">
+                          {topic.direction}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <ul className="space-y-1.5 rounded-xl bg-surface-container-low p-3.5 text-sm">
+                {meeting.agendaTopics!.map((topic, index) => (
+                  <li key={`agenda-${index}`} className="flex items-start gap-2 text-on-surface">
+                    <span className="font-semibold text-management">{index + 1}.</span>
+                    <span>{topic}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* 4. Chamados Tratados: Apoios e Desobrigações (oculta blocos vazios) */}
+        {hasCallings && (
+          <div className="space-y-3 pt-1">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
+              <MaterialSymbol name="supervised_user_circle" size={16} />
+              Chamados tratados na reunião
+            </h4>
+
+            <div className={`grid gap-4 ${hasSustained && hasReleased ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+              {/* Bloco de Apoios (só exibe se houver apoios) */}
+              {hasSustained && (
+                <div className="rounded-xl border border-outline-variant/30 p-3.5 bg-surface-container-low space-y-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1">
+                    <MaterialSymbol name="how_to_reg" size={16} />
+                    Apoios ({meeting.callingsSustained!.length})
+                  </span>
+                  <ul className="space-y-2 pt-1">
+                    {meeting.callingsSustained!.map((calling, i) => (
+                      <li
+                        key={`calling-sustained-${i}`}
+                        className="p-2.5 rounded-lg bg-surface border border-outline-variant/20 text-xs sm:text-sm"
+                      >
+                        <p className="font-bold text-on-surface">{calling.personName}</p>
+                        <p className="text-on-surface-variant font-medium">
+                          {calling.callingName}
+                        </p>
+                        <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded bg-management/10 text-management font-semibold">
+                          {calling.type === 'unit'
+                            ? calling.unitName || 'Unidade'
+                            : 'Estaca'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Bloco de Desobrigações (só exibe se houver desobrigações) */}
+              {hasReleased && (
+                <div className="rounded-xl border border-outline-variant/30 p-3.5 bg-surface-container-low space-y-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1">
+                    <MaterialSymbol name="person_remove" size={16} />
+                    Desobrigações ({meeting.callingsReleased!.length})
+                  </span>
+                  <ul className="space-y-2 pt-1">
+                    {meeting.callingsReleased!.map((calling, i) => (
+                      <li
+                        key={`calling-released-${i}`}
+                        className="p-2.5 rounded-lg bg-surface border border-outline-variant/20 text-xs sm:text-sm"
+                      >
+                        <p className="font-bold text-on-surface">{calling.personName}</p>
+                        <p className="text-on-surface-variant font-medium">
+                          {calling.callingName}
+                        </p>
+                        <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold">
+                          {calling.type === 'unit'
+                            ? calling.unitName || 'Unidade'
+                            : 'Estaca'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 5. Participantes da Reunião (só exibe se houver participantes) */}
+        {hasAttendees && (
+          <div className="space-y-2 pt-1">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
+              <MaterialSymbol name="group" size={16} />
+              Líderes presentes ({meeting.attendeeMemberIds!.length})
+            </h4>
+            <div className="flex flex-wrap gap-2 pt-1">
+              {meeting.attendeeMemberIds!.map((memberId, i) => {
+                const resolvedName = attendeeNamesMap?.[memberId] || memberId;
+                return (
+                  <span
+                    key={`attendee-${i}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-surface-container-low text-on-surface border border-outline-variant/30"
+                  >
+                    <MaterialSymbol name="check_circle" size={14} className="text-success" />
+                    {resolvedName}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 6. Ações do histórico: somente para líderes com permissão */}
+        {canManage && onOpenMinute && (
+          <div className="pt-3 border-t border-outline-variant/30 flex justify-end">
+            <TextButton onClick={() => onOpenMinute(meeting)}>
+              Editar ata desta reunião
+            </TextButton>
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+export function CouncilMeetingList({
+  title,
+  meetings,
+  emptyTitle = 'Nenhuma reunião encontrada',
+  emptyDescription = 'Não há reuniões nesta categoria.',
+  operational = false,
+  canManage = true,
+  onEdit,
+  onComplete,
+  onCancel,
+  onOpenMinute,
+  attendeeNamesMap,
+}: CouncilMeetingListProps) {
+  const isHistoryList = title.toLowerCase().includes('histórico');
+
+  return (
+    <section aria-label={title} className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold text-on-surface">{title}</h2>
+        <span className="text-xs text-on-surface-variant">{meetings.length}</span>
+      </div>
+
+      {meetings.length === 0 ? (
+        <EmptyState icon="event_busy" title={emptyTitle} description={emptyDescription} />
+      ) : (
+        <div className="space-y-3">
+          {meetings.map(meeting => {
+            // Se for lista de histórico (reuniões concluídas), usa o card expansível detalhado
+            if (isHistoryList && meeting.status === 'completed') {
+              return (
+                <HistoricalMeetingCard
+                  key={meeting.id}
+                  meeting={meeting}
+                  canManage={canManage}
+                  onOpenMinute={onOpenMinute}
+                  attendeeNamesMap={attendeeNamesMap}
+                />
+              );
+            }
+
+            // Para reuniões agendadas ou canceladas, mantém a estrutura original com compatibilidade total
+            const presentation = statusPresentation[meeting.status];
+            const topicsCount =
+              meeting.agendaTopics?.length || meeting.minuteTopics?.length || 0;
+            const attendeesCount = meeting.attendeeMemberIds?.length || 0;
+            return (
+              <Card key={meeting.id} className="p-4 sm:p-5 border border-outline-variant/30 space-y-4">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-management/10 text-management">
+                    <MaterialSymbol name="calendar_month" size={21} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold text-on-surface">
+                        {formatMeetingDateDisplay(meeting.date)}
+                        {meeting.time ? ` · ${meeting.time}` : ''}
+                      </h3>
+                      <StatusChip label={presentation.label} variant={presentation.variant} />
+                    </div>
+                    {(meeting.location || meeting.onlineUrl) && (
+                      <p className="mt-1 text-sm text-on-surface-variant break-words">
+                        {meeting.location || 'Reunião online'}
+                        {meeting.onlineUrl ? ` · ${meeting.onlineUrl}` : ''}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-on-surface-variant">
+                  <span className="inline-flex items-center gap-1.5">
+                    <MaterialSymbol name="format_list_bulleted" size={17} />
+                    {topicsLabel(topicsCount)}
+                  </span>
+                  {attendeesCount > 0 && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <MaterialSymbol name="group" size={17} />
+                      {attendeesCount} {attendeesCount === 1 ? 'participante' : 'participantes'}
+                    </span>
+                  )}
+                </div>
+
+                {meeting.agendaTopics && meeting.agendaTopics.length > 0 && (
+                  <ul className="space-y-1.5 rounded-xl bg-surface-container-low p-3">
+                    {meeting.agendaTopics.map((topic, index) => (
+                      <li key={`${meeting.id}-topic-${index}`} className="flex items-start gap-2 text-sm text-on-surface">
+                        <span className="font-semibold text-management">{index + 1}.</span>
+                        <span className="break-words">{topic}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {operational && canManage && meeting.status === 'scheduled' && (
+                  <div className="flex flex-wrap justify-end gap-1 border-t border-outline-variant/20 pt-2">
+                    <TextButton onClick={() => onEdit?.(meeting)}>Editar</TextButton>
+                    {onOpenMinute && (
+                      <TextButton onClick={() => onOpenMinute(meeting)}>Preencher ata</TextButton>
+                    )}
+                    <TextButton onClick={() => onComplete?.(meeting)}>Finalizar</TextButton>
+                    <TextButton className="text-error" onClick={() => onCancel?.(meeting)}>
+                      Cancelar reunião
+                    </TextButton>
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,175 @@
+@theme {
+  /* ==================================================
+     1. PRIMARY - TURQUESA CONTAGEM+
+     ================================================== */
+  --color-primary: #0D9488;
+  --color-primary-container: #CCFBF1;
+  --color-primary-soft: #99F6E4;
+  --color-primary-hover: #0F766E;
+  --color-on-primary: #FFFFFF;
+
+  /* ==================================================
+     2. MANAGEMENT - AZUL ESTACA
+     ================================================== */
+  --color-management: #2563EB;
+  --color-management-container: #DBEAFE;
+  --color-management-soft: #BFDBFE;
+  --color-management-hover: #1D4ED8;
+  --color-on-management: #FFFFFF;
+
+  /* ==================================================
+     3. CARE - VERDE COMPLEMENTAR
+     ================================================== */
+  --color-care: #16A34A;
+  --color-care-container: #DCFCE7;
+  --color-on-care: #FFFFFF;
+
+  /* ==================================================
+     4. CORES SEMÂNTICAS
+     ================================================== */
+  --color-success: #047857;
+  --color-success-container: #D1FAE5;
+  --color-success-deep: #065F46;
+  --color-on-success-container: #065F46;
+  --color-on-success: #FFFFFF;
+
+  --color-warning: #D97706;
+  --color-warning-container: #FEF3C7;
+  --color-warning-deep: #92400E;
+  --color-on-warning-container: #92400E;
+  --color-on-warning: #FFFFFF;
+
+  --color-error: #DC2626;
+  --color-error-container: #FEE2E2;
+  --color-error-deep: #991B1B;
+  --color-on-error-container: #991B1B;
+  --color-on-error: #FFFFFF;
+
+  --color-info: #0284C7;
+  --color-info-container: #E0F2FE;
+  --color-info-deep: #075985;
+  --color-on-info-container: #075985;
+  --color-on-info: #FFFFFF;
+
+  /* ==================================================
+     5. CORES DE CATEGORIA
+     ================================================== */
+  --color-friend: #7C3AED;
+  --color-friend-container: #EDE9FE;
+  --color-friend-deep: #5B21B6;
+  --color-on-friend-container: #5B21B6;
+
+  --color-new-member: #10B981;
+  --color-new-member-container: #D1FAE5;
+  --color-new-member-deep: #065F46;
+  --color-on-new-member-container: #065F46;
+
+  --color-visitor: #D97706;
+  --color-visitor-container: #FEF3C7;
+  --color-visitor-deep: #92400E;
+  --color-on-visitor-container: #92400E;
+
+  --color-attention: #EA580C;
+  --color-attention-container: #FFEDD5;
+  --color-attention-deep: #9A3412;
+  --color-on-attention-container: #9A3412;
+
+  /* ==================================================
+     6. SUPERFÍCIES E TEXTOS
+     ================================================== */
+  --color-background: #F8FAFC;
+  --color-on-background: #0F172A;
+  
+  --color-surface: #FFFFFF;
+  --color-surface-container-low: #F1F5F9;
+  --color-surface-container: #E2E8F0;
+  --color-surface-container-high: #CBD5E1;
+  --color-surface-container-highest: #94A3B8;
+  
+  --color-on-surface: #0F172A;
+  --color-on-surface-variant: #475569;
+  
+  --color-outline: #94A3B8;
+  --color-outline-variant: #CBD5E1;
+
+  /* ==================================================
+     7. ESPAÇAMENTO
+     ================================================== */
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-5: 20px;
+  --spacing-6: 24px;
+  --spacing-8: 32px;
+  --spacing-10: 40px;
+  --spacing-12: 48px;
+
+  /* ==================================================
+     8. BORDER RADIUS
+     ================================================== */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  /* ==================================================
+     9. SOMBRAS
+     ================================================== */
+  --shadow-card: 0 2px 8px -2px rgba(0, 0, 0, 0.05), 0 1px 4px -1px rgba(0, 0, 0, 0.03);
+  --shadow-floating: 0 10px 20px -3px rgba(0, 0, 0, 0.08), 0 4px 8px -2px rgba(0, 0, 0, 0.04);
+  --shadow-modal: 0 25px 50px -12px rgba(0, 0, 0, 0.15);
+}
+
+/* ==================================================
+   10. TIPOGRAFIA (UTILITIES)
+   ================================================== */
+@utility typography-display {
+  font-family: var(--font-sans);
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+@utility typography-headline {
+  font-family: var(--font-sans);
+  font-size: clamp(1.375rem, 4vw, 2rem);
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+@utility typography-title {
+  font-family: var(--font-sans);
+  font-size: clamp(1.125rem, 3vw, 1.25rem);
+  line-height: 1.35;
+  font-weight: 600;
+}
+@utility typography-body {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.5;
+  font-weight: 400;
+}
+@utility typography-label {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  font-weight: 500;
+}
+@utility typography-caption {
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-weight: 400;
+}
+
+@utility font-weight-regular {
+  font-weight: 400;
+}
+@utility font-weight-medium {
+  font-weight: 500;
+}
+@utility font-weight-bold {
+  font-weight: 700;
+}

@@ -1,0 +1,1297 @@
+"use client";
+import { resolveMemberAttendanceGroup } from '@/lib/utils';
+import { MaterialSymbol, WardIcon } from '@/components/design-system';
+import { useAuth } from "@/components/auth-provider";
+import { db } from "@/lib/storage";
+import { useDbSubscribe } from "@/lib/hooks/useDbSubscribe";
+import { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import { PrimaryButton, AppDialog, IconButton, TextButton, Input, Select } from "@/components/design-system";
+
+import { useRouter, useParams, useSearchParams } from "next/navigation";
+import { format, parseISO, isFuture } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { Member, AttendanceRecord, AttendanceSession } from "@/lib/types";
+import { calculateMemberStatus } from "@/lib/analytics/member-status";
+import { validateSave, SaveValidationResult } from "@/lib/attendance-save-flow";
+import { calculateManualComparison, getPhysicalPresentCount, getTotalParticipationCount } from "@/lib/analytics/core";
+import { AttendanceOverlapNotice } from "@/lib/analytics/consolidated-attendance";
+import { sortMembersForCallList } from "@/lib/services/groups";
+import { matchesNormalizedSearch } from "@/lib/utils/member-search";
+import {
+  evaluateNewFrequencyFlow,
+  NewFrequencyAction,
+} from "@/lib/attendance-new-flow";
+import { AnimatePresence, motion } from "motion/react";
+import { useLayoutControls } from "@/components/layout/layout-context";
+import {
+  parseLocalDate,
+  formatLocalDate,
+  isDateSunday,
+  getPreviousSunday,
+  getNearestAvailableSunday,
+  getNextAvailableSundayFromToday,
+} from "@/lib/attendance-utils";
+import { cn, parseMemberBirthData, calculateAge, getAgeRangeFromAge, normalizarTelefoneBrasil } from "@/lib/utils";
+import { toast } from "sonner";
+import Link from "next/link";
+import dynamic from "next/dynamic";
+import { AttendanceMemberList } from '@/components/attendance/AttendanceMemberList';
+import { AttendanceSummary } from '@/components/attendance/AttendanceSummary';
+
+const VisitorForm = dynamic(
+  () => import('@/components/attendance/VisitorForm').then(m => m.VisitorForm),
+  { ssr: false }
+);
+
+const JustificationSheet = dynamic(
+  () => import('@/components/attendance/JustificationSheet').then(m => m.JustificationSheet),
+  { ssr: false }
+);
+
+const AttendanceDialogs = dynamic(
+  () => import('@/components/attendance/AttendanceDialogs').then(m => m.AttendanceDialogs),
+  { ssr: false }
+);
+
+function generateSessionId(unitId: string): string {
+  return `s_${unitId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function generateMemberId(): string {
+  return `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export default function FrequenciaForm() {
+  const { setFocusMode, showBottomNavInFocus, setShowBottomNavInFocus, registerNavigationGuard, unregisterNavigationGuard } =
+    useLayoutControls();
+
+  const [pendingNavigationTarget, setPendingNavigationTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFocusMode(true);
+    setShowBottomNavInFocus(false);
+    return () => {
+      setFocusMode(false);
+      setShowBottomNavInFocus(false);
+    };
+  }, [setFocusMode, setShowBottomNavInFocus]);
+
+  const [showNotesSheet, setShowNotesSheet] = useState(false);
+  const [notesSnapshot, setNotesSnapshot] = useState({
+    justifyingAbsence: false,
+    textoJustificativa: "",
+    addingObservation: false,
+    textoObservacao: ""
+  });
+
+  const openNotesSheet = () => {
+    setNotesSnapshot({
+      justifyingAbsence,
+      textoJustificativa,
+      addingObservation,
+      textoObservacao
+    });
+    setShowNotesSheet(true);
+  };
+
+  const handleCancelNotes = () => {
+    setJustifyingAbsence(notesSnapshot.justifyingAbsence);
+    setTextoJustificativa(notesSnapshot.textoJustificativa);
+    setAddingObservation(notesSnapshot.addingObservation);
+    setTextoObservacao(notesSnapshot.textoObservacao);
+    setJustificationError(false);
+    setShowNotesSheet(false);
+  };
+  const [justifyingAbsence, setJustifyingAbsence] = useState(false);
+  const [addingObservation, setAddingObservation] = useState(false);
+  const [textoJustificativa, setTextoJustificativa] = useState("");
+  const [textoObservacao, setTextoObservacao] = useState("");
+  const [showConfirmJustify, setShowConfirmJustify] = useState(false);
+  const [justificationError, setJustificationError] = useState(false);
+
+  const [initialNotes, setInitialNotes] = useState({
+    justifyingAbsence: false,
+    addingObservation: false,
+    textoJustificativa: "",
+    textoObservacao: ""
+  });
+
+  const { user } = useAuth();
+  const router = useRouter();
+  const params = useParams();
+  const searchParams = useSearchParams();
+
+  const isEditing = params?.id !== "nova";
+  const sessionId = isEditing ? (params?.id as string) : null;
+  const isRetroactive = searchParams?.get("retroativo") === "true";
+
+  const [groupId, setGroupId] = useState<string | undefined>(undefined);
+  const [date, setDate] = useState<string>("");
+  const [visitors, setVisitors] = useState<number>(0);
+  const [numericCount, setNumericCount] = useState<number>(0);
+  const [onlineCount, setOnlineCount] = useState<number>(0);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [mainIsDirty, setMainIsDirty] = useState(false);
+  
+  const isNotesDirty = 
+    justifyingAbsence !== initialNotes.justifyingAbsence ||
+    addingObservation !== initialNotes.addingObservation ||
+    textoJustificativa !== initialNotes.textoJustificativa ||
+    textoObservacao !== initialNotes.textoObservacao;
+
+  const isDirty = mainIsDirty || isNotesDirty;
+
+  const setIsDirty = useCallback((value: boolean) => {
+    setMainIsDirty(value);
+    if (!value) {
+      setInitialNotes({
+        justifyingAbsence,
+        addingObservation,
+        textoJustificativa,
+        textoObservacao
+      });
+    }
+  }, [justifyingAbsence, addingObservation, textoJustificativa, textoObservacao]);
+
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+
+  useEffect(() => {
+    const guard = (href: string) => {
+      if (!isDirty) return true;
+      setPendingNavigationTarget(href);
+      setShowLeaveConfirm(true);
+      return false;
+    };
+    registerNavigationGuard(guard);
+    
+    return () => {
+      unregisterNavigationGuard();
+    };
+  }, [isDirty, registerNavigationGuard, unregisterNavigationGuard]);
+  const [showConfirmSave, setShowConfirmSave] = useState(false);
+  const [invalidDayModal, setInvalidDayModal] = useState(false);
+  const [futureDateModal, setFutureDateModal] = useState(false);
+  const [duplicateDateRedirect, setDuplicateDateRedirect] = useState<{
+    id: string;
+    date: string;
+  } | null>(null);
+
+  // Duplicate Date Validation on Change
+  useEffect(() => {
+    if (!isEditing && date && user?.unitId) {
+      const existing = db.getSessionByDate(user.unitId, date, groupId);
+      if (existing) {
+        setDuplicateDateRedirect({ id: existing.id, date: date });
+      }
+    }
+  }, [date, isEditing, user?.unitId, groupId]);
+
+  const unitId = user?.unitId;
+  const dbTick = useDbSubscribe();
+  const meetingName = useMemo(() => {
+    if (!unitId) return "";
+    if (groupId) {
+      const group = db.getGroup(groupId);
+      return group?.name || "";
+    }
+    const unit = db.getUnit(unitId);
+    return unit?.name || "";
+  }, [unitId, groupId, dbTick]);
+
+  // Set up beforeunload listener
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isDirty) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
+
+  // Set up popstate listener to intercept native back button
+  useEffect(() => {
+    if (!isDirty) return;
+
+    // Push a specific state so we can intercept the back button and distinguish it from overlay closes
+    window.history.pushState({ page: 'attendance_edit' }, "", window.location.href);
+
+    const handlePopState = (e: PopStateEvent) => {
+      // If the user just pressed back to close a bottom sheet (which pops the sheet's state),
+      // the new current state will be the one we pushed above.
+      // In this case, we are just returning to the page, not leaving it.
+      // Also, if e.state.sheet is defined, we are navigating between nested sheets.
+      if (e.state && (e.state.page === 'attendance_edit' || e.state.sheet)) {
+        return;
+      }
+
+      if (isDirty) {
+        setShowLeaveConfirm(true);
+        // Push the state again to stay on the page until confirmed
+        window.history.pushState({ page: 'attendance_edit' }, "", window.location.href);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [isDirty]);
+
+  const handleBackNavigation = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (isDirty) {
+      setShowLeaveConfirm(true);
+    } else {
+      router.back();
+    }
+  };
+
+  // Modal states for adding quick member
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberGender, setNewMemberGender] = useState<"M" | "F">("M");
+  const [newMemberBirth, setNewMemberBirth] = useState("");
+  const [newMemberIsVisitor, setNewMemberIsVisitor] = useState(false);
+
+  // Maps memberId -> present (boolean)
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [activeMembers, setActiveMembers] = useState<Member[]>([]);
+  const [allUnitMembers, setAllUnitMembers] = useState<Member[]>([]);
+  const [error, setError] = useState("");
+  const [saveValidation, setSaveValidation] =
+    useState<SaveValidationResult | null>(null);
+  const [pendingSummaryData, setPendingSummaryData] = useState<{
+    presentes: number;
+    membros: number;
+    visitantes: number;
+    online: number;
+    diferenca: number;
+    percentual: number;
+    overlapNotice?: AttendanceOverlapNotice | null;
+  } | null>(null);
+  const [summaryData, setSummaryData] = useState<{
+    presentes: number;
+    membros: number;
+    visitantes: number;
+    online: number;
+    diferenca: number;
+    percentual: number;
+    overlapNotice?: AttendanceOverlapNotice | null;
+  } | null>(null);
+  const [showVisitorPrompt, setShowVisitorPrompt] = useState(false);
+  const [showVisitorForm, setShowVisitorForm] = useState(false);
+
+  const [visitorFormData, setVisitorFormData] = useState({
+    fullName: "",
+    howMet: "",
+    invitedBy: "",
+    responsibleOrg: "Não definido",
+  });
+
+  const [visitorFormStep, setVisitorFormStep] = useState(1);
+  const [visitorForms, setVisitorForms] = useState<Record<number, any>>({});
+  const [visitorExitType, setVisitorExitType] = useState<
+    "cancelar" | "salvar_parcial" | null
+  >(null);
+
+  const currentVisitorForm = visitorForms[visitorFormStep] || {
+    fullName: "",
+    howMet: "",
+    howMetDetail: "",
+    responsibleOrg: "Não definido",
+  };
+
+  const updateCurrentVisitor = (updates: any) => {
+    setVisitorForms((prev) => {
+      const current = prev[visitorFormStep] || {
+        fullName: "",
+        howMet: "",
+        howMetDetail: "",
+        responsibleOrg: "Não definido",
+      };
+      return {
+        ...prev,
+        [visitorFormStep]: { ...current, ...updates },
+      };
+    });
+  };
+
+  const [activePopover, setActivePopover] = useState<string | null>(null);
+  // Refs para estabilizar callbacks
+  const activeMembersRef = useRef(activeMembers);
+  useEffect(() => { activeMembersRef.current = activeMembers; }, [activeMembers]);
+  const attendanceMapRef = useRef(attendanceMap);
+  useEffect(() => { attendanceMapRef.current = attendanceMap; }, [attendanceMap]);
+
+  const [loading, setLoading] = useState(true);
+
+  const [initBlockAction, setInitBlockAction] =
+    useState<NewFrequencyAction | null>(null);
+  const [pendingPreviousModal, setPendingPreviousModal] = useState<{
+    isOpen: boolean;
+    prevDate: string;
+  }>({ isOpen: false, prevDate: "" });
+
+  // Format date helper for UI labels (DD/MM/YYYY)
+  const formatBrDate = (dateStr: string) => {
+    if (!dateStr) return "";
+    try {
+      const d = parseLocalDate(dateStr);
+      return format(d, "dd/MM/yyyy");
+    } catch {
+      return dateStr;
+    }
+  };
+
+  useEffect(() => {
+    if (!user?.unitId) return;
+
+    const queryGroupId = searchParams?.get("groupId") || undefined;
+    const editingGroupId = isEditing && sessionId
+      ? db.getSessionForUnit(sessionId, user.unitId)?.groupId
+      : undefined;
+    const effectiveGroupId = isEditing ? editingGroupId : queryGroupId;
+
+    if (!isEditing && queryGroupId) {
+      const requestedGroup = db.getGroup(queryGroupId);
+      if (
+        !requestedGroup
+        || requestedGroup.responsibleUnitId !== user.unitId
+        || requestedGroup.status !== 'active'
+      ) {
+        toast.error('Este grupo está encerrado ou não pertence à unidade.');
+        router.replace('/unidade/frequencia');
+        setLoading(false);
+        return;
+      }
+    }
+
+    // Load all unit members for search with call list priority
+    setAllUnitMembers(sortMembersForCallList(db.getMembers(user.unitId), effectiveGroupId));
+
+    const isRetroactive = searchParams?.get("retroativo") === "true";
+
+    if (!isEditing) {
+      const queryDate = searchParams?.get("date") || undefined;
+      setGroupId(queryGroupId);
+      if (!isRetroactive) {
+        const flow = evaluateNewFrequencyFlow(user.unitId, queryGroupId, queryDate);
+        if (flow.type !== "navigate") {
+          setInitBlockAction(flow);
+        }
+      }
+    }
+
+    if (isEditing && sessionId) {
+      const session = db.getSessionForUnit(sessionId, user.unitId);
+      if (session) {
+        setGroupId(session.groupId);
+        let sessionMembers: Member[] = [];
+        if (session.rosterSnapshot && session.rosterSnapshot.length > 0) {
+          sessionMembers = session.rosterSnapshot
+            .map((id) => db.getMember(id))
+            .filter((m): m is Member => !!m);
+        } else {
+          // Fallback para sessões legadas sem snapshot:
+          // Usa membros que pertenciam a esta unidade na data da sessão
+          sessionMembers = db
+            .getMembersForUnitAtDate(user.unitId, session.sessionDate)
+            .filter((m) => m.participatesInAttendance);
+        }
+
+        // Garante que qualquer membro que possua registro nesta sessão seja mantido na lista
+        const records = db.getRecordsForSession(sessionId);
+        records.forEach((r) => {
+          if (!sessionMembers.some((sm) => sm.id === r.memberId)) {
+            const m = db.getMember(r.memberId);
+            if (m) sessionMembers.push(m);
+          }
+        });
+
+        setDate(session.sessionDate);
+        const unidentifiedCount = Math.max(0, (session.visitorsCount || 0) - (session.identifiedVisitorIds?.length || 0));
+        setVisitors(unidentifiedCount);
+        setNumericCount(session.numericCount || 0);
+        setOnlineCount(session.onlineCount || 0);
+        const savedNotes = session.notes || "";
+        let initJustifying = false;
+        let initTextoJustif = "";
+        let initAddingObs = false;
+        let initTextoObs = "";
+
+        if (session.status === "no_meeting") {
+          setJustifyingAbsence(true);
+          setTextoJustificativa(savedNotes);
+          initJustifying = true;
+          initTextoJustif = savedNotes;
+        } else if (savedNotes) {
+          setAddingObservation(true);
+          setTextoObservacao(savedNotes);
+          initAddingObs = true;
+          initTextoObs = savedNotes;
+        }
+
+        setInitialNotes({
+          justifyingAbsence: initJustifying,
+          textoJustificativa: initTextoJustif,
+          addingObservation: initAddingObs,
+          textoObservacao: initTextoObs
+        });
+
+        const map: Record<string, boolean> = {};
+        records.forEach((r) => {
+          map[r.memberId] = r.present;
+        });
+
+        if (session.identifiedVisitorIds && session.identifiedVisitorIds.length > 0) {
+          session.identifiedVisitorIds.forEach((vId) => {
+            map[vId] = true;
+          });
+          const visitorsToAdd = session.identifiedVisitorIds
+            .map((vId) => db.getMember(vId))
+            .filter((m): m is Member => !!m && !sessionMembers.some((sm) => sm.id === m.id));
+          sessionMembers = [...sessionMembers, ...visitorsToAdd];
+        }
+
+        sessionMembers = sortMembersForCallList(sessionMembers, session.groupId);
+        setActiveMembers(sessionMembers);
+        setAttendanceMap(map);
+
+        // Prepara lista completa de busca com membros na data + membros atuais da unidade
+        const membersAtDate = db.getMembersForUnitAtDate(user.unitId, session.sessionDate);
+        const currentMembers = db.getMembers(user.unitId);
+        const combinedMembersMap = new Map<string, Member>();
+        membersAtDate.forEach((m) => combinedMembersMap.set(m.id, m));
+        currentMembers.forEach((m) => combinedMembersMap.set(m.id, m));
+        sessionMembers.forEach((m) => combinedMembersMap.set(m.id, m));
+        setAllUnitMembers(sortMembersForCallList(Array.from(combinedMembersMap.values()), effectiveGroupId));
+      } else {
+        router.replace("/unidade/frequencia");
+      }
+    } else {
+      const queryGroupId = searchParams?.get("groupId") || undefined;
+      const queryDate = searchParams?.get("date");
+      let initialDate: string;
+      if (queryDate) {
+        initialDate = queryDate;
+      } else {
+        // Default to previous Sunday or today if Sunday
+        const today = new Date();
+        const nextAvailable = getNextAvailableSundayFromToday(
+          user.unitId,
+          today,
+          queryGroupId
+        );
+        initialDate = formatLocalDate(nextAvailable);
+
+        // Show toast if the calculated date is strictly after today
+        if (
+          nextAvailable > today &&
+          formatLocalDate(nextAvailable) !== formatLocalDate(today)
+        ) {
+          setTimeout(() => {
+            toast("Data direcionada para o próximo domingo sem registro.", {
+              icon: <MaterialSymbol name="info" className="w-5 h-5 text-blue-500" />,
+            });
+          }, 300);
+        }
+      }
+      setDate(initialDate);
+
+      // Carrega membros com base na data do registro (crucial para retroativo e transferências)
+      const members = db
+        .getMembersForUnitAtDate(user.unitId, initialDate)
+        .filter((m) => m.participatesInAttendance);
+      const sorted = sortMembersForCallList(members, queryGroupId);
+      setActiveMembers(sorted);
+      setAllUnitMembers(sortMembersForCallList(db.getMembersForUnitAtDate(user.unitId, initialDate), queryGroupId));
+    }
+
+    setLoading(false);
+  }, [user, isEditing, sessionId, searchParams, router]);
+
+  const searchResults = useMemo(() => {
+    const inactiveBase = allUnitMembers.filter(m => !activeMembers.some(a => a.id === m.id));
+    
+    if (!searchTerm.trim()) {
+      return { 
+        activeList: activeMembers, 
+        inactiveList: [] 
+      };
+    }
+    
+    const activeList = activeMembers.filter(m => matchesNormalizedSearch(m.fullName, searchTerm));
+    const inactiveList = inactiveBase.filter(m => matchesNormalizedSearch(m.fullName, searchTerm));
+    
+    return { activeList, inactiveList };
+  }, [activeMembers, allUnitMembers, searchTerm]);
+
+  const handleToggle = useCallback((member: Member) => {
+    const currentActiveMembers = activeMembersRef.current;
+    const currentAttendanceMap = attendanceMapRef.current;
+    
+    if (!currentActiveMembers.some((m) => m.id === member.id)) {
+      const updatedMembers = sortMembersForCallList([...currentActiveMembers, member], groupId);
+      setActiveMembers(updatedMembers);
+      const updatedGlobalMember = {
+        ...member,
+        participatesInAttendance: true,
+      };
+      if (unitId) db.saveMemberForUnit(updatedGlobalMember, unitId);
+
+    }
+
+    const willBePresent = !currentAttendanceMap[member.id];
+    setAttendanceMap((prev) => ({
+      ...prev,
+      [member.id]: willBePresent,
+    }));
+
+    setIsDirty(true);
+  }, [groupId, setIsDirty, unitId]);
+
+  const nominalMembers = useMemo(() => {
+    return activeMembers.filter((m) => !m.isFriendOfChurch);
+  }, [activeMembers]);
+
+  const nominalPresentCount = useMemo(() => {
+    return nominalMembers.filter((m) => !!attendanceMap[m.id]).length;
+  }, [nominalMembers, attendanceMap]);
+
+  const friendsPresentCount = useMemo(() => {
+    return activeMembers.filter((m) => m.isFriendOfChurch && !!attendanceMap[m.id]).length;
+  }, [activeMembers, attendanceMap]);
+
+  const total = nominalPresentCount + friendsPresentCount + (visitors || 0) + (onlineCount || 0);
+
+  const handleInlineAddMember = () => {
+    if (!newMemberName.trim() || !user?.unitId) return;
+
+    const newMember: Member = {
+      id: generateMemberId(),
+      unitId: user.unitId,
+      fullName: newMemberName.trim(),
+      gender: newMemberGender,
+      birthDate: newMemberBirth,
+      participatesInAttendance: !newMemberIsVisitor,
+      isFriendOfChurch: newMemberIsVisitor,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    db.saveMemberForUnit(newMember, user.unitId);
+
+    const updatedMembers = sortMembersForCallList([...activeMembers, newMember], groupId);
+    setActiveMembers(updatedMembers);
+
+    setAttendanceMap((prev) => ({
+      ...prev,
+      [newMember.id]: true,
+    }));
+
+    setShowAddModal(false);
+    setNewMemberName("");
+    setNewMemberGender("M");
+    setNewMemberBirth("");
+    setNewMemberIsVisitor(false);
+    toast(
+      newMemberIsVisitor
+        ? "Visitante adicionado com sucesso!"
+        : "Membro adicionado com sucesso!",
+    );
+  };
+
+  const executeSave = (finalDate: string) => {
+    if (!user?.unitId) return;
+
+    if (!isDateSunday(finalDate)) {
+      setError(
+        "Apenas domingos podem ser salvos como frequência da reunião sacramental.",
+      );
+      return;
+    }
+
+    if (justifyingAbsence) {
+      if (!textoJustificativa.trim()) {
+        openNotesSheet();
+        setError("A justificativa é obrigatória para domingos sem reunião.");
+        return;
+      }
+
+      const newSessionId =
+        isEditing && sessionId ? sessionId : generateSessionId(user.unitId);
+      const session: AttendanceSession = {
+        id: newSessionId,
+        unitId: user.unitId,
+        groupId: groupId || undefined,
+        sessionDate: finalDate,
+        visitorsCount: 0,
+        numericCount: 0,
+        onlineCount: 0,
+        status: "no_meeting",
+        noSacrament: true,
+        justificationReason: textoJustificativa,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      try {
+        db.saveSessionForUnit(session, [], user.unitId);
+        toast("Frequência fechada sem lista.");
+        router.push("/unidade/frequencia");
+      } catch (err: any) {
+        setError(err?.message || "Erro ao salvar justificativa.");
+      }
+      return;
+    }
+
+    const newSessionId =
+      isEditing && sessionId ? sessionId : generateSessionId(user.unitId);
+
+    // Separar membros nominais e visitantes
+    const nominalMembersForSession = activeMembers.filter((m) => !m.isFriendOfChurch);
+    const rosterSnapshot = nominalMembersForSession.map((m) => m.id);
+    const callListCountAtMeeting = rosterSnapshot.length;
+
+    const existingSession = isEditing && sessionId
+      ? db.getSessionForUnit(sessionId, user.unitId)
+      : undefined;
+    const session: AttendanceSession = {
+      id: newSessionId,
+      unitId: user.unitId,
+      groupId: groupId || undefined,
+      sessionDate: finalDate,
+      visitorsCount: visitors || 0,
+      numericCount: numericCount || 0,
+      onlineCount: onlineCount || 0,
+      notes: [justifyingAbsence ? textoJustificativa : "", textoObservacao].filter(Boolean).join("\n\n"),
+      status: "completed",
+      callListCountAtMeeting: callListCountAtMeeting,
+      rosterSnapshot: rosterSnapshot,
+      identifiedVisitorIds: existingSession?.identifiedVisitorIds,
+      createdAt: existingSession?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Separar visitantes identificados presentes
+    const identifiedVisitorIds = new Set<string>();
+    const records: AttendanceRecord[] = [];
+    
+    for (const m of activeMembers) {
+      if (m.isFriendOfChurch) {
+        if (attendanceMap[m.id]) {
+          identifiedVisitorIds.add(m.id);
+        }
+      } else {
+        records.push({
+          id: `r_${newSessionId}_${m.id}`,
+          sessionId: newSessionId,
+          memberId: m.id,
+          present: !!attendanceMap[m.id],
+          memberNameSnapshot: m.fullName,
+          memberGenderSnapshot: m.gender,
+          memberBirthYearSnapshot: m.birthYear,
+          memberBirthMonthSnapshot: m.birthMonth,
+          memberAdultOrganizationSnapshot: m.adultOrganizationManual,
+          attendanceGroupSnapshot: resolveMemberAttendanceGroup(m, parseISO(session.sessionDate)),
+        });
+      }
+    }
+    
+    session.identifiedVisitorIds = Array.from(identifiedVisitorIds);
+    session.visitorsCount = (visitors || 0) + session.identifiedVisitorIds.length;
+
+
+    try {
+      db.saveSessionForUnit(session, records, user.unitId);
+      const token = searchParams?.get("token");
+      if (token) {
+        db.markRetroactivePermissionUsed(token);
+      }
+      setIsDirty(false);
+
+      const manualComp = calculateManualComparison(session, records, db.getMembersForUnitAtDate(user.unitId, finalDate));
+      const membersPresent = records.filter(r => r.present).length;
+      const totalPart = getTotalParticipationCount(session, records, db.getMembersForUnitAtDate(user.unitId, finalDate));
+
+      const presentMemberIds = records.filter(r => r.present).map(r => r.memberId);
+      const overlapNotice = db.getAttendanceOverlapNotice(session, presentMemberIds);
+
+      const newSummary = {
+        presentes: totalPart,
+        membros: membersPresent,
+        visitantes: session.visitorsCount || 0,
+        online: onlineCount || 0,
+        diferenca: manualComp ? manualComp.differencePeople : 0,
+        percentual: manualComp ? manualComp.differencePercent : 0,
+        overlapNotice,
+      };
+
+      if ((visitors || 0) > 0) {
+        // Hold summary data in a ref or just state, but don't show modal yet
+        // Wait, if we setSummaryData, the modal opens immediately.
+        // Let's create a new state `setPendingSummaryData`
+        setPendingSummaryData(newSummary);
+        setShowVisitorPrompt(true);
+      } else {
+        setSummaryData(newSummary);
+      }
+    } catch (err: any) {
+      setError(err?.message || "Erro ao salvar frequência.");
+    }
+  };
+
+  const attemptSaveWithDate = (targetDate: string, bypassDistant = false, bypassPendingPrevious = false) => {
+    setError("");
+    if (!user?.unitId) return;
+
+    if (!targetDate) {
+      setError("Por favor, selecione uma data.");
+      return;
+    }
+
+    try {
+      const parsed = parseLocalDate(targetDate);
+      if (!isEditing) {
+        if (isFuture(parsed)) {
+          setFutureDateModal(true);
+          return;
+        }
+        if (parsed.getDay() !== 0) {
+          setInvalidDayModal(true);
+          return;
+        }
+      }
+    } catch {
+      setError("Data inválida selecionada.");
+      return;
+    }
+
+    // TRAVA 3: Domingo Passado Pendente (Obrigatório)
+    // Se estou salvando o domingo atual e o anterior não existe (Pendente)
+    if (!bypassPendingPrevious && isDateSunday(targetDate) && !isEditing) {
+      const parsed = parseLocalDate(targetDate);
+      const prevSun = getPreviousSunday(parsed);
+      const prevSunStr = formatLocalDate(prevSun);
+
+      // If no session exists for the immediate previous Sunday, block saving and force justification
+      // (Only enforce this if the unit already has at least one past session recorded to avoid blocking the very first use)
+      const hasPastSessions = (
+        groupId ? db.getGroupSessions(groupId) : db.getSessions(user?.unitId || "")
+      ).length > 0;
+
+      if (
+        !db.getSessionByDate(user.unitId, prevSunStr, groupId) &&
+        hasPastSessions
+      ) {
+        setPendingPreviousModal({ isOpen: true, prevDate: prevSunStr });
+        return;
+      }
+    }
+
+    // Comprehensive validation immediately before saving
+    const validation = validateSave(
+      user.unitId,
+      targetDate,
+      isEditing,
+      sessionId,
+      bypassDistant,
+      groupId
+    );
+
+    if (validation.type === "valid") {
+      executeSave(targetDate);
+    } else {
+      setSaveValidation(validation);
+    }
+  };
+
+  const handleSave = () => {
+    setShowConfirmSave(true);
+  };
+
+  const executeConfirmedSave = () => {
+    setShowConfirmSave(false);
+    const isRetroactive = searchParams?.get("retroativo") === "true";
+    attemptSaveWithDate(date, isRetroactive, isRetroactive);
+  };
+
+  // --- Modal Action Handlers ---
+
+  // --- Trava Modals Handlers ---
+
+  const handleAlreadyExistsEdit = (id: string, d: string) => {
+    toast(`Abrindo frequência de ${formatBrDate(d)} para edição.`);
+    setInitBlockAction(null);
+    router.replace(`/unidade/frequencia/${id}`);
+  };
+
+  // 1. Not Sunday Handlers
+  const handleSaveNotes = () => {
+    if (justifyingAbsence && textoJustificativa.trim().length < 4) {
+      setJustificationError(true);
+      return;
+    }
+    setJustificationError(false);
+    setShowNotesSheet(false);
+    
+    if (justifyingAbsence) {
+      setTimeout(() => setShowConfirmJustify(true), 150);
+    }
+  };
+
+  const handleNotSundayUsePrevious = () => {
+    if (!saveValidation || saveValidation.type !== "not-sunday") return;
+    const { prevDate, prevAction, prevId } = saveValidation;
+
+    if (prevAction === "edit" && prevId) {
+      setSaveValidation(null);
+      toast(`Abrindo frequência de ${formatBrDate(prevDate)} para edição.`);
+      router.push(`/unidade/frequencia/${prevId}`);
+    } else {
+      setDate(prevDate);
+      setSaveValidation(null);
+      toast(`Data ajustada para ${formatBrDate(prevDate)}.`);
+      attemptSaveWithDate(prevDate, false, false);
+    }
+  };
+
+  const handleNotSundayUseNextAvailable = () => {
+    if (!saveValidation || saveValidation.type !== "not-sunday") return;
+    const nextDate = saveValidation.nextAvailableDate;
+    setDate(nextDate);
+    setSaveValidation(null);
+    toast(`Data ajustada para ${formatBrDate(nextDate)}.`);
+    attemptSaveWithDate(nextDate, false, false);
+  };
+
+  // 2. Duplicate Handlers
+  const handleDuplicateEdit = (existingId: string, duplicateDate: string) => {
+    setSaveValidation(null);
+    toast(`Abrindo frequência de ${formatBrDate(duplicateDate)} para edição.`);
+    router.push(`/unidade/frequencia/${existingId}`);
+  };
+
+  const handleDuplicateContinue = (nextAvailDate: string) => {
+    setDate(nextAvailDate);
+    setSaveValidation(null);
+    toast(`Data ajustada para ${formatBrDate(nextAvailDate)}.`);
+    attemptSaveWithDate(nextAvailDate, false, false);
+  };
+
+  // 3. Distant Sunday Handlers
+  const handleDistantOption = (option: {
+    label: string;
+    date: string;
+    action: "edit" | "new";
+    id?: string;
+  }) => {
+    if (option.action === "edit" && option.id) {
+      setSaveValidation(null);
+      toast(`Abrindo frequência de ${formatBrDate(option.date)} para edição.`);
+      router.push(`/unidade/frequencia/${option.id}`);
+    } else {
+      setDate(option.date);
+      setSaveValidation(null);
+      toast(`Data ajustada para ${formatBrDate(option.date)}.`);
+      attemptSaveWithDate(option.date, false, false);
+    }
+  };
+
+  const handleDistantKeep = () => {
+    if (!saveValidation || saveValidation.type !== "distant") return;
+    const chosenDate = saveValidation.selectedDate;
+    setSaveValidation(null);
+    toast(`Frequência mantida em ${formatBrDate(chosenDate)}.`);
+    // Proceed with saving the chosen retroactive date, bypassing distant check while re-checking duplicates
+    attemptSaveWithDate(chosenDate, true, false);
+  };
+
+
+  const handleSaveVisitors = (visitorFormsToSave: Record<number, any>) => {
+    if (!user?.unitId) return;
+    const currentUnitId = user.unitId;
+    let savedCount = 0;
+    Object.values(visitorFormsToSave).forEach((formData: any) => {
+      if (formData.fullName && formData.fullName.trim()) {
+        const parsed = parseMemberBirthData({ birthDate: formData.birthDateStr });
+        const birthDay = parsed.day;
+        const birthMonth = parsed.month;
+        const birthYear = parsed.year;
+        const ageRange = birthYear ? getAgeRangeFromAge(calculateAge({ birthYear })) : 'Não informado';
+
+        const hasVisitorAddress = Boolean(
+          formData.addressStreet?.trim() ||
+          formData.addressNumber?.trim() ||
+          formData.addressNeighborhood?.trim() ||
+          formData.addressCity?.trim()
+        );
+
+        const newMember = {
+          id: generateMemberId(),
+          unitId: user.unitId,
+          fullName: formData.fullName,
+          birthDate: formData.birthDateStr,
+          birthDay,
+          birthMonth,
+          birthYear,
+          ageRange,
+          phone: formData.phone ? normalizarTelefoneBrasil(formData.phone) : undefined,
+          address: hasVisitorAddress ? {
+            street: formData.addressStreet?.trim() || undefined,
+            number: formData.addressNumber?.trim() || undefined,
+            neighborhood: formData.addressNeighborhood?.trim() || undefined,
+            city: formData.addressCity?.trim() || undefined,
+          } : undefined,
+          participatesInAttendance: false,
+          isFriendOfChurch: true,
+          friendInfo: {
+            howMet:
+              formData.howMet === "Outros"
+                ? formData.howMetDetail
+                : formData.howMet,
+            invitedBy:
+              formData.howMet === "Membro"
+                ? formData.howMetDetail
+                : undefined,
+            responsibleOrg:
+              formData.responsibleOrg && formData.responsibleOrg !== "Não definido" && formData.responsibleOrg !== "Nenhuma"
+                ? formData.responsibleOrg
+                : undefined,
+          },
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        db.saveMemberForUnit(newMember as any, currentUnitId);
+        savedCount++;
+        const sessionsForUnit = db.getAllSessionsForUnit(currentUnitId);
+        const savedSessionId = isEditing && sessionId ? sessionId : (pendingSummaryData && sessionsForUnit.length > 0 ? sessionsForUnit.sort((a,b)=>(b.createdAt || "").localeCompare(a.createdAt || ""))[0].id : null);
+        if (savedSessionId) {
+          const sess = db.getSessionForUnit(savedSessionId, currentUnitId);
+          if (sess) {
+            const currentIds = sess.identifiedVisitorIds || [];
+            if (!currentIds.includes(newMember.id)) {
+              sess.identifiedVisitorIds = [...currentIds, newMember.id];
+              sess.visitorsCount = Math.max(sess.visitorsCount || 0, sess.identifiedVisitorIds.length);
+              db.saveSessionForUnit(sess, db.getRecordsForSession(savedSessionId), currentUnitId);
+            }
+          }
+        }
+      }
+    });
+    if (savedCount > 0)
+      toast(`${savedCount} visitante(s) salvo(s) com sucesso!`);
+
+    setIsDirty(false);
+    setVisitorForms({});
+    setShowVisitorForm(false);
+    setShowVisitorPrompt(false);
+    if (pendingSummaryData) {
+      setSummaryData(pendingSummaryData);
+      setPendingSummaryData(null);
+    } else {
+      router.push("/unidade/frequencia");
+    }
+  };
+
+  if (loading) return null;
+
+  return (
+    <div
+      className={cn(
+        "flex flex-col min-h-screen transition-all duration-300 -mt-4 md:-mt-6",
+        showBottomNavInFocus ? "pb-32" : "pb-20",
+        "md:pb-24"
+      )}
+    >
+      {activePopover && (
+        <div
+          className="fixed inset-0 z-50"
+          onClick={() => setActivePopover(null)}
+        />
+      )}
+
+      <div className="sticky top-0 z-40 bg-background pt-2 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 shadow-sm border-b border-surface-border mb-2">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-2">
+            <IconButton icon="arrow_back" onClick={handleBackNavigation} id="btn-back-frequencia" aria-label="Voltar" variant="ghost" className="-ml-2" />
+            <h1
+              className="text-xl font-bold text-on-surface"
+              id="title-frequencia-form"
+            >
+              {isEditing ? "Editar Frequência" : "Nova Frequência"}
+            </h1>
+          </div>
+        </div>
+
+        {isRetroactive && (
+          <div
+            id="retroactive-permission-banner"
+            className="mb-2 p-2.5 bg-primary/10 border border-primary/20 rounded-xl flex items-center gap-2.5 text-primary"
+          >
+            <MaterialSymbol name="history_edu" size={20} className="shrink-0" />
+            <div className="text-xs">
+              <span className="font-semibold block text-primary">Lançamento de Frequência Retroativa</span>
+              <span className="text-on-surface-variant">Autorizado pela liderança da Estaca</span>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div
+            className="p-3 bg-error-container text-on-error-container rounded-md text-sm flex gap-2 items-start mb-4"
+            id="error-alert-frequencia"
+          >
+            <MaterialSymbol name="error" size={18} className="shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="bg-surface rounded-xl p-3 shadow-sm relative z-10 mb-2">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-col">
+              {meetingName && meetingName !== "Reunião Principal" && meetingName !== "Grupo Vinculado" && (
+                <div className="flex items-center gap-1.5 mb-1" id="meeting-scope-header">
+                  {groupId ? (
+                    <MaterialSymbol
+                      name="groups"
+                      size={16}
+                      className="text-primary shrink-0"
+                    />
+                  ) : (
+                    <WardIcon
+                      size={16}
+                      className="text-primary shrink-0"
+                    />
+                  )}
+                  <span className="text-xs font-semibold text-primary uppercase tracking-wider">
+                    {meetingName}
+                  </span>
+                </div>
+              )}
+              <h2 className="text-2xl font-bold text-on-surface tracking-tight">
+                {date
+                  ? format(parseLocalDate(date), "dd 'de' MMMM", {
+                      locale: ptBR,
+                    })
+                  : "Data não definida"}
+              </h2>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-surface-border/50 pt-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-on-surface uppercase tracking-wider">
+                Visitantes
+              </span>
+              <div className="flex items-center gap-4">
+                <IconButton icon="remove" aria-label="Diminuir visitantes" variant="surface" onClick={() => { setVisitors(Math.max(0, visitors - 1)); setIsDirty(true); }} />
+                <span className="w-6 text-center font-bold text-on-surface text-xl">
+                  {visitors}
+                </span>
+                <IconButton icon="add" aria-label="Aumentar visitantes" variant="primary" onClick={() => { setVisitors(visitors + 1); setIsDirty(true); }} />
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium text-outline flex items-center gap-1">
+                Transmissão:
+                <input
+                  type="number"
+                  className="w-12 bg-transparent border-b border-surface-border text-on-surface focus:outline-none focus:border-primary text-center px-0 py-0 h-6 font-semibold"
+                  value={onlineCount === 0 ? "" : onlineCount}
+                  onChange={(e) => {
+                    setOnlineCount(parseInt(e.target.value) || 0);
+                    setIsDirty(true);
+                  }}
+                />
+                <span className="text-surface-border mx-1">·</span> Cont.
+                manual:
+                <input
+                  type="number"
+                  className="w-12 bg-transparent border-b border-surface-border text-on-surface focus:outline-none focus:border-primary text-center px-0 py-0 h-6 font-semibold"
+                  value={numericCount === 0 ? "" : numericCount}
+                  onChange={(e) => {
+                    setNumericCount(parseInt(e.target.value) || 0);
+                    setIsDirty(true);
+                  }}
+                />
+                <button type="button" onClick={() => setActivePopover("info")} aria-label="Mais informações" className="ml-1 text-primary hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full"><MaterialSymbol name="info" size={16} /></button>
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 border-t border-surface-border/50 pt-2 flex justify-center">
+            <TextButton onClick={() => openNotesSheet()} className="w-full flex justify-center text-sm">
+              {(justifyingAbsence && textoJustificativa.trim().length > 0) ||
+              (addingObservation && textoObservacao.trim().length > 0) ? (
+                <>
+                  <span className="relative flex h-2 w-2 mr-1">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-secondary"></span>
+                  </span>
+                  <MaterialSymbol name="note" size={18} />
+                  Notas adicionadas
+                </>
+              ) : (
+                <>
+                  <MaterialSymbol name="edit_note" size={18} />
+                  Adicionar justificativa e notas
+                </>
+              )}
+            </TextButton>
+          </div>
+        </div>
+        {/* Search and Quick Add Member */}
+        <div className="py-2 mt-2 flex w-full items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <Input id="input-search-member-attendance" placeholder="Buscar por nome..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} iconLeft={<MaterialSymbol name="search" size={20} />} className="bg-surface-container-low border-transparent rounded-full w-full" />
+          </div>
+          <PrimaryButton id="btn-quick-add-member" onClick={() => setShowAddModal(true)} iconLeft="add" className="rounded-full h-11 px-5 shrink-0">Novo</PrimaryButton>
+        </div>
+
+        {/* Members List */}
+        <div className="-mx-4 px-4 sm:mx-0 sm:px-0">
+          <AttendanceMemberList searchResults={searchResults} attendanceMap={attendanceMap} handleToggle={handleToggle} currentGroupId={groupId} />
+        </div>
+      </div>
+
+      {/* Fixed Bottom Action Bar */}
+      <AttendanceSummary showBottomNavInFocus={showBottomNavInFocus} setShowBottomNavInFocus={setShowBottomNavInFocus} total={total} nominalMembersLength={nominalMembers.length} handleSave={handleSave} />
+
+      {/* Confirm Save Modal */}
+      <AppDialog
+        isOpen={showConfirmSave}
+        onClose={() => setShowConfirmSave(false)}
+        title="Finalizar frequência?"
+      >
+        <div className="space-y-6">
+          <p className="typography-body text-on-surface-variant">
+            Você marcou <strong className="text-on-surface">{total}</strong> participantes.
+          </p>
+          <div className="flex flex-col gap-3">
+            <PrimaryButton onClick={executeConfirmedSave} className="w-full justify-center">
+              Finalizar
+            </PrimaryButton>
+            <TextButton onClick={() => setShowConfirmSave(false)} className="w-full justify-center">
+              Cancelar
+            </TextButton>
+          </div>
+        </div>
+      </AppDialog>
+
+      {/* Modals bottom sheet for Notes */}
+      <JustificationSheet showNotesSheet={showNotesSheet} setShowNotesSheet={setShowNotesSheet} justifyingAbsence={justifyingAbsence} setJustifyingAbsence={setJustifyingAbsence} textoJustificativa={textoJustificativa} setTextoJustificativa={setTextoJustificativa} justificationError={justificationError} setJustificationError={setJustificationError} addingObservation={addingObservation} setAddingObservation={setAddingObservation} textoObservacao={textoObservacao} setTextoObservacao={setTextoObservacao} setIsDirty={setIsDirty} showConfirmJustify={showConfirmJustify} setShowConfirmJustify={setShowConfirmJustify} date={date} formatBrDate={formatBrDate} attemptSaveWithDate={attemptSaveWithDate} handleSaveNotes={handleSaveNotes} handleCancelNotes={handleCancelNotes} />
+
+      {/* Popover for Info (Bottom Sheet Style) */}
+      <AppDialog
+        isOpen={activePopover === "info"}
+        onClose={() => setActivePopover(null)}
+        title="Entenda os campos"
+      >
+        <div className="space-y-4 mb-4 text-sm text-on-surface">
+          <div className="p-3 bg-surface-container-low rounded-lg">
+            <h4 className="font-bold flex items-center gap-2">
+              <MaterialSymbol name="public" size={20} className="text-primary" />{" "}
+              Transmissão
+            </h4>
+            <p className="mt-1 text-on-surface-variant">
+              Pessoas acompanhando a transmissão através do Zoom ou Youtube.
+              Esse número é registrado separadamente, mas entra na soma da
+              contagem geral da reunião.
+            </p>
+          </div>
+          <div className="p-3 bg-surface-container-low rounded-lg">
+            <h4 className="font-bold flex items-center gap-2">
+              <MaterialSymbol name="fact_check" size={20} className="text-primary" />{" "}
+              Contagem Manual
+            </h4>
+            <p className="mt-1 text-on-surface-variant">
+              Contagem numérica usada para comparação com a lista nominal. Não é
+              somada ao total de participantes.
+            </p>
+          </div>
+        </div>
+      </AppDialog>
+
+      {/* Inline Add Member Modal */}
+      <AppDialog
+        isOpen={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        title="Adicionar Pessoa Rápido"
+      >
+        <div className="space-y-6">
+            <div className="space-y-4">
+              <div className="flex bg-surface-container-low p-1 rounded-full">
+                <button type="button" className={cn("flex-1 py-1.5 text-sm font-semibold rounded-full transition-colors", !newMemberIsVisitor ? "bg-surface shadow-sm text-on-surface" : "text-on-surface-variant")} onClick={() => setNewMemberIsVisitor(false)}>Membro</button>
+                <button type="button" className={cn("flex-1 py-1.5 text-sm font-semibold rounded-full transition-colors", newMemberIsVisitor ? "bg-surface shadow-sm text-on-surface" : "text-on-surface-variant")} onClick={() => setNewMemberIsVisitor(true)}>Visitante</button>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-on-surface mb-1">
+                  Nome Completo
+                </label>
+                <Input id="input-quick-member-name" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} placeholder={newMemberIsVisitor ? "Nome do visitante" : "Nome do membro"} autoFocus />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-semibold text-on-surface mb-1">
+                    Sexo
+                  </label>
+                  <Select id="select-quick-member-gender" value={newMemberGender} onChange={(e) => setNewMemberGender(e.target.value as "M" | "F")} options={[{label: "Masculino", value: "M"}, {label: "Feminino", value: "F"}]} />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-on-surface mb-1">
+                    Data de Nasc.
+                  </label>
+                  <Input id="input-quick-member-birth" type="text" inputMode="numeric" placeholder="DD/MM/AAAA" value={newMemberBirth} onChange={(e) => { let val = e.target.value.replace(/\D/g, ""); if (val.length > 2 && val.length <= 4) { val = `${val.slice(0, 2)}/${val.slice(2)}`; } else if (val.length > 4) { val = `${val.slice(0, 2)}/${val.slice(2, 4)}/${val.slice(4, 8)}`; } setNewMemberBirth(val); }} />
+                </div>
+              </div>
+              <PrimaryButton
+                id="btn-submit-quick-member"
+                className="w-full mt-4"
+                onClick={handleInlineAddMember}
+              >
+                Salvar Membro
+              </PrimaryButton>
+            </div>
+        </div>
+      </AppDialog>
+
+
+      <VisitorForm 
+        showVisitorPrompt={showVisitorPrompt} 
+        setShowVisitorPrompt={setShowVisitorPrompt} 
+        showVisitorForm={showVisitorForm} 
+        setShowVisitorForm={setShowVisitorForm} 
+        visitors={visitors} 
+        setVisitorFormData={setVisitorFormData} 
+        visitorFormStep={visitorFormStep} 
+        setVisitorFormStep={setVisitorFormStep} 
+        visitorForms={visitorForms} 
+        setVisitorForms={setVisitorForms} 
+        currentVisitorForm={currentVisitorForm} 
+        updateCurrentVisitor={updateCurrentVisitor} 
+        visitorExitType={visitorExitType} 
+        setVisitorExitType={setVisitorExitType} 
+        nominalMembers={nominalMembers} 
+        onFinish={() => { 
+          setIsDirty(false);
+          setShowVisitorPrompt(false);
+          setShowVisitorForm(false);
+          if (pendingSummaryData) { 
+            setSummaryData(pendingSummaryData); 
+            setPendingSummaryData(null); 
+          } else { 
+            router.push("/unidade/frequencia"); 
+          } 
+        }} 
+        onSaveAndFinish={handleSaveVisitors} 
+      />
+
+      <AttendanceDialogs groupId={groupId} initBlockAction={initBlockAction} setInitBlockAction={setInitBlockAction} handleAlreadyExistsEdit={handleAlreadyExistsEdit} formatBrDate={formatBrDate} setDate={setDate} router={router} duplicateDateRedirect={duplicateDateRedirect} setDuplicateDateRedirect={setDuplicateDateRedirect} invalidDayModal={invalidDayModal} setInvalidDayModal={setInvalidDayModal} futureDateModal={futureDateModal} setFutureDateModal={setFutureDateModal} pendingPreviousModal={pendingPreviousModal} setPendingPreviousModal={setPendingPreviousModal} attemptSaveWithDate={attemptSaveWithDate} date={date} saveValidation={saveValidation} setSaveValidation={setSaveValidation} handleNotSundayUsePrevious={handleNotSundayUsePrevious} handleNotSundayUseNextAvailable={handleNotSundayUseNextAvailable} handleDuplicateEdit={handleDuplicateEdit} handleDuplicateContinue={handleDuplicateContinue} handleDistantOption={handleDistantOption} handleDistantKeep={handleDistantKeep} summaryData={summaryData} setSummaryData={setSummaryData} showLeaveConfirm={showLeaveConfirm} setShowLeaveConfirm={setShowLeaveConfirm} pendingNavigationTarget={pendingNavigationTarget} setPendingNavigationTarget={setPendingNavigationTarget} isEditing={isEditing} setIsDirty={setIsDirty} />
+    </div>
+  );
+}

@@ -1,0 +1,52 @@
+'use client';
+
+import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { cn } from '@/lib/utils';
+import { MaterialSymbol } from '@/components/design-system';
+
+export interface SecondaryButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  isLoading?: boolean;
+  iconLeft?: string;
+  iconRight?: string;
+}
+
+/**
+ * ==================================================
+ * SECONDARY BUTTON
+ * ==================================================
+ * Uso: Ações alternativas ou de cancelamento.
+ * Estilo: Superfície com baixo contraste, toque mobile 44px.
+ */
+export const SecondaryButton = React.forwardRef<HTMLButtonElement, SecondaryButtonProps>(
+  ({ className, children, isLoading, disabled, iconLeft, iconRight, ...props }, ref) => {
+    const prefersReducedMotion = useReducedMotion();
+    const isDisabled = disabled || isLoading;
+
+    return (
+      <motion.button
+        ref={ref}
+        disabled={isDisabled}
+        whileTap={isDisabled || prefersReducedMotion ? undefined : { scale: 0.98 }}
+        className={cn(
+          "inline-flex items-center justify-center gap-2 px-6 min-h-[44px] rounded-xl font-medium text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+          "bg-surface-container text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest select-none",
+          isDisabled && "opacity-60 cursor-not-allowed hover:bg-surface-container active:bg-surface-container",
+          className
+        )}
+        {...(props as any)}
+      >
+        {isLoading ? (
+          <MaterialSymbol name="progress_activity" size={20} className="animate-spin shrink-0 text-on-surface-variant" />
+        ) : (
+          <>
+            {iconLeft && <MaterialSymbol name={iconLeft} size={20} className="shrink-0 text-on-surface-variant" />}
+            {children}
+            {iconRight && <MaterialSymbol name={iconRight} size={20} className="shrink-0 text-on-surface-variant" />}
+          </>
+        )}
+      </motion.button>
+    );
+  }
+);
+SecondaryButton.displayName = 'SecondaryButton';

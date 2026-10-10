@@ -1,0 +1,454 @@
+"use client";
+
+import dynamic from 'next/dynamic';
+import { PageHeader } from '@/components/design-system/navigation/PageHeader';
+import { PrimaryButton, SecondaryButton } from '@/components/design-system/buttons';
+import { Select } from '@/components/design-system/forms/Select';
+import { EmptyState } from '@/components/design-system/EmptyState';
+import { MetricCard } from '@/components/design-system/cards/MetricCard';
+import { Card } from '@/components/design-system/cards/Card';
+import { FadeIn, SlideUp } from '@/components/design-system/motion-components';
+
+import { ListSection } from '@/components/design-system/lists/ListSection';
+
+import { MaterialSymbol, WardIcon } from '@/components/design-system';
+import { format, parseISO } from 'date-fns';
+
+import { useAuth } from '@/components/auth-provider';
+import { db } from '@/lib/storage';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import { useEffect, useState, useMemo, useCallback } from 'react';
+
+import Link from 'next/link';
+import { ptBR } from 'date-fns/locale';
+import { AttendanceSession } from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+import { getNearestAvailableSunday } from '@/lib/attendance-utils';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { evaluateNewFrequencyFlow, NewFrequencyAction, MeetingFrequencyOption } from '@/lib/attendance-new-flow';
+
+const FrequencyLaunchDialog = dynamic(
+  () => import('@/components/attendance/FrequencyLaunchDialog').then(m => m.FrequencyLaunchDialog),
+  { ssr: false }
+);
+
+import { getCompletedSessions, getTotalParticipationCount, isNoMeeting, isCompleted } from '@/lib/analytics/core';
+
+const calculateAverages = (sessions: AttendanceSession[], targetMonthKey: string) => {
+  // Group by month
+  const monthlyData: Record<string, { total: number; count: number }> = {};
+  
+  const completedSessions = getCompletedSessions(sessions);
+  if (completedSessions.length === 0) {
+    return null;
+  }
+
+  const unitId = completedSessions[0]?.unitId;
+  const members = unitId ? db.getMembers(unitId) : [];
+  
+  completedSessions.forEach(session => {
+    const monthKey = session.sessionDate.substring(0, 7); // yyyy-MM
+    if (!monthlyData[monthKey]) {
+      monthlyData[monthKey] = { total: 0, count: 0 };
+    }
+    const records = db.getRecordsForSession(session.id);
+    const membersAtDate = unitId ? db.getMembersForUnitAtDate(unitId, session.sessionDate) : [];
+    const total = getTotalParticipationCount(session, records, membersAtDate);
+    
+    monthlyData[monthKey].total += total;
+    monthlyData[monthKey].count += 1;
+  });
+
+  const targetData = monthlyData[targetMonthKey];
+  
+  // 3. Exact previous calendar month
+  const [targetYear, targetMonth] = targetMonthKey.split('-').map(Number);
+  let prevYear = targetYear;
+  let prevMonth = targetMonth - 1;
+  if (prevMonth === 0) {
+    prevMonth = 12;
+    prevYear -= 1;
+  }
+  const previousMonthKey = `${prevYear}-${prevMonth.toString().padStart(2, '0')}`;
+  const previousData = monthlyData[previousMonthKey] || null;
+
+  const targetAvg = targetData && targetData.count > 0 ? Math.round(targetData.total / targetData.count) : 0;
+  const previousAvg = previousData && previousData.count > 0 ? Math.round(previousData.total / previousData.count) : 0;
+  
+  let growth = 0;
+  let hasGrowth = false;
+  if (previousAvg > 0 && targetAvg > 0) {
+    growth = Math.round(((targetAvg - previousAvg) / previousAvg) * 100);
+    hasGrowth = true;
+  }
+
+  // Formatting month name
+  const monthDate = new Date(targetYear, targetMonth - 1);
+  const monthName = format(monthDate, 'MMMM', { locale: ptBR });
+  const formattedMonthName = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+
+  return {
+    monthName: formattedMonthName,
+    currentAvg: targetAvg,
+    previousAvg,
+    growth,
+    hasGrowth,
+    hasData: !!(targetData && targetData.count > 0),
+    hasPrevious: !!(previousData && previousData.count > 0)
+  };
+};
+
+export default function FrequenciaList() {
+  const { user } = useAuth();
+  const [actionFlow, setActionFlow] = useState<NewFrequencyAction | null>(null);
+
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const unitId = user?.unitId;
+  const dbTick = useDbSubscribe();
+
+  const unit = useMemo(() => (unitId ? db.getUnit(unitId) : undefined), [unitId, dbTick]);
+
+  const availableGroups = useMemo(() => {
+    if (!unitId) return [];
+    const groups = db.getGroupsForUnit(unitId, true);
+    return groups.filter(g => g.status === 'active' || db.getGroupSessions(g.id).length > 0);
+  }, [unitId, dbTick]);
+
+  const currentMeetingName = useMemo(() => {
+    if (!selectedGroupId) {
+      return unit?.name || 'Reunião Principal';
+    }
+    const group = db.getGroup(selectedGroupId);
+    return group?.name || 'Grupo Vinculado';
+  }, [selectedGroupId, unit?.name, dbTick]);
+
+  const selectedGroup = useMemo(
+    () => (selectedGroupId ? db.getGroup(selectedGroupId) : undefined),
+    [selectedGroupId, dbTick]
+  );
+  const canLaunchFrequency = !selectedGroupId || selectedGroup?.status === 'active';
+
+  const handleNewFrequencyGuard = (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
+    if (!unitId) return;
+    if (!canLaunchFrequency) {
+      toast.error('Este grupo está encerrado e não aceita novos lançamentos.');
+      return;
+    }
+    // Passa selectedGroupId (null para Reunião Principal / Ala, ou string com o groupId selecionado)
+    const flow = evaluateNewFrequencyFlow(unitId, selectedGroupId);
+    if (flow.type === 'navigate') {
+      const url = flow.groupId 
+        ? `/unidade/frequencia/nova?groupId=${flow.groupId}&date=${flow.date}`
+        : `/unidade/frequencia/nova?date=${flow.date}`;
+      router.push(url);
+    } else {
+      setActionFlow(flow);
+    }
+  };
+
+  const handleSelectMeeting = (meeting: MeetingFrequencyOption, date: string) => {
+    setActionFlow(null);
+    if (meeting.isMain || !meeting.groupId) {
+      router.push(`/unidade/frequencia/nova?date=${date}`);
+    } else {
+      router.push(`/unidade/frequencia/nova?groupId=${meeting.groupId}&date=${date}`);
+    }
+  };
+
+  const handleAlreadyExistsEdit = (id: string, d: string) => {
+    setActionFlow(null);
+    router.push(`/unidade/frequencia/${id}`);
+  };
+
+  const handleRegisterPrevious = (prevDate: string, prevAction: 'edit' | 'new', prevId?: string, flowGroupId?: string) => {
+    setActionFlow(null);
+    if (prevAction === 'edit' && prevId) {
+      router.push(`/unidade/frequencia/${prevId}`);
+    } else {
+      const effectiveGroupId = flowGroupId || actionFlow?.groupId || selectedGroupId || undefined;
+      const url = effectiveGroupId
+        ? `/unidade/frequencia/nova?groupId=${effectiveGroupId}&date=${prevDate}`
+        : `/unidade/frequencia/nova?date=${prevDate}`;
+      router.push(url);
+    }
+  };
+
+  const formatBrDate = (dateStr: string) => {
+    if (!dateStr) return '';
+    try {
+      return format(parseISO(dateStr), 'dd/MM/yyyy');
+    } catch {
+      return dateStr;
+    }
+  };
+
+  const router = useRouter();
+  const [sessions, setSessions] = useState<AttendanceSession[]>([]);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  
+  const [selectedMonth, setSelectedMonth] = useState(format(new Date(), 'MM'));
+  const [selectedYear, setSelectedYear] = useState(format(new Date(), 'yyyy'));
+
+  // Modals state
+  const handleNewClick = handleNewFrequencyGuard;
+
+  useEffect(() => {
+    if (unitId) {
+      const meetingSessions = selectedGroupId 
+        ? db.getGroupSessions(selectedGroupId) 
+        : db.getSessions(unitId);
+      const sorted = [...meetingSessions].sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+      setSessions(sorted);
+    }
+  }, [unitId, selectedGroupId, dbTick]);
+
+  const targetMonthKey = `${selectedYear}-${selectedMonth}`;
+  const averages = useMemo(() => calculateAverages(sessions, targetMonthKey), [sessions, targetMonthKey]);
+  
+  const filteredSessions = useMemo(() => {
+    return sessions.filter(session => session.sessionDate.startsWith(targetMonthKey));
+  }, [sessions, targetMonthKey]);
+
+  // Generate lists for year and month selects
+  const currentYear = new Date().getFullYear();
+  const years = useMemo(() => {
+    const ySet = new Set<string>();
+    ySet.add(currentYear.toString());
+    sessions.forEach(s => {
+      const d = s.sessionDate;
+      if (d && d.length >= 4) {
+        ySet.add(d.substring(0, 4));
+      }
+    });
+    return Array.from(ySet).sort((a, b) => b.localeCompare(a));
+  }, [sessions, currentYear]);
+  
+  const months = [
+    { value: '01', label: 'Janeiro' },
+    { value: '02', label: 'Fevereiro' },
+    { value: '03', label: 'Março' },
+    { value: '04', label: 'Abril' },
+    { value: '05', label: 'Maio' },
+    { value: '06', label: 'Junho' },
+    { value: '07', label: 'Julho' },
+    { value: '08', label: 'Agosto' },
+    { value: '09', label: 'Setembro' },
+    { value: '10', label: 'Outubro' },
+    { value: '11', label: 'Novembro' },
+    { value: '12', label: 'Dezembro' }
+  ];
+
+  if (!mounted || !user?.unitId) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-6">
+      <FadeIn>
+        <PageHeader
+          title={availableGroups.length > 0 ? "Histórico de Frequência" : "Frequência"}
+          description="Histórico de reuniões sacramentais"
+          action={
+            <PrimaryButton onClick={handleNewClick} disabled={!canLaunchFrequency}>
+              <MaterialSymbol name="add" size={20} />
+              <span className="hidden sm:inline">Lançar frequência</span>
+              <span className="sm:hidden">Lançar frequência</span>
+            </PrimaryButton>
+          }
+        />
+      </FadeIn>
+
+      <SlideUp delay={0.1} className="space-y-4">
+        {averages && averages.hasData && (
+          <MetricCard
+            icon="bar_chart"
+            label={`Média de ${averages.monthName}`}
+            value={averages.currentAvg}
+            description={averages.hasPrevious ? `em relação a ${averages.previousAvg} no mês anterior` : 'Sem dados suficientes para comparação'}
+            trend={averages.hasPrevious ? (averages.growth > 0 ? 'up' : averages.growth < 0 ? 'down' : 'neutral') : undefined}
+            trendValue={averages.hasPrevious && averages.hasGrowth ? `${Math.abs(averages.growth)}%` : (averages.hasPrevious ? '0%' : undefined)}
+          />
+        )}
+
+        <div className="flex gap-3 items-center">
+          <Select 
+            value={selectedMonth} 
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            options={months}
+          />
+          <Select 
+            value={selectedYear} 
+            onChange={(e) => setSelectedYear(e.target.value)}
+            options={years.map(y => ({ value: y, label: y }))}
+          />
+        </div>
+
+        {availableGroups.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1" id="meeting-history-selector">
+            <button
+              type="button"
+              id="btn-history-main-meeting"
+              onClick={() => setSelectedGroupId(null)}
+              className={cn(
+                "px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
+                selectedGroupId === null
+                  ? "bg-primary text-on-primary border-primary shadow-sm"
+                  : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
+              )}
+            >
+              <WardIcon
+                size={18}
+                className={selectedGroupId === null ? "text-on-primary" : "text-primary"}
+              />
+              <span>{unit?.name || "Reunião Principal"}</span>
+            </button>
+
+            {availableGroups.map((group) => {
+              const isSelected = selectedGroupId === group.id;
+              const isInactive = group.status === 'inactive';
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  id={`btn-history-group-${group.id}`}
+                  onClick={() => setSelectedGroupId(group.id)}
+                  className={cn(
+                    "px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
+                    isSelected
+                      ? "bg-primary text-on-primary border-primary shadow-sm"
+                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
+                  )}
+                >
+                  <MaterialSymbol
+                    name="groups"
+                    size={18}
+                    className={isSelected ? "text-on-primary" : "text-primary"}
+                  />
+                  <span>{group.name}</span>
+                  {isInactive && (
+                    <span
+                      className={cn(
+                        "text-[10px] px-1.5 py-0.5 rounded-full font-semibold",
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : "bg-surface-variant text-on-surface-variant"
+                      )}
+                    >
+                      Encerrado
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </SlideUp>
+
+      <SlideUp delay={0.2} className="space-y-3">
+        {filteredSessions.length === 0 ? (
+          <EmptyState
+            icon="calendar_month"
+            title={`Nenhuma frequência em ${format(new Date(parseInt(selectedYear), parseInt(selectedMonth) - 1, 1), "MMMM", { locale: ptBR })}`}
+            description="Quando uma reunião for registrada, ela aparecerá aqui."
+            action={
+              <SecondaryButton onClick={() => {
+                let m = parseInt(selectedMonth) - 1;
+                let y = parseInt(selectedYear);
+                if (m < 1) {
+                  m = 12;
+                  y -= 1;
+                }
+                setSelectedMonth(m.toString().padStart(2, '0'));
+                setSelectedYear(y.toString());
+              }}>
+                Visualizar mês anterior
+              </SecondaryButton>
+            }
+          />
+        ) : (
+          <ListSection title="Reuniões">
+            {filteredSessions.map(session => {
+              const records = db.getRecordsForSession(session.id);
+              const isNoMeetingForSession = isNoMeeting(session);
+              const isCompletedSession = isCompleted(session);
+              const isNotRecorded = !isNoMeetingForSession && !isCompletedSession;
+              
+              const online = session.onlineCount || 0;
+              const visitors = session.visitorsCount || 0;
+              const present = isCompletedSession ? records.filter(r => r.present).length : 0;
+              
+              const total = isCompletedSession 
+                ? getTotalParticipationCount(session, records, db.getMembersForUnitAtDate(session.unitId, session.sessionDate)) 
+                : 0;
+              const dateStr = format(parseISO(session.sessionDate), "dd 'de' MMMM 'de' yyyy", { locale: ptBR });
+              
+              return (
+                <div key={session.id} className="block group">
+                  <Card className="p-4 hover:bg-surface-container-low transition-colors border border-transparent hover:border-surface-border" variant="default">
+                    <div className="flex items-center justify-between">
+                      <Link href={`/unidade/frequencia/${session.id}/detalhes`} className="flex-1 flex items-center gap-4 cursor-pointer">
+                        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${(!isCompletedSession) ? 'bg-surface-variant text-on-surface-variant' : 'bg-primary-fixed text-on-primary-fixed'}`}>
+                          <MaterialSymbol name={!isCompletedSession ? 'event_busy' : 'calendar_month'} className=" text-xl" />
+                        </div>
+                        <div className="flex flex-col mt-1">
+                          <h3 className="typography-label text-on-surface">{dateStr}</h3>
+                          {isCompletedSession ? (
+                            <>
+                              <p className="typography-body font-medium text-on-surface mt-0.5">
+                                {total} participantes
+                              </p>
+                              <p className="typography-caption text-on-surface-variant mt-0.5">
+                                {present} membros · {visitors} {visitors === 1 ? 'amigo da igreja' : 'amigos da igreja'}{online > 0 ? ` · ${online} transmissão` : ''}
+                              </p>
+                              {!!session.numericCount && (
+                                <p className="typography-caption text-on-surface-variant mt-0.5">
+                                  Manual: {session.numericCount}
+                                </p>
+                              )}
+                            </>
+                          ) : isNoMeetingForSession ? (
+                            <>
+                              <p className="typography-body font-medium text-error mt-0.5">Sem reunião</p>
+                              <p className="typography-caption text-on-surface-variant italic mt-0.5">
+                                {session.justificationReason ? `Motivo: ${session.justificationReason}` : 'Sem justificativa detalhada'}
+                              </p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="typography-body font-medium text-on-surface-variant mt-0.5">Frequência não registrada</p>
+                            </>
+                          )}
+                        </div>
+                      </Link>
+                      
+                      <div className="flex items-center gap-2">
+                        <Link href={`/unidade/frequencia/${session.id}/detalhes`} className="text-outline group-hover:text-primary transition-colors flex items-center justify-center w-8 h-8" aria-label="Ver detalhes">
+                           <MaterialSymbol name="chevron_right" />
+                        </Link>
+                      </div>
+                    </div>
+                  </Card>
+                </div>
+              );
+            })}
+          </ListSection>
+        )}
+      </SlideUp>
+
+      {actionFlow && (
+        <FrequencyLaunchDialog
+          actionFlow={actionFlow}
+          onClose={() => setActionFlow(null)}
+          onSelectMeeting={handleSelectMeeting}
+          onEditExisting={handleAlreadyExistsEdit}
+          onRegisterPrevious={handleRegisterPrevious}
+          formatBrDate={formatBrDate}
+        />
+      )}
+    </div>
+  );
+}

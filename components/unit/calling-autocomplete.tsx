@@ -1,0 +1,225 @@
+import React, { useState, useRef, useMemo, useEffect } from 'react';
+import { Input, MaterialSymbol } from '@/components/design-system';
+import { UnitCalling } from '@/lib/types';
+import { OFFICIAL_CALLING_TEMPLATES, formatCallingTextForUnit } from '@/lib/services/callings';
+import { cn } from '@/lib/utils';
+
+export interface CallingSuggestionItem {
+  title: string;
+  topic: string;
+  subtopic?: string;
+  existingCalling?: UnitCalling;
+}
+
+interface CallingAutocompleteProps {
+  label?: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSelectExisting?: (calling: UnitCalling) => void;
+  callings?: UnitCalling[];
+  isRamo?: boolean;
+  selectedTopic?: string;
+  selectedSubtopic?: string;
+  placeholder?: string;
+  id?: string;
+  helperText?: string;
+  disabled?: boolean;
+}
+
+export function CallingAutocomplete({
+  label,
+  value,
+  onChange,
+  onSelectExisting,
+  callings = [],
+  isRamo = false,
+  selectedTopic,
+  selectedSubtopic,
+  placeholder = 'Digite para buscar ou criar...',
+  id,
+  helperText,
+  disabled
+}: CallingAutocompleteProps) {
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Combina chamados atuais da unidade com o catálogo canônico da Igreja
+  const allSuggestions = useMemo(() => {
+    const list: CallingSuggestionItem[] = [];
+    const seen = new Set<string>();
+
+    // 1. Chamados existentes na unidade (com id real)
+    for (const c of callings) {
+      if (c.title) {
+        const displayTitle = formatCallingTextForUnit(c.title, isRamo);
+        const key = `${displayTitle.toLowerCase()}:::${c.organization.toLowerCase()}:::${(c.subtopic || '').toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          list.push({
+            title: displayTitle,
+            topic: c.organization,
+            subtopic: c.subtopic,
+            existingCalling: c,
+          });
+        }
+      }
+    }
+
+    // 2. Catálogo canônico da Igreja
+    for (const t of OFFICIAL_CALLING_TEMPLATES) {
+      const displayTitle = formatCallingTextForUnit(t.title, isRamo);
+      const displayTopic = formatCallingTextForUnit(t.topic, isRamo);
+      const key = `${displayTitle.toLowerCase()}:::${displayTopic.toLowerCase()}:::${(t.subtopic || '').toLowerCase()}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push({
+          title: displayTitle,
+          topic: displayTopic,
+          subtopic: t.subtopic,
+        });
+      }
+    }
+
+    return list;
+  }, [callings, isRamo]);
+
+  const suggestions = useMemo(() => {
+    if (!value || !value.trim()) {
+      // Se não há texto, mostra chamados do tópico selecionado (se houver)
+      if (selectedTopic) {
+        return allSuggestions
+          .filter(item => item.topic.toLowerCase() === selectedTopic.toLowerCase())
+          .slice(0, 10);
+      }
+      return allSuggestions.slice(0, 8);
+    }
+
+    const query = value.toLowerCase().trim();
+
+    return allSuggestions
+      .filter(item => 
+        item.title.toLowerCase().includes(query) ||
+        item.topic.toLowerCase().includes(query) ||
+        (item.subtopic && item.subtopic.toLowerCase().includes(query)) ||
+        (item.existingCalling?.memberName && item.existingCalling.memberName.toLowerCase().includes(query))
+      )
+      .slice(0, 10);
+  }, [allSuggestions, value, selectedTopic]);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setShowSuggestions(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
+  const handleSelect = (item: CallingSuggestionItem) => {
+    onChange(item.title);
+    if (item.existingCalling && onSelectExisting) {
+      onSelectExisting(item.existingCalling);
+    }
+    setShowSuggestions(false);
+  };
+
+  const hasSuggestions = showSuggestions && suggestions.length > 0;
+
+  return (
+    <div ref={containerRef} className={cn("relative w-full", hasSuggestions && "z-30")}>
+      <Input
+        label={label}
+        placeholder={placeholder}
+        value={value || ''}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setShowSuggestions(true);
+        }}
+        onFocus={() => setShowSuggestions(true)}
+        id={id}
+        autoComplete="off"
+        disabled={disabled}
+        helperText={helperText}
+        iconLeft={<MaterialSymbol name="badge" size={20} className="text-on-surface-variant" />}
+        iconRight={
+          value && !disabled ? (
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onChange('');
+                setShowSuggestions(false);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange('');
+                setShowSuggestions(false);
+              }}
+              className="w-7 h-7 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors focus:outline-none cursor-pointer leading-none"
+              title="Limpar chamado"
+              aria-label="Limpar chamado"
+            >
+              <MaterialSymbol name="close" size={18} className="flex items-center justify-center leading-none" />
+            </button>
+          ) : undefined
+        }
+      />
+
+      {hasSuggestions && (
+        <div 
+          className="absolute z-50 left-0 right-0 top-full mt-1.5 bg-surface border border-outline-variant/60 rounded-xl shadow-floating overflow-hidden max-h-64 overflow-y-auto divide-y divide-outline-variant/30"
+          role="listbox"
+        >
+          <div className="px-3 py-1.5 bg-surface-container-low text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">
+            Sugestões de chamados
+          </div>
+
+          {suggestions.map((item, idx) => (
+            <button
+              key={`${item.title}-${item.topic}-${item.subtopic || ''}-${idx}`}
+              type="button"
+              onClick={() => handleSelect(item)}
+              className="w-full text-left px-3.5 py-2.5 hover:bg-surface-container-low transition-colors flex items-center justify-between gap-2 group cursor-pointer focus:bg-surface-container focus:outline-none"
+            >
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold text-sm text-on-surface block truncate group-hover:text-primary transition-colors">
+                  {item.title}
+                </span>
+                <span className="text-xs text-on-surface-variant flex items-center gap-1.5 truncate mt-0.5">
+                  <span className="font-medium text-primary/80">{item.topic}</span>
+                  {item.subtopic && (
+                    <>
+                      <span>›</span>
+                      <span>{item.subtopic}</span>
+                    </>
+                  )}
+                  {item.existingCalling?.memberName && (
+                    <span className="text-on-surface-variant/70 italic">
+                      · Atual: {item.existingCalling.memberName}
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {item.existingCalling && (
+                  <span className="text-[10px] bg-primary/10 text-primary font-medium px-1.5 py-0.5 rounded">
+                    Existente
+                  </span>
+                )}
+                <MaterialSymbol 
+                  name="subdirectory_arrow_right" 
+                  size={18} 
+                  className="text-on-surface-variant group-hover:text-primary transition-colors" 
+                />
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

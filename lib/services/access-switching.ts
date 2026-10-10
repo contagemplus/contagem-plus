@@ -1,0 +1,312 @@
+import { db } from '../storage';
+import { User, Unit } from '../types';
+import { CONTAGEM_STAKE_ID } from './stakes';
+
+export interface UserAccessSwitchInfo {
+  canSwitch: boolean;
+  isPresidency: boolean;
+  isHighCouncil: boolean;
+  isVisitingUnit: boolean;
+  responsibleUnits: Unit[];
+  singleUnitName?: string;
+  singleUnitId?: string;
+  buttonLabel: string;
+  targetHref: string;
+  isDirectSwitch: boolean;
+  directActionType?: 'to_unit' | 'to_stake';
+}
+
+/**
+ * Verifica se um chamado pertence à Presidência da Estaca
+ * (Presidente da Estaca, Conselheiros e Secretários).
+ */
+export function isPresidencyCalling(title?: string): boolean {
+  if (!title) return false;
+  const norm = title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return (
+    norm.includes('presidente da estaca') ||
+    (norm.includes('conselheiro') && !norm.includes('sumo')) ||
+    norm.includes('secretario')
+  );
+}
+
+/**
+ * Verifica se um chamado pertence ao Sumo Conselho.
+ */
+export function isHighCouncilCalling(title?: string): boolean {
+  if (!title) return false;
+  const norm = title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return norm.includes('sumo');
+}
+
+let memoryStakeUser: User | null = null;
+
+export function setMemoryStakeUser(user: User | null): void {
+  memoryStakeUser = user;
+}
+
+export function getStoredStakeUser(): User | null {
+  if (memoryStakeUser) return memoryStakeUser;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const item = window.localStorage.getItem('contagem_stake_user');
+      if (item) return JSON.parse(item);
+    } else if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
+      const item = (globalThis as any).localStorage.getItem('contagem_stake_user');
+      if (item) return JSON.parse(item);
+    }
+  } catch {
+    // Ignora erro de parse
+  }
+  return null;
+}
+
+/**
+ * Identifica o perfil de acesso e permissões de troca de unidade do usuário logado.
+ */
+export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo {
+  if (!user) {
+    return {
+      canSwitch: false,
+      isPresidency: false,
+      isHighCouncil: false,
+      isVisitingUnit: false,
+      responsibleUnits: [],
+      buttonLabel: 'Trocar para outra unidade',
+      targetHref: '/login?selecao=1',
+      isDirectSwitch: false,
+    };
+  }
+
+  // Verifica se o usuário atual em 'unidade' veio da Estaca (está visitando uma unidade)
+  let isVisitingUnit = false;
+  const originalStakeUser = getStoredStakeUser();
+  if (originalStakeUser && user.role === 'unidade') {
+    isVisitingUnit = true;
+  }
+
+  // Avalia o usuário efetivo para permissões (se estiver visitando unidade, usa a conta de estaca original)
+  const evalUser = (isVisitingUnit && originalStakeUser) ? originalStakeUser : user;
+
+  // Busca conta vinculada no gerenciamento de contas
+  const account = db.getUserAccountByUsername(evalUser.username);
+
+  // Determina se é Presidência da Estaca (Presidente, Conselheiros e Secretários)
+  const isDefaultStakeAdmin = evalUser.username.toLowerCase() === 'estaca' || evalUser.id === 'usr_estaca';
+  const hasPresidencyCalling = account ? isPresidencyCalling(account.callingTitle) : false;
+  const isPresidency = isDefaultStakeAdmin || hasPresidencyCalling || (evalUser.role === 'estaca' && !isHighCouncilCalling(account?.callingTitle));
+
+  // Determina se é Sumo Conselho
+  const isHighCouncil = !isPresidency && (
+    isHighCouncilCalling(account?.callingTitle) ||
+    Boolean(account?.highCouncilDetails)
+  );
+
+  // Todas as unidades ativas da Estaca
+  const allUnits = db.getUnits().filter(u => u.active !== false);
+
+  if (isPresidency) {
+    // Presidência da Estaca: cuida de todas as unidades
+    // Se estiver na unidade, pode retornar para Estaca ou escolher outra unidade
+    if (user.role === 'unidade') {
+      return {
+        canSwitch: true,
+        isPresidency: true,
+        isHighCouncil: false,
+        isVisitingUnit: true,
+        responsibleUnits: allUnits,
+        buttonLabel: 'Estaca Contagem',
+        targetHref: '/estaca/inicio',
+        isDirectSwitch: true,
+        directActionType: 'to_stake',
+      };
+    }
+
+    return {
+      canSwitch: true,
+      isPresidency: true,
+      isHighCouncil: false,
+      isVisitingUnit: false,
+      responsibleUnits: allUnits,
+      buttonLabel: 'Trocar para outra unidade',
+      targetHref: '/login?selecao=1',
+      isDirectSwitch: false,
+    };
+  }
+
+  if (isHighCouncil) {
+    const unitMap = new Map<string, Unit>();
+
+    // 1. Unidade designada diretamente nos detalhes do Sumo Conselho
+    if (account?.highCouncilDetails?.responsibleUnitId) {
+      const unit = db.getUnit(account.highCouncilDetails.responsibleUnitId);
+      if (unit && unit.active !== false) {
+        unitMap.set(unit.id, unit);
+      }
+    }
+
+    // 2. Unidades das designações ativas do membro (mordomias)
+    if (account?.memberId) {
+      const assignments = db.getStakeAssignments().filter(
+        a => a.status === 'active' && a.memberId === account.memberId
+      );
+      for (const a of assignments) {
+        for (const uId of a.relatedUnitIds || []) {
+          const u = db.getUnit(uId);
+          if (u && u.active !== false) {
+            unitMap.set(u.id, u);
+          }
+        }
+      }
+
+      // 3. Perfis do Sumo Conselho
+      const sumoProfiles = db.getStakeSumoProfiles();
+      const profile = sumoProfiles.find(p => p.memberId === account.memberId);
+      if (profile?.unitId) {
+        const u = db.getUnit(profile.unitId);
+        if (u && u.active !== false) unitMap.set(u.id, u);
+      }
+    }
+
+    const responsibleUnits = Array.from(unitMap.values());
+
+    // Se for apenas uma unidade sob sua responsabilidade:
+    if (responsibleUnits.length === 1) {
+      const singleUnit = responsibleUnits[0];
+
+      // Se estiver atualmente na Estaca -> botão mostra o nome da unidade ("Ala X" ou "Ramo X") e troca diretamente
+      if (user.role === 'estaca') {
+        return {
+          canSwitch: true,
+          isPresidency: false,
+          isHighCouncil: true,
+          isVisitingUnit,
+          responsibleUnits,
+          singleUnitName: singleUnit.name,
+          singleUnitId: singleUnit.id,
+          buttonLabel: singleUnit.name, // "Ala X" ou "Ramo X"
+          targetHref: `/unidade/dashboard`,
+          isDirectSwitch: true,
+          directActionType: 'to_unit',
+        };
+      }
+
+      // Se estiver na Unidade -> botão mostra "Estaca Contagem" e troca diretamente para a Estaca
+      return {
+        canSwitch: true,
+        isPresidency: false,
+        isHighCouncil: true,
+        isVisitingUnit: true,
+        responsibleUnits,
+        singleUnitName: singleUnit.name,
+        singleUnitId: singleUnit.id,
+        buttonLabel: 'Estaca Contagem',
+        targetHref: `/estaca/inicio`,
+        isDirectSwitch: true,
+        directActionType: 'to_stake',
+      };
+    }
+
+    // Mais de uma unidade: redireciona para a página de seleção de unidade no login
+    return {
+      canSwitch: true,
+      isPresidency: false,
+      isHighCouncil: true,
+      isVisitingUnit,
+      responsibleUnits: responsibleUnits.length > 0 ? responsibleUnits : allUnits,
+      buttonLabel: user.role === 'unidade' ? 'Estaca Contagem' : 'Trocar para outra unidade',
+      targetHref: '/login?selecao=1',
+      isDirectSwitch: user.role === 'unidade',
+      directActionType: user.role === 'unidade' ? 'to_stake' : undefined,
+    };
+  }
+
+  // Se for um usuário visitando unidade com credencial de estaca salva
+  if (isVisitingUnit) {
+    return {
+      canSwitch: true,
+      isPresidency: false,
+      isHighCouncil: false,
+      isVisitingUnit: true,
+      responsibleUnits: allUnits,
+      buttonLabel: 'Estaca Contagem',
+      targetHref: '/estaca/inicio',
+      isDirectSwitch: true,
+      directActionType: 'to_stake',
+    };
+  }
+
+  return {
+    canSwitch: false,
+    isPresidency: false,
+    isHighCouncil: false,
+    isVisitingUnit: false,
+    responsibleUnits: [],
+    buttonLabel: 'Trocar para outra unidade',
+    targetHref: '/login?selecao=1',
+    isDirectSwitch: false,
+  };
+}
+
+/**
+ * Alterna a sessão ativa para uma unidade específica.
+ */
+export function switchActiveUnit(unitId: string): void {
+  if (typeof window === 'undefined') return;
+
+  try {
+    const unit = db.getUnit(unitId);
+    if (!unit) return;
+
+    const currentRaw = localStorage.getItem('auth_user');
+    if (currentRaw) {
+      const currentUser: User = JSON.parse(currentRaw);
+      // Se era estaca, salva para permitir retorno posterior
+      if (currentUser.role === 'estaca') {
+        localStorage.setItem('contagem_stake_user', JSON.stringify(currentUser));
+      }
+    }
+
+    const newUnitUser: User = {
+      id: `usr_${unit.id}`,
+      username: unit.id,
+      role: 'unidade',
+      unitId: unit.id,
+      stakeId: CONTAGEM_STAKE_ID,
+    };
+
+    localStorage.setItem('auth_user', JSON.stringify(newUnitUser));
+    localStorage.setItem('contagem_last_login_unit', unit.id);
+    window.location.href = '/unidade/dashboard';
+  } catch (e) {
+    console.error('Erro ao alternar para unidade:', e);
+  }
+}
+
+/**
+ * Retorna a sessão ativa para a Estaca.
+ */
+export function switchActiveToStake(): void {
+  if (typeof window === 'undefined') return;
+
+  try {
+    const storedStake = localStorage.getItem('contagem_stake_user');
+    let targetStakeUser: User;
+    if (storedStake) {
+      targetStakeUser = JSON.parse(storedStake);
+    } else {
+      targetStakeUser = db.getUser('estaca') || {
+        id: 'usr_estaca',
+        username: 'estaca',
+        role: 'estaca',
+        stakeId: CONTAGEM_STAKE_ID,
+      };
+    }
+
+    localStorage.removeItem('contagem_stake_user');
+    localStorage.setItem('auth_user', JSON.stringify(targetStakeUser));
+    window.location.href = '/estaca/inicio';
+  } catch (e) {
+    console.error('Erro ao retornar para a estaca:', e);
+  }
+}
