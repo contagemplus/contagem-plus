@@ -1,0 +1,2511 @@
+{
+  "summary": {
+    "totalPages": 72,
+    "totalLayouts": 4,
+    "totalServices": 30,
+    "totalComponents": 230,
+    "totalTestFiles": 61,
+    "totalTestsApprox": 604
+  },
+  "pages": [
+    {
+      "relPath": "app/(app)/estaca/conselho/bases/page.tsx",
+      "route": "/estaca/conselho/bases",
+      "lines": 21,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/conselho/conferencias/historico/page.tsx",
+      "route": "/estaca/conselho/conferencias/historico",
+      "lines": 36,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/conselho/conferencias/page.tsx",
+      "route": "/estaca/conselho/conferencias",
+      "lines": 26,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/conselho/guia/page.tsx",
+      "route": "/estaca/conselho/guia",
+      "lines": 24,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/conselho/historico-unidades/page.tsx",
+      "route": "/estaca/conselho/historico-unidades",
+      "lines": 27,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/conselho/membros/page.tsx",
+      "route": "/estaca/conselho/membros",
+      "lines": 25,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/conselho/membros/[id]/page.tsx",
+      "route": "/estaca/conselho/membros/[id]",
+      "lines": 17,
+      "isClient": false,
+      "services": [
+        "stake-council-responsibilities"
+      ],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/conselho/page.tsx",
+      "route": "/estaca/conselho",
+      "lines": 82,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/conta/page.tsx",
+      "route": "/estaca/conta",
+      "lines": 6,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/dados/page.tsx",
+      "route": "/estaca/dados",
+      "lines": 14,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/dashboard/page.tsx",
+      "route": "/estaca/dashboard",
+      "lines": 6,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/contas/editar/page.tsx",
+      "route": "/estaca/gestao/contas/editar",
+      "lines": 1050,
+      "isClient": true,
+      "services": [
+        "account-management"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/contas/novo/page.tsx",
+      "route": "/estaca/gestao/contas/novo",
+      "lines": 1063,
+      "isClient": true,
+      "services": [
+        "account-management",
+        "stakes"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/contas/page.tsx",
+      "route": "/estaca/gestao/contas",
+      "lines": 407,
+      "isClient": true,
+      "services": [
+        "account-management"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": true
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/contas/recuperar/page.tsx",
+      "route": "/estaca/gestao/contas/recuperar",
+      "lines": 418,
+      "isClient": true,
+      "services": [
+        "account-management"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/frequencia-retroativa/page.tsx",
+      "route": "/estaca/gestao/frequencia-retroativa",
+      "lines": 348,
+      "isClient": true,
+      "services": [
+        "retroactive-attendance"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/page.tsx",
+      "route": "/estaca/gestao",
+      "lines": 12,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/unidades/page.tsx",
+      "route": "/estaca/gestao/unidades",
+      "lines": 2110,
+      "isClient": true,
+      "services": [
+        "stake-management"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/unidades/reorganizacoes/page.tsx",
+      "route": "/estaca/gestao/unidades/reorganizacoes",
+      "lines": 323,
+      "isClient": true,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/unidades/reorganizar/page.tsx",
+      "route": "/estaca/gestao/unidades/reorganizar",
+      "lines": 1245,
+      "isClient": true,
+      "services": [
+        "stake-management",
+        "unit-reorganization",
+        "unit-history"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/gestao/unidades/[id]/page.tsx",
+      "route": "/estaca/gestao/unidades/[id]",
+      "lines": 8,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/inicio/page.tsx",
+      "route": "/estaca/inicio",
+      "lines": 311,
+      "isClient": true,
+      "services": [
+        "stake-home"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/inicio/unidades/[id]/page.tsx",
+      "route": "/estaca/inicio/unidades/[id]",
+      "lines": 12,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/inicio/unidades/[id]/perfil/page.tsx",
+      "route": "/estaca/inicio/unidades/[id]/perfil",
+      "lines": 12,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/page.tsx",
+      "route": "/estaca",
+      "lines": 6,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/conferencias/nova/page.tsx",
+      "route": "/estaca/sumo/conferencias/nova",
+      "lines": 35,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/conferencias/page.tsx",
+      "route": "/estaca/sumo/conferencias",
+      "lines": 112,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/conferencias/[id]/frequencia/page.tsx",
+      "route": "/estaca/sumo/conferencias/[id]/frequencia",
+      "lines": 39,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/conferencias/[id]/gerenciar/page.tsx",
+      "route": "/estaca/sumo/conferencias/[id]/gerenciar",
+      "lines": 233,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/conferencias/[id]/page.tsx",
+      "route": "/estaca/sumo/conferencias/[id]",
+      "lines": 135,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/conferencias/[id]/programacao/page.tsx",
+      "route": "/estaca/sumo/conferencias/[id]/programacao",
+      "lines": 36,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/conferencias/[id]/resumo/page.tsx",
+      "route": "/estaca/sumo/conferencias/[id]/resumo",
+      "lines": 90,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/conferencias/[id]/transmisao/page.tsx",
+      "route": "/estaca/sumo/conferencias/[id]/transmisao",
+      "lines": 58,
+      "isClient": true,
+      "services": [
+        "stake-conferences"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/coordenacao-missionaria/page.tsx",
+      "route": "/estaca/sumo/coordenacao-missionaria",
+      "lines": 971,
+      "isClient": true,
+      "services": [
+        "stake-mission-coordination"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/escalas/nova/page.tsx",
+      "route": "/estaca/sumo/escalas/nova",
+      "lines": 12,
+      "isClient": true,
+      "services": [
+        "stake-schedules"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/escalas/page.tsx",
+      "route": "/estaca/sumo/escalas",
+      "lines": 60,
+      "isClient": true,
+      "services": [
+        "stake-schedules"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/escalas/[id]/editar/page.tsx",
+      "route": "/estaca/sumo/escalas/[id]/editar",
+      "lines": 62,
+      "isClient": true,
+      "services": [
+        "stake-schedules",
+        "stake-leadership"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/escalas/[id]/page.tsx",
+      "route": "/estaca/sumo/escalas/[id]",
+      "lines": 60,
+      "isClient": true,
+      "services": [
+        "stake-schedules"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/guia-atuacao/admin/page.tsx",
+      "route": "/estaca/sumo/guia-atuacao/admin",
+      "lines": 28,
+      "isClient": false,
+      "services": [
+        "stake-sumo-guide"
+      ],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/guia-atuacao/admin/[id]/page.tsx",
+      "route": "/estaca/sumo/guia-atuacao/admin/[id]",
+      "lines": 25,
+      "isClient": false,
+      "services": [
+        "stake-sumo-guide"
+      ],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/guia-atuacao/page.tsx",
+      "route": "/estaca/sumo/guia-atuacao",
+      "lines": 86,
+      "isClient": true,
+      "services": [
+        "stake-sumo-guide"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/indicadores-responsabilidades/page.tsx",
+      "route": "/estaca/sumo/indicadores-responsabilidades",
+      "lines": 11,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/lideranca/page.tsx",
+      "route": "/estaca/sumo/lideranca",
+      "lines": 1031,
+      "isClient": true,
+      "services": [
+        "stake-leadership",
+        "stake-organizations",
+        "stake-callings",
+        "stake-assignments"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/mapa-responsabilidades/page.tsx",
+      "route": "/estaca/sumo/mapa-responsabilidades",
+      "lines": 11,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/membros/page.tsx",
+      "route": "/estaca/sumo/membros",
+      "lines": 138,
+      "isClient": true,
+      "services": [
+        "stake-sumo-profiles",
+        "stake-leadership"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/membros/[id]/editar/page.tsx",
+      "route": "/estaca/sumo/membros/[id]/editar",
+      "lines": 108,
+      "isClient": true,
+      "services": [
+        "stake-sumo-profiles",
+        "stake-leadership"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/membros/[id]/page.tsx",
+      "route": "/estaca/sumo/membros/[id]",
+      "lines": 79,
+      "isClient": true,
+      "services": [
+        "stake-sumo-profiles"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/mordomias/page.tsx",
+      "route": "/estaca/sumo/mordomias",
+      "lines": 337,
+      "isClient": true,
+      "services": [
+        "stake-assignments"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/page.tsx",
+      "route": "/estaca/sumo",
+      "lines": 698,
+      "isClient": true,
+      "services": [
+        "stake-sumo-home",
+        "stake-council"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": true
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/responsabilidades/[id]/page.tsx",
+      "route": "/estaca/sumo/responsabilidades/[id]",
+      "lines": 32,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/sumo/reunioes/page.tsx",
+      "route": "/estaca/sumo/reunioes",
+      "lines": 477,
+      "isClient": true,
+      "services": [
+        "stake-council"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/estaca/unidades/page.tsx",
+      "route": "/estaca/unidades",
+      "lines": 6,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/atas/nova/page.tsx",
+      "route": "/unidade/atas/nova",
+      "lines": 313,
+      "isClient": true,
+      "services": [
+        "sacramental-minutes"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/atas/page.tsx",
+      "route": "/unidade/atas",
+      "lines": 2100,
+      "isClient": true,
+      "services": [
+        "sacramental-minutes"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/atas/[id]/editar/page.tsx",
+      "route": "/unidade/atas/[id]/editar",
+      "lines": 1371,
+      "isClient": true,
+      "services": [
+        "sacramental-minutes"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/atas/[id]/page.tsx",
+      "route": "/unidade/atas/[id]",
+      "lines": 969,
+      "isClient": true,
+      "services": [
+        "sacramental-minutes"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/dados/page.tsx",
+      "route": "/unidade/dados",
+      "lines": 11,
+      "isClient": true,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/dashboard/page.tsx",
+      "route": "/unidade/dashboard",
+      "lines": 11,
+      "isClient": true,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/frequencia/page.tsx",
+      "route": "/unidade/frequencia",
+      "lines": 455,
+      "isClient": true,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/frequencia/[id]/detalhes/page.tsx",
+      "route": "/unidade/frequencia/[id]/detalhes",
+      "lines": 403,
+      "isClient": true,
+      "services": [
+        "sacramental-minutes"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/frequencia/[id]/page.tsx",
+      "route": "/unidade/frequencia/[id]",
+      "lines": 1298,
+      "isClient": true,
+      "services": [
+        "groups"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/membros/chamados/page.tsx",
+      "route": "/unidade/membros/chamados",
+      "lines": 600,
+      "isClient": true,
+      "services": [
+        "callings"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/membros/familias/page.tsx",
+      "route": "/unidade/membros/familias",
+      "lines": 259,
+      "isClient": true,
+      "services": [
+        "families"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/membros/page.tsx",
+      "route": "/unidade/membros",
+      "lines": 404,
+      "isClient": true,
+      "services": [
+        "attendance-filter"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/membros/[id]/historico/page.tsx",
+      "route": "/unidade/membros/[id]/historico",
+      "lines": 794,
+      "isClient": true,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/membros/[id]/page.tsx",
+      "route": "/unidade/membros/[id]",
+      "lines": 859,
+      "isClient": true,
+      "services": [],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/perfil/editar/page.tsx",
+      "route": "/unidade/perfil/editar",
+      "lines": 10,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/(app)/unidade/perfil/page.tsx",
+      "route": "/unidade/perfil",
+      "lines": 11,
+      "isClient": false,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/convite/[token]/page.tsx",
+      "route": "/convite/[token]",
+      "lines": 446,
+      "isClient": true,
+      "services": [
+        "account-management"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/login/page.tsx",
+      "route": "/login",
+      "lines": 468,
+      "isClient": true,
+      "services": [
+        "account-management",
+        "access-switching"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/page.tsx",
+      "route": "/",
+      "lines": 28,
+      "isClient": true,
+      "services": [],
+      "hasDesignSystem": false,
+      "hasEmBreve": false
+    },
+    {
+      "relPath": "app/redefinir-senha/[token]/page.tsx",
+      "route": "/redefinir-senha/[token]",
+      "lines": 393,
+      "isClient": true,
+      "services": [
+        "account-management"
+      ],
+      "hasDesignSystem": true,
+      "hasEmBreve": false
+    }
+  ],
+  "services": [
+    {
+      "relPath": "lib/services/access-switching.ts",
+      "name": "access-switching",
+      "lines": 313,
+      "exports": [
+        "isPresidencyCalling",
+        "isHighCouncilCalling",
+        "setMemoryStakeUser",
+        "getStoredStakeUser",
+        "getUserAccessSwitchInfo",
+        "switchActiveUnit",
+        "switchActiveToStake"
+      ]
+    },
+    {
+      "relPath": "lib/services/account-management.ts",
+      "name": "account-management",
+      "lines": 893,
+      "exports": [
+        "sanitizeUsernamePart",
+        "generateSuggestedUsername",
+        "isValidUsernameFormat",
+        "isUsernameAvailable",
+        "isMemberAccountActive",
+        "listAssignedResponsibilities",
+        "getStakePresidencyCounselors",
+        "generateInviteToken",
+        "createPendingAccount",
+        "deleteGeneratedInvite",
+        "getInviteByToken",
+        "hashPassword",
+        "mapCallingToRole",
+        "activateAccount",
+        "formatInviteCopyMessage",
+        "verifyUserPassword",
+        "updateUserAccount",
+        "deactivateUserAccount",
+        "reactivateUserAccount",
+        "ensureDefaultLeaderAccounts",
+        "createPasswordResetToken",
+        "getPasswordResetByToken",
+        "resetAccountPassword",
+        "formatPasswordResetCopyMessage",
+        "evaluateMemberAccountsOnTransfer",
+        "handleMemberAccountTransfer"
+      ]
+    },
+    {
+      "relPath": "lib/services/attendance-filter.ts",
+      "name": "attendance-filter",
+      "lines": 61,
+      "exports": [
+        "getMembersWithAttendanceRecords",
+        "hasMemberAnyAttendanceRecord"
+      ]
+    },
+    {
+      "relPath": "lib/services/callings.ts",
+      "name": "callings",
+      "lines": 970,
+      "exports": [
+        "OFFICIAL_CALLING_TEMPLATES",
+        "ORGANIZATION_ICONS",
+        "getOrganizationIcon",
+        "formatCallingTextForUnit",
+        "adjustCallingTitleGender",
+        "seedDefaultCallingsForUnit",
+        "groupCallingsHierarchical",
+        "getAvailableTopics",
+        "getAvailableSubtopicsForTopic",
+        "calculateCallingOrder",
+        "DEFAULT_CALLINGS_TEMPLATE",
+        "groupCallingsByOrganization",
+        "ensureMembrosDoSumoGroup",
+        "syncCallingToLeadership",
+        "syncLeadershipToCallings"
+      ]
+    },
+    {
+      "relPath": "lib/services/dashboard.ts",
+      "name": "dashboard",
+      "lines": 104,
+      "exports": [
+        "DashboardService"
+      ]
+    },
+    {
+      "relPath": "lib/services/families.ts",
+      "name": "families",
+      "lines": 337,
+      "exports": [
+        "validateFamilySurname",
+        "getFamilyDisplayName",
+        "compareFamilyMembers",
+        "sortFamilyMembers",
+        "formatFamilyRoleLabel",
+        "getFamilyMemberCandidates",
+        "getFamilyWithDetails",
+        "searchFamilies"
+      ]
+    },
+    {
+      "relPath": "lib/services/groups.ts",
+      "name": "groups",
+      "lines": 313,
+      "exports": [
+        "createOrReactivateUnitGroup",
+        "normalizeGroupId",
+        "getLinkedGroup",
+        "getGroupsForUnit",
+        "getActiveGroupsForUnit",
+        "hasActiveGroups",
+        "inactivateGroup",
+        "activateGroup",
+        "isSessionInMeetingScope",
+        "findSessionByDateInMeetingScope",
+        "validateGroupSessionScope",
+        "getActiveAssignedGroup",
+        "validateMemberGroupAssignment",
+        "sortMembersForCallList",
+        "unassignMembersFromGroup"
+      ]
+    },
+    {
+      "relPath": "lib/services/retention.ts",
+      "name": "retention",
+      "lines": 173,
+      "exports": [
+        "calculateRetentionAlerts"
+      ]
+    },
+    {
+      "relPath": "lib/services/retroactive-attendance.ts",
+      "name": "retroactive-attendance",
+      "lines": 180,
+      "exports": [
+        "getPendingSundaysForUnit",
+        "createRetroactiveLink",
+        "listRetroactivePermissions"
+      ]
+    },
+    {
+      "relPath": "lib/services/sacramental-minutes.ts",
+      "name": "sacramental-minutes",
+      "lines": 140,
+      "exports": [
+        "SacramentalMinutesService",
+        "WelcomeMemberTemplatesService"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-assignments.ts",
+      "name": "stake-assignments",
+      "lines": 394,
+      "exports": [
+        "getStakeAssignment",
+        "requireStakeAssignment",
+        "createStakeAssignment",
+        "updateStakeAssignment",
+        "completeStakeAssignment",
+        "listStakeAssignments",
+        "getStakeStewardshipOverview"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-callings.ts",
+      "name": "stake-callings",
+      "lines": 332,
+      "exports": [
+        "requireMemberForStake",
+        "getStakeCalling",
+        "requireStakeCalling",
+        "createStakeCalling",
+        "updateStakeCalling",
+        "releaseStakeCalling",
+        "listStakeCallings",
+        "getMemberCallingHistory"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-conferences.ts",
+      "name": "stake-conferences",
+      "lines": 446,
+      "exports": [
+        "getStakeConferenceOverview",
+        "createStakeConference",
+        "updateStakeConference",
+        "createStakeConferenceSession",
+        "updateStakeConferenceSession",
+        "getStakeConferenceDetail",
+        "createConferenceAssignment",
+        "createConferenceAttendance",
+        "getConferenceAttendanceSummary",
+        "getConferenceAssignments",
+        "createStakeConferenceTransmission",
+        "updateStakeConferenceTransmission",
+        "getStakeConferenceTransmissionOverview",
+        "completeStakeConference",
+        "cancelStakeConference",
+        "publishStakeConference",
+        "updateConferenceAssignment",
+        "updateConferenceAttendance",
+        "getConferenceAdministrativeSummary",
+        "getStakeConferenceSessionOverview",
+        "updateStakeConferenceSessionData",
+        "getStakeConferenceContent",
+        "updateStakeConferenceContent",
+        "getStakeConferencePublishedView",
+        "addStakeConferenceSessionSpeaker",
+        "getStakeConferenceSessionSpeakers",
+        "updateStakeConferenceSessionSpeaker",
+        "removeStakeConferenceSessionSpeaker",
+        "reorderStakeConferenceSessionSpeakers",
+        "getStakeConferenceProgramPreview",
+        "getPublishedStakeConferencePreview",
+        "canViewStakeConferenceDraft",
+        "canEditStakeConference",
+        "getStakeConferenceAttendanceOverview",
+        "saveStakeConferenceAttendance",
+        "getStakeConferenceAdministrativeSummary",
+        "getConferenceAttendanceOverview"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-council-responsibilities.ts",
+      "name": "stake-council-responsibilities",
+      "lines": 105,
+      "exports": [
+        "getCouncilMemberResponsibilities",
+        "getCouncilStewardshipCatalogs",
+        "canEditCouncilResponsibilities",
+        "updateCouncilMemberResponsibility",
+        "getCouncilResponsibilityLinks"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-council.ts",
+      "name": "stake-council",
+      "lines": 537,
+      "exports": [
+        "getStakeCouncilMeeting",
+        "requireStakeCouncilMeeting",
+        "createStakeCouncilMeeting",
+        "updateStakeCouncilMeeting",
+        "completeStakeCouncilMeeting",
+        "cancelStakeCouncilMeeting",
+        "listStakeCouncilMeetings",
+        "getStakeCouncilMeetingOverview",
+        "DEFAULT_COUNCIL_REGULAR_SCHEDULE",
+        "getStakeCouncilRegularSchedule",
+        "saveStakeCouncilRegularSchedule",
+        "canManageCouncilMeetings",
+        "canEditCouncilSchedule",
+        "getCouncilPotentialAttendees",
+        "getDayOfWeekName"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-gestao-overview.ts",
+      "name": "stake-gestao-overview",
+      "lines": 284,
+      "exports": [
+        "getStakeGestaoOverview"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-home.ts",
+      "name": "stake-home",
+      "lines": 943,
+      "exports": [
+        "UNIT_FUTURE_ACTIONS_PREPARATION",
+        "formatSundayDateDisplay",
+        "resolveTargetSunday",
+        "evaluateUnitSessionLaunchStatus",
+        "calculateStakeTotalParticipationForDate",
+        "getStakeHomeSummary",
+        "getStakeUnitAttendanceOverview",
+        "getStakeUnitProfileOverview"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-leadership.ts",
+      "name": "stake-leadership",
+      "lines": 354,
+      "exports": [
+        "getStakeLeadershipSummary",
+        "formatLeadershipDateDisplay",
+        "getStakeEligibleMembers",
+        "getStakeUnitsList",
+        "getStakeSpeakerOptions"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-management.ts",
+      "name": "stake-management",
+      "lines": 700,
+      "exports": [
+        "listManagedUnits",
+        "getManagedUnitDetails",
+        "createUnitFromAdministrativeForm",
+        "updateUnitFromAdministrativeForm",
+        "requireUnitForStake",
+        "listStakeUnits",
+        "createUnit",
+        "updateUnit",
+        "inactivateUnit",
+        "reactivateUnit",
+        "listUnitGroups",
+        "createUnitGroup",
+        "updateUnitGroup",
+        "inactivateUnitGroup",
+        "reactivateUnitGroup",
+        "graduateGroupToBranch",
+        "transferMemberBetweenUnits",
+        "transferFamilyBetweenUnits",
+        "toAccountCallingTitle",
+        "isBishopricOrClerkCalling",
+        "getBishopricCallingsForUnit",
+        "saveBishopricCallingAssignments"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-mission-coordination.ts",
+      "name": "stake-mission-coordination",
+      "lines": 715,
+      "exports": [
+        "MONTH_NAMES",
+        "getMonthName",
+        "getWeekDateRanges",
+        "formatWeekdayDate",
+        "getSundayForWeek",
+        "getMissionaryHomeSummary",
+        "getUnitMissionaryLeader",
+        "getUnitMissionarySchedule",
+        "getUserMissionaryPermissions",
+        "canUserEditUnitMissionaryCoordination",
+        "getMissionaryCoordinationMonthlyDashboard",
+        "saveUnitMissionaryWeekStatus",
+        "saveBatchMissionaryMonthStatuses",
+        "createMissionaryCoordinationMeeting",
+        "deleteMissionaryCoordinationMeeting",
+        "listMissionaryCoordinationMeetings",
+        "generateWeekSummaryCopyText",
+        "generateMonthSummaryCopyText",
+        "getStakeMissionCoordinationOverview",
+        "listStakeMissionCoordinations",
+        "getMissionCoordinationCalendar",
+        "getMissionCoordinationEditors",
+        "canEditMissionCoordinationUnit"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-organizations.ts",
+      "name": "stake-organizations",
+      "lines": 255,
+      "exports": [
+        "requireActiveStake",
+        "listStakeOrganizations",
+        "getStakeOrganization",
+        "requireStakeOrganization",
+        "createStakeOrganization",
+        "updateStakeOrganization",
+        "inactivateStakeOrganization",
+        "reactivateStakeOrganization"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-schedules.ts",
+      "name": "stake-schedules",
+      "lines": 138,
+      "exports": [
+        "getFourthSundays",
+        "getStakeSpeakingScheduleOverview",
+        "createStakeSpeakingProgram",
+        "updateStakeSpeakingProgram",
+        "publishStakeSpeakingProgram",
+        "completeStakeSpeakingProgram",
+        "cancelStakeSpeakingProgram",
+        "getStakeSpeakingScheduleDetails",
+        "addStakeSpeakingTopic",
+        "createStakeSpeakingAssignment",
+        "getStakeScheduleUnits",
+        "getUnitGroupsForSchedule",
+        "addStakeSpeakingAssignmentForStake"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-scope.ts",
+      "name": "stake-scope",
+      "lines": 26,
+      "exports": [
+        "resolveStakeScope"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-summary.ts",
+      "name": "stake-summary",
+      "lines": 81,
+      "exports": [
+        "getStakeDashboardMetrics",
+        "formatMeetingDateDisplay"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-sumo-guide.ts",
+      "name": "stake-sumo-guide",
+      "lines": 327,
+      "exports": [
+        "SUMO_GUIDE_TOPICS",
+        "getGuideTopics",
+        "getGuideTopicsForResponsibilities"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-sumo-home.ts",
+      "name": "stake-sumo-home",
+      "lines": 399,
+      "exports": [
+        "getCouncilMeetingStatusLabel",
+        "formatRelativeDays",
+        "getStakeSumoHomeOverview",
+        "buildCouncilMeetingInviteMessage"
+      ]
+    },
+    {
+      "relPath": "lib/services/stake-sumo-profiles.ts",
+      "name": "stake-sumo-profiles",
+      "lines": 43,
+      "exports": [
+        "getStakeSumoProfiles",
+        "saveStakeSumoProfile",
+        "SUMO_RESPONSIBILITY_OPTIONS",
+        "SUMO_MORDOMIA_OPTIONS",
+        "SUMO_ORGANIZATION_OPTIONS"
+      ]
+    },
+    {
+      "relPath": "lib/services/stakes.ts",
+      "name": "stakes",
+      "lines": 32,
+      "exports": [
+        "CONTAGEM_STAKE_ID",
+        "createContagemStake",
+        "migrateLegacyUnitsToContagem"
+      ]
+    },
+    {
+      "relPath": "lib/services/unit-history.ts",
+      "name": "unit-history",
+      "lines": 256,
+      "exports": [
+        "normalizeDateOnly",
+        "getMemberUnitHistory",
+        "getMemberUnitAtDate",
+        "getMembersForUnitAtDate",
+        "recordMemberUnitTransfer",
+        "getMemberUnitPeriodsSummary",
+        "handleMemberCallingsOnTransfer"
+      ]
+    },
+    {
+      "relPath": "lib/services/unit-reorganization.ts",
+      "name": "unit-reorganization",
+      "lines": 511,
+      "exports": [
+        "detectReorganizationFamilyIssues",
+        "getMissingFamilyMemberIds",
+        "detectReorganizationAccountIssues",
+        "saveReorganizationDraft",
+        "discardReorganizationDraft",
+        "executeUnitReorganization"
+      ]
+    }
+  ],
+  "componentsByFolder": {
+    "components/attendance": [
+      {
+        "file": "AttendanceDialogs.tsx",
+        "lines": 668
+      },
+      {
+        "file": "AttendanceMemberList.tsx",
+        "lines": 100
+      },
+      {
+        "file": "AttendanceMemberRow.tsx",
+        "lines": 46
+      },
+      {
+        "file": "AttendanceSummary.tsx",
+        "lines": 68
+      },
+      {
+        "file": "ExportAttendanceSheet.tsx",
+        "lines": 257
+      },
+      {
+        "file": "FrequencyLaunchDialog.tsx",
+        "lines": 195
+      },
+      {
+        "file": "JustificationSheet.tsx",
+        "lines": 183
+      },
+      {
+        "file": "VisitorForm.tsx",
+        "lines": 378
+      }
+    ],
+    "components": [
+      {
+        "file": "auth-provider.tsx",
+        "lines": 84
+      },
+      {
+        "file": "BrandIcon.tsx",
+        "lines": 39
+      },
+      {
+        "file": "MemberAttendanceEvolutionCard.tsx",
+        "lines": 243
+      },
+      {
+        "file": "MemberProfileSheet.tsx",
+        "lines": 640
+      }
+    ],
+    "components/design-system/buttons": [
+      {
+        "file": "ContactActionButton.tsx",
+        "lines": 76
+      },
+      {
+        "file": "IconButton.tsx",
+        "lines": 58
+      },
+      {
+        "file": "index.ts",
+        "lines": 6
+      },
+      {
+        "file": "PrimaryButton.tsx",
+        "lines": 53
+      },
+      {
+        "file": "SecondaryButton.tsx",
+        "lines": 53
+      },
+      {
+        "file": "TextButton.tsx",
+        "lines": 53
+      }
+    ],
+    "components/design-system/cards": [
+      {
+        "file": "Card.tsx",
+        "lines": 104
+      },
+      {
+        "file": "index.ts",
+        "lines": 5
+      },
+      {
+        "file": "InsightCard.tsx",
+        "lines": 91
+      },
+      {
+        "file": "MetricCard.tsx",
+        "lines": 114
+      },
+      {
+        "file": "SectionCard.tsx",
+        "lines": 44
+      }
+    ],
+    "components/design-system/chips": [
+      {
+        "file": "ActiveFilterTag.tsx",
+        "lines": 27
+      },
+      {
+        "file": "CategoryChip.tsx",
+        "lines": 29
+      },
+      {
+        "file": "FilterChip.tsx",
+        "lines": 59
+      },
+      {
+        "file": "index.ts",
+        "lines": 5
+      },
+      {
+        "file": "StatusChip.tsx",
+        "lines": 53
+      }
+    ],
+    "components/design-system": [
+      {
+        "file": "ConfirmDialog.tsx",
+        "lines": 54
+      },
+      {
+        "file": "EmptyState.tsx",
+        "lines": 30
+      },
+      {
+        "file": "ErrorState.tsx",
+        "lines": 34
+      },
+      {
+        "file": "index.ts",
+        "lines": 18
+      },
+      {
+        "file": "motion-components.tsx",
+        "lines": 113
+      },
+      {
+        "file": "skeletons.tsx",
+        "lines": 96
+      },
+      {
+        "file": "SuccessFeedback.tsx",
+        "lines": 21
+      },
+      {
+        "file": "Toast.tsx",
+        "lines": 36
+      }
+    ],
+    "components/design-system/forms": [
+      {
+        "file": "Checkbox.tsx",
+        "lines": 66
+      },
+      {
+        "file": "DateInput.tsx",
+        "lines": 71
+      },
+      {
+        "file": "FormActionBar.tsx",
+        "lines": 36
+      },
+      {
+        "file": "index.ts",
+        "lines": 8
+      },
+      {
+        "file": "Input.tsx",
+        "lines": 91
+      },
+      {
+        "file": "Select.tsx",
+        "lines": 88
+      },
+      {
+        "file": "Switch.tsx",
+        "lines": 71
+      },
+      {
+        "file": "TextArea.tsx",
+        "lines": 65
+      }
+    ],
+    "components/design-system/icons": [
+      {
+        "file": "index.ts",
+        "lines": 4
+      },
+      {
+        "file": "MaterialSymbol.tsx",
+        "lines": 35
+      },
+      {
+        "file": "UnitIcon.tsx",
+        "lines": 43
+      },
+      {
+        "file": "WardIcon.tsx",
+        "lines": 31
+      },
+      {
+        "file": "WhatsAppIcon.tsx",
+        "lines": 22
+      }
+    ],
+    "components/design-system/insights": [
+      {
+        "file": "CareInsight.tsx",
+        "lines": 61
+      },
+      {
+        "file": "index.ts",
+        "lines": 2
+      }
+    ],
+    "components/design-system/lists": [
+      {
+        "file": "index.ts",
+        "lines": 4
+      },
+      {
+        "file": "ListSection.tsx",
+        "lines": 40
+      },
+      {
+        "file": "MemberListItem.tsx",
+        "lines": 76
+      },
+      {
+        "file": "SelectableListItem.tsx",
+        "lines": 99
+      }
+    ],
+    "components/design-system/modals": [
+      {
+        "file": "AppDialog.tsx",
+        "lines": 79
+      },
+      {
+        "file": "index.ts",
+        "lines": 2
+      }
+    ],
+    "components/design-system/navigation": [
+      {
+        "file": "index.ts",
+        "lines": 3
+      },
+      {
+        "file": "PageHeader.tsx",
+        "lines": 36
+      },
+      {
+        "file": "SectionHeader.tsx",
+        "lines": 35
+      }
+    ],
+    "components/design-system/sheets": [
+      {
+        "file": "AppBottomSheet.tsx",
+        "lines": 159
+      },
+      {
+        "file": "index.ts",
+        "lines": 2
+      }
+    ],
+    "components/layout": [
+      {
+        "file": "bottom-nav.tsx",
+        "lines": 71
+      },
+      {
+        "file": "layout-context.tsx",
+        "lines": 147
+      },
+      {
+        "file": "navigation-items.ts",
+        "lines": 28
+      },
+      {
+        "file": "top-bar.tsx",
+        "lines": 199
+      }
+    ],
+    "components/members": [
+      {
+        "file": "CallingEditSheet.tsx",
+        "lines": 412
+      },
+      {
+        "file": "FamilyCard.tsx",
+        "lines": 126
+      },
+      {
+        "file": "FamilyEditSheet.tsx",
+        "lines": 506
+      },
+      {
+        "file": "MemberAttendanceIntegrationCard.tsx",
+        "lines": 34
+      },
+      {
+        "file": "MemberFilters.tsx",
+        "lines": 180
+      },
+      {
+        "file": "MemberProfileInsightsCard.tsx",
+        "lines": 62
+      },
+      {
+        "file": "MemberQuickStatsCard.tsx",
+        "lines": 31
+      },
+      {
+        "file": "MemberRow.tsx",
+        "lines": 110
+      }
+    ],
+    "components/stake/conferences": [
+      {
+        "file": "stake-conference-attendance-management-panel.tsx",
+        "lines": 37
+      },
+      {
+        "file": "stake-conference-attendance-summary-card.tsx",
+        "lines": 32
+      },
+      {
+        "file": "stake-conference-card.tsx",
+        "lines": 19
+      },
+      {
+        "file": "stake-conference-consolidated-view.tsx",
+        "lines": 36
+      },
+      {
+        "file": "stake-conference-content-panel.tsx",
+        "lines": 29
+      },
+      {
+        "file": "stake-conference-editor-panel.tsx",
+        "lines": 33
+      },
+      {
+        "file": "stake-conference-full-summary-card.tsx",
+        "lines": 13
+      },
+      {
+        "file": "stake-conference-history-card.tsx",
+        "lines": 39
+      },
+      {
+        "file": "stake-conference-history-detail-panel.tsx",
+        "lines": 33
+      },
+      {
+        "file": "stake-conference-management-panel.tsx",
+        "lines": 60
+      },
+      {
+        "file": "stake-conference-materials-panel.tsx",
+        "lines": 36
+      },
+      {
+        "file": "stake-conference-module-review-card.tsx",
+        "lines": 32
+      },
+      {
+        "file": "stake-conference-organization-panel.tsx",
+        "lines": 55
+      },
+      {
+        "file": "stake-conference-program-editor-panel.tsx",
+        "lines": 25
+      },
+      {
+        "file": "stake-conference-session-card.tsx",
+        "lines": 52
+      },
+      {
+        "file": "stake-conference-session-editor.tsx",
+        "lines": 28
+      },
+      {
+        "file": "stake-conference-summary-card.tsx",
+        "lines": 32
+      },
+      {
+        "file": "stake-conference-transmission-management-panel.tsx",
+        "lines": 20
+      },
+      {
+        "file": "stake-conference-transmission-units-card.tsx",
+        "lines": 21
+      }
+    ],
+    "components/stake/council": [
+      {
+        "file": "council-access-profile-card.tsx",
+        "lines": 33
+      },
+      {
+        "file": "council-audit-history-architecture-card.tsx",
+        "lines": 24
+      },
+      {
+        "file": "council-auth-permission-architecture-card.tsx",
+        "lines": 23
+      },
+      {
+        "file": "council-backend-database-strategy-card.tsx",
+        "lines": 28
+      },
+      {
+        "file": "council-complete-architecture-review-card.tsx",
+        "lines": 24
+      },
+      {
+        "file": "council-data-configuration-review-card.tsx",
+        "lines": 23
+      },
+      {
+        "file": "council-data-integrity-rules-card.tsx",
+        "lines": 34
+      },
+      {
+        "file": "council-data-inventory-card.tsx",
+        "lines": 32
+      },
+      {
+        "file": "council-data-model-architecture-card.tsx",
+        "lines": 22
+      },
+      {
+        "file": "council-data-security-architecture-card.tsx",
+        "lines": 26
+      },
+      {
+        "file": "council-dependent-modules-review-card.tsx",
+        "lines": 28
+      },
+      {
+        "file": "council-document-storage-architecture-card.tsx",
+        "lines": 24
+      },
+      {
+        "file": "council-entity-fields-definition-card.tsx",
+        "lines": 34
+      },
+      {
+        "file": "council-final-readiness-audit-card.tsx",
+        "lines": 45
+      },
+      {
+        "file": "council-final-scope-review-card.tsx",
+        "lines": 40
+      },
+      {
+        "file": "council-guide-library.tsx",
+        "lines": 65
+      },
+      {
+        "file": "council-guide-overview-card.tsx",
+        "lines": 14
+      },
+      {
+        "file": "council-indicators-catalog-card.tsx",
+        "lines": 17
+      },
+      {
+        "file": "council-integrated-indicators-panel.tsx",
+        "lines": 26
+      },
+      {
+        "file": "council-meeting-advanced-summary.tsx",
+        "lines": 43
+      },
+      {
+        "file": "council-meeting-attendees-card.tsx",
+        "lines": 27
+      },
+      {
+        "file": "council-meeting-create-form.tsx",
+        "lines": 44
+      },
+      {
+        "file": "council-meeting-create-modal.tsx",
+        "lines": 215
+      },
+      {
+        "file": "council-meeting-detail-card.tsx",
+        "lines": 55
+      },
+      {
+        "file": "council-meeting-editor.tsx",
+        "lines": 16
+      },
+      {
+        "file": "council-meeting-history.tsx",
+        "lines": 52
+      },
+      {
+        "file": "council-meeting-list.tsx",
+        "lines": 507
+      },
+      {
+        "file": "council-meeting-minute-editor.tsx",
+        "lines": 795
+      },
+      {
+        "file": "council-meeting-permission-badge.tsx",
+        "lines": 11
+      },
+      {
+        "file": "council-meeting-summary.tsx",
+        "lines": 39
+      },
+      {
+        "file": "council-member-directory.tsx",
+        "lines": 39
+      },
+      {
+        "file": "council-member-import-panel.tsx",
+        "lines": 27
+      },
+      {
+        "file": "council-member-leadership-profile-card.tsx",
+        "lines": 48
+      },
+      {
+        "file": "council-member-management-panel.tsx",
+        "lines": 31
+      },
+      {
+        "file": "council-member-profile-card.tsx",
+        "lines": 64
+      },
+      {
+        "file": "council-member-profile.tsx",
+        "lines": 33
+      },
+      {
+        "file": "council-members-list-card.tsx",
+        "lines": 33
+      },
+      {
+        "file": "council-migration-compatibility-card.tsx",
+        "lines": 35
+      },
+      {
+        "file": "council-migration-mapping-card.tsx",
+        "lines": 32
+      },
+      {
+        "file": "council-migration-priority-plan-card.tsx",
+        "lines": 40
+      },
+      {
+        "file": "council-migration-risk-assessment-card.tsx",
+        "lines": 28
+      },
+      {
+        "file": "council-migration-rollback-plan-card.tsx",
+        "lines": 40
+      },
+      {
+        "file": "council-migration-success-criteria-card.tsx",
+        "lines": 24
+      },
+      {
+        "file": "council-migration-test-strategy-card.tsx",
+        "lines": 25
+      },
+      {
+        "file": "council-module-audit-summary-card.tsx",
+        "lines": 27
+      },
+      {
+        "file": "council-module-migration-order-card.tsx",
+        "lines": 26
+      },
+      {
+        "file": "council-navigation-review-card.tsx",
+        "lines": 33
+      },
+      {
+        "file": "council-next-meeting-card.tsx",
+        "lines": 245
+      },
+      {
+        "file": "council-offline-online-sync-architecture-card.tsx",
+        "lines": 23
+      },
+      {
+        "file": "council-overview-card.tsx",
+        "lines": 30
+      },
+      {
+        "file": "council-production-architecture-card.tsx",
+        "lines": 21
+      },
+      {
+        "file": "council-production-architecture-documentation-card.tsx",
+        "lines": 29
+      },
+      {
+        "file": "council-production-implementation-plan-card.tsx",
+        "lines": 34
+      },
+      {
+        "file": "council-production-readiness-card.tsx",
+        "lines": 35
+      },
+      {
+        "file": "council-production-readiness-checklist-card.tsx",
+        "lines": 27
+      },
+      {
+        "file": "council-production-requirements-card.tsx",
+        "lines": 41
+      },
+      {
+        "file": "council-production-roadmap-card.tsx",
+        "lines": 27
+      },
+      {
+        "file": "council-production-technical-architecture-card.tsx",
+        "lines": 26
+      },
+      {
+        "file": "council-regular-schedule-card.tsx",
+        "lines": 283
+      },
+      {
+        "file": "council-responsibilities-card.tsx",
+        "lines": 45
+      },
+      {
+        "file": "council-responsibilities-overview-card.tsx",
+        "lines": 46
+      },
+      {
+        "file": "council-responsibility-base-manager.tsx",
+        "lines": 33
+      },
+      {
+        "file": "council-responsibility-bases-admin-card.tsx",
+        "lines": 33
+      },
+      {
+        "file": "council-responsibility-detail-card.tsx",
+        "lines": 45
+      },
+      {
+        "file": "council-responsibility-editor.tsx",
+        "lines": 24
+      },
+      {
+        "file": "council-responsibility-links-card.tsx",
+        "lines": 43
+      },
+      {
+        "file": "council-responsibility-map.tsx",
+        "lines": 35
+      },
+      {
+        "file": "council-simplification-summary-card.tsx",
+        "lines": 39
+      },
+      {
+        "file": "council-stewardship-catalog-card.tsx",
+        "lines": 27
+      },
+      {
+        "file": "council-stewardship-catalog-manager.tsx",
+        "lines": 34
+      }
+    ],
+    "components/stake/frequency-monitor": [
+      {
+        "file": "frequency-business-rules-card.tsx",
+        "lines": 43
+      },
+      {
+        "file": "frequency-change-point-analysis-card.tsx",
+        "lines": 43
+      },
+      {
+        "file": "frequency-code-change-execution-card.tsx",
+        "lines": 42
+      },
+      {
+        "file": "frequency-cycle-closure-card.tsx",
+        "lines": 42
+      },
+      {
+        "file": "frequency-cycle-second-closure-card.tsx",
+        "lines": 26
+      },
+      {
+        "file": "frequency-file-mapping-card.tsx",
+        "lines": 42
+      },
+      {
+        "file": "frequency-first-functional-improvement-card.tsx",
+        "lines": 28
+      },
+      {
+        "file": "frequency-first-improvement-implementation-card.tsx",
+        "lines": 43
+      },
+      {
+        "file": "frequency-flow-analysis-card.tsx",
+        "lines": 28
+      },
+      {
+        "file": "frequency-functional-change-definition-card.tsx",
+        "lines": 27
+      },
+      {
+        "file": "frequency-functional-improvement-selection-card.tsx",
+        "lines": 42
+      },
+      {
+        "file": "frequency-functional-test-card.tsx",
+        "lines": 42
+      },
+      {
+        "file": "frequency-impact-analysis-card.tsx",
+        "lines": 42
+      },
+      {
+        "file": "frequency-improvement-impact-analysis-card.tsx",
+        "lines": 43
+      },
+      {
+        "file": "frequency-improvement-review-card.tsx",
+        "lines": 42
+      },
+      {
+        "file": "frequency-module-audit-card.tsx",
+        "lines": 42
+      },
+      {
+        "file": "frequency-next-improvement-selection-card.tsx",
+        "lines": 30
+      },
+      {
+        "file": "frequency-priority-problem-card.tsx",
+        "lines": 34
+      },
+      {
+        "file": "frequency-second-improvement-implementation-card.tsx",
+        "lines": 43
+      },
+      {
+        "file": "frequency-second-improvement-review-card.tsx",
+        "lines": 39
+      },
+      {
+        "file": "frequency-second-improvement-technical-plan-card.tsx",
+        "lines": 39
+      },
+      {
+        "file": "frequency-second-improvement-test-card.tsx",
+        "lines": 27
+      },
+      {
+        "file": "frequency-specific-improvement-definition-card.tsx",
+        "lines": 27
+      },
+      {
+        "file": "frequency-technical-implementation-plan-card.tsx",
+        "lines": 43
+      }
+    ],
+    "components/stake": [
+      {
+        "file": "index.ts",
+        "lines": 199
+      }
+    ],
+    "components/stake/management": [
+      {
+        "file": "critical-area-dialog.tsx",
+        "lines": 92
+      },
+      {
+        "file": "fourth-sunday-card.tsx",
+        "lines": 34
+      },
+      {
+        "file": "gestao-create-unit-action.tsx",
+        "lines": 111
+      },
+      {
+        "file": "gestao-header.tsx",
+        "lines": 22
+      },
+      {
+        "file": "gestao-unit-search-filter.tsx",
+        "lines": 51
+      },
+      {
+        "file": "guide-topic-editor.tsx",
+        "lines": 62
+      },
+      {
+        "file": "managed-groups.tsx",
+        "lines": 207
+      },
+      {
+        "file": "managed-unit-list.tsx",
+        "lines": 55
+      },
+      {
+        "file": "managed-unit-overview.tsx",
+        "lines": 61
+      },
+      {
+        "file": "mission-coordination-panel.tsx",
+        "lines": 25
+      },
+      {
+        "file": "mission-coordination-summary.tsx",
+        "lines": 26
+      },
+      {
+        "file": "missionary-coordination-home-card.tsx",
+        "lines": 162
+      },
+      {
+        "file": "missionary-status-indicator.tsx",
+        "lines": 87
+      },
+      {
+        "file": "stake-scope-organization-card.tsx",
+        "lines": 33
+      },
+      {
+        "file": "stake-scope-provider.tsx",
+        "lines": 17
+      },
+      {
+        "file": "stake-section.tsx",
+        "lines": 32
+      },
+      {
+        "file": "stewardship-assignment-list.tsx",
+        "lines": 94
+      },
+      {
+        "file": "unit-follow-up-history-card.tsx",
+        "lines": 20
+      }
+    ],
+    "components/stake/sumo": [
+      {
+        "file": "sumo-dashboard-card.tsx",
+        "lines": 21
+      },
+      {
+        "file": "sumo-guide-profile-card.tsx",
+        "lines": 16
+      },
+      {
+        "file": "sumo-guide-summary-card.tsx",
+        "lines": 25
+      },
+      {
+        "file": "sumo-guide-topic-card.tsx",
+        "lines": 24
+      },
+      {
+        "file": "sumo-meeting-summary.tsx",
+        "lines": 5
+      },
+      {
+        "file": "sumo-member-admin-list.tsx",
+        "lines": 23
+      },
+      {
+        "file": "sumo-members-admin.tsx",
+        "lines": 28
+      },
+      {
+        "file": "sumo-module-status.tsx",
+        "lines": 15
+      },
+      {
+        "file": "sumo-my-actuation.tsx",
+        "lines": 57
+      },
+      {
+        "file": "sumo-my-profile.tsx",
+        "lines": 41
+      },
+      {
+        "file": "sumo-priority-card.tsx",
+        "lines": 17
+      },
+      {
+        "file": "sumo-profile-data-binding.tsx",
+        "lines": 29
+      },
+      {
+        "file": "sumo-profile-editor.tsx",
+        "lines": 23
+      },
+      {
+        "file": "sumo-profile-form.tsx",
+        "lines": 31
+      },
+      {
+        "file": "sumo-profile-save-status.tsx",
+        "lines": 26
+      },
+      {
+        "file": "sumo-profile-sync.tsx",
+        "lines": 24
+      },
+      {
+        "file": "sumo-responsibility-editor.tsx",
+        "lines": 23
+      },
+      {
+        "file": "sumo-responsibility-summary.tsx",
+        "lines": 34
+      }
+    ],
+    "components/ui": [
+      {
+        "file": "index.tsx",
+        "lines": 60
+      }
+    ],
+    "components/unit": [
+      {
+        "file": "AtaLaunchDialog.tsx",
+        "lines": 99
+      },
+      {
+        "file": "calling-autocomplete.tsx",
+        "lines": 226
+      },
+      {
+        "file": "hymn-selector.tsx",
+        "lines": 162
+      },
+      {
+        "file": "member-autocomplete.tsx",
+        "lines": 163
+      },
+      {
+        "file": "sacramental-minute-editor.tsx",
+        "lines": 772
+      }
+    ]
+  },
+  "tests": [
+    {
+      "relPath": "lib/analytics/__tests__/consolidated-attendance.test.ts",
+      "testCount": 21,
+      "suiteCount": 2
+    },
+    {
+      "relPath": "lib/analytics/__tests__/dados-consolidated.test.ts",
+      "testCount": 5,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/analytics/__tests__/dados-novos-cards.test.ts",
+      "testCount": 7,
+      "suiteCount": 2
+    },
+    {
+      "relPath": "lib/analytics/__tests__/dados-retention-card.test.ts",
+      "testCount": 4,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/analytics/__tests__/member-unit-attendance.test.ts",
+      "testCount": 6,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/analytics/__tests__/new-member-retention.test.ts",
+      "testCount": 8,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/analytics/__tests__/observed-returns.test.ts",
+      "testCount": 7,
+      "suiteCount": 0
+    },
+    {
+      "relPath": "lib/analytics/__tests__/retention-summary.test.ts",
+      "testCount": 1,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/analytics/__tests__/sacramental-indicators.test.ts",
+      "testCount": 2,
+      "suiteCount": 0
+    },
+    {
+      "relPath": "lib/export/__tests__/attendance-report-data.test.ts",
+      "testCount": 11,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/export/__tests__/classification.test.ts",
+      "testCount": 4,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/export/__tests__/consolidated-unit-report.test.ts",
+      "testCount": 1,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/export/__tests__/executive-report-data.test.ts",
+      "testCount": 13,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/export/__tests__/export-integrity.test.ts",
+      "testCount": 6,
+      "suiteCount": 0
+    },
+    {
+      "relPath": "lib/export/__tests__/history-integrity.test.ts",
+      "testCount": 2,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/export/__tests__/reorganization-excel.test.ts",
+      "testCount": 1,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/export/__tests__/unit-report-retention.test.ts",
+      "testCount": 5,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/absence-confirmation.test.ts",
+      "testCount": 1,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/access-switching.test.ts",
+      "testCount": 6,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/account-management.test.ts",
+      "testCount": 10,
+      "suiteCount": 0
+    },
+    {
+      "relPath": "lib/services/__tests__/architecture-preparation.test.ts",
+      "testCount": 11,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/callings.test.ts",
+      "testCount": 7,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/dashboard.test.ts",
+      "testCount": 3,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/data-integrity.test.ts",
+      "testCount": 3,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/families.test.ts",
+      "testCount": 16,
+      "suiteCount": 6
+    },
+    {
+      "relPath": "lib/services/__tests__/frequency-flow.test.ts",
+      "testCount": 13,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/frequency-history.test.ts",
+      "testCount": 7,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/group-corrections.test.ts",
+      "testCount": 14,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/groups.test.ts",
+      "testCount": 12,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/integration.test.ts",
+      "testCount": 2,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/linked-group-lifecycle.test.ts",
+      "testCount": 7,
+      "suiteCount": 5
+    },
+    {
+      "relPath": "lib/services/__tests__/member-status.test.ts",
+      "testCount": 8,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/retention.test.ts",
+      "testCount": 7,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/retroactive-attendance.test.ts",
+      "testCount": 12,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-administration-shell.test.ts",
+      "testCount": 5,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-council-meetings-ui.test.tsx",
+      "testCount": 16,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-home-ui.test.tsx",
+      "testCount": 3,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-home.test.ts",
+      "testCount": 29,
+      "suiteCount": 3
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-leadership.test.ts",
+      "testCount": 6,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-linked-groups-flow.test.ts",
+      "testCount": 9,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-management-ui.test.tsx",
+      "testCount": 16,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-management.test.ts",
+      "testCount": 57,
+      "suiteCount": 2
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-mission-coordination.test.ts",
+      "testCount": 9,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-stewardships-ui.test.tsx",
+      "testCount": 15,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-summary.test.ts",
+      "testCount": 6,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-sumo-home.test.ts",
+      "testCount": 11,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/stake-sumo.test.ts",
+      "testCount": 29,
+      "suiteCount": 8
+    },
+    {
+      "relPath": "lib/services/__tests__/stakes.test.ts",
+      "testCount": 18,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/unit-history.test.ts",
+      "testCount": 13,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/unit-profile-improvements.test.ts",
+      "testCount": 6,
+      "suiteCount": 0
+    },
+    {
+      "relPath": "lib/services/__tests__/unit-profile-sync.test.ts",
+      "testCount": 4,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/unit-reorganization-ui-logic.test.ts",
+      "testCount": 7,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/unit-reorganization.test.ts",
+      "testCount": 16,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/services/__tests__/visitor-frequency-flow.test.ts",
+      "testCount": 2,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/utils/__tests__/id.test.ts",
+      "testCount": 7,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/utils/__tests__/member-search.test.ts",
+      "testCount": 15,
+      "suiteCount": 2
+    },
+    {
+      "relPath": "lib/utils/__tests__/membros-correcoes.test.ts",
+      "testCount": 28,
+      "suiteCount": 8
+    },
+    {
+      "relPath": "lib/utils/__tests__/phone.test.ts",
+      "testCount": 15,
+      "suiteCount": 4
+    },
+    {
+      "relPath": "lib/utils/__tests__/resolve-org.test.ts",
+      "testCount": 15,
+      "suiteCount": 0
+    },
+    {
+      "relPath": "lib/utils/__tests__/string.test.ts",
+      "testCount": 1,
+      "suiteCount": 1
+    },
+    {
+      "relPath": "lib/utils/__tests__/unit-labels.test.ts",
+      "testCount": 3,
+      "suiteCount": 1
+    }
+  ]
+}
