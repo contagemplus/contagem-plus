@@ -11,3 +11,9 @@ coverage/
 *~
 .env*
 !.env.example
+
+# Perfis temporários de automação e testes de navegador
+docs/auditoria/screenshots/*-profile/
+docs/auditoria/screenshots/temp-chrome-profile/
+docs/auditoria/chrome-profile/
+.browser-profiles/

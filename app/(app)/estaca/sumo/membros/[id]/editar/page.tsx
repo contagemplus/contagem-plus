@@ -10,49 +10,62 @@ import { getStakeLeadershipSummary } from '@/lib/services/stake-leadership';
 import { generateId } from '@/lib/utils/id';
 import type { StakeSumoResponsibility } from '@/lib/types';
 
-export default function EditSumoProfilePage({ params }: { params: Promise<{ id: string }> }) {
- const { id } = use(params);
- const { stake } = useStakeScope();
- const member = db.getMember(id);
- const old = getStakeSumoProfiles(stake.id).find(p => p.memberId === id);
- const [items,setItems]=useState<StakeSumoResponsibility[]>(old?.responsibilities||[]);
- const [auditor,setAuditor]=useState(!!old?.isAuditor);
- const [reportSunday,setReportSunday]=useState(old?.reportSunday||'');
- const [supportDate,setSupportDate]=useState(old?.supportDate||'');
- const [quorumType,setQuorumType]=useState(old?.quorumType||'');
- const [unitId,setUnitId]=useState(old?.unitId||member?.unitId||'');
- const [stakeLeaderId,setStakeLeaderId]=useState(old?.stakeLeaderId||'');
- const selectedUnit = db.getUnits().find(u=>u.id===unitId);
- const quorumOptions = selectedUnit ? [
-   `Bispado - ${selectedUnit.name}`,
-   `Quórum de Élderes - ${selectedUnit.name}`
- ] : [];
+interface SumoOptionItem {
+  type: StakeSumoResponsibility['type'];
+  code: string;
+  label: string;
+}
 
- function toggle(option:any){
-   setItems(prev=>prev.some(r=>r.code===option.code)
-    ? prev.filter(r=>r.code!==option.code)
-    : [...prev,{id:generateId(),...option}]);
- }
- function save(){
-   saveStakeSumoProfile({
-    id:old?.id||generateId(),
-    stakeId:stake.id,
-    memberId:id,
-    responsibilities:items,
-    isAuditor:auditor,
-    reportSunday,
-    supportDate,
-    quorumType,
-    stakeLeaderId,
-    unitId,
-    createdAt:old?.createdAt||new Date().toISOString(),
-    updatedAt:new Date().toISOString()
-   });
- }
- if(!member) return <Card>Membro não encontrado.</Card>;
- const options=[...SUMO_RESPONSIBILITY_OPTIONS,...SUMO_MORDOMIA_OPTIONS,...SUMO_ORGANIZATION_OPTIONS];
- const leadership = getStakeLeadershipSummary(stake.id);
- const stakeLeaders = (leadership.presidency || []).map((item:any)=>({id:item.memberId,name:item.memberName})).filter((v:any,i:any,a:any)=>a.findIndex((x:any)=>x.id===v.id)===i);
+interface StakeLeaderOption {
+  id: string;
+  name: string;
+}
+
+export default function EditSumoProfilePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const { stake } = useStakeScope();
+  const member = db.getMember(id);
+  const old = getStakeSumoProfiles(stake.id).find(p => p.memberId === id);
+  const [items, setItems] = useState<StakeSumoResponsibility[]>(old?.responsibilities || []);
+  const [auditor, setAuditor] = useState(!!old?.isAuditor);
+  const [reportSunday, setReportSunday] = useState(old?.reportSunday || '');
+  const [supportDate, setSupportDate] = useState(old?.supportDate || '');
+  const [quorumType, setQuorumType] = useState(old?.quorumType || '');
+  const [unitId, setUnitId] = useState(old?.unitId || member?.unitId || '');
+  const [stakeLeaderId, setStakeLeaderId] = useState(old?.stakeLeaderId || '');
+  const selectedUnit = db.getUnits().find(u => u.id === unitId);
+  const quorumOptions = selectedUnit ? [
+    `Bispado - ${selectedUnit.name}`,
+    `Quórum de Élderes - ${selectedUnit.name}`
+  ] : [];
+
+  function toggle(option: SumoOptionItem) {
+    setItems(prev => prev.some(r => r.code === option.code)
+      ? prev.filter(r => r.code !== option.code)
+      : [...prev, { id: generateId(), ...option }]);
+  }
+  function save() {
+    saveStakeSumoProfile({
+      id: old?.id || generateId(),
+      stakeId: stake.id,
+      memberId: id,
+      responsibilities: items,
+      isAuditor: auditor,
+      reportSunday,
+      supportDate,
+      quorumType,
+      stakeLeaderId,
+      unitId,
+      createdAt: old?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+  }
+  if (!member) return <Card>Membro não encontrado.</Card>;
+  const options: SumoOptionItem[] = [...SUMO_RESPONSIBILITY_OPTIONS, ...SUMO_MORDOMIA_OPTIONS, ...SUMO_ORGANIZATION_OPTIONS];
+  const leadership = getStakeLeadershipSummary(stake.id);
+  const stakeLeaders: StakeLeaderOption[] = (leadership.presidency || [])
+    .map(item => ({ id: item.memberId, name: item.memberName }))
+    .filter((v, i, a) => a.findIndex(x => x.id === v.id) === i);
  return <div className="space-y-4">
  <Link href={`/estaca/sumo/membros/${id}`}>← Voltar</Link>
  <Card>
@@ -80,7 +93,7 @@ export default function EditSumoProfilePage({ params }: { params: Promise<{ id: 
   <label>Líder da Presidência da Estaca responsável
    <select className="border rounded p-2 w-full" value={stakeLeaderId} onChange={e=>setStakeLeaderId(e.target.value)}>
     <option value="">Selecionar</option>
-    {stakeLeaders.map((leader:any)=><option key={leader.id} value={leader.id}>{leader.name}</option>)}
+    {stakeLeaders.map(leader => <option key={leader.id} value={leader.id}>{leader.name}</option>)}
    </select>
   </label>
   <label>Unidade
