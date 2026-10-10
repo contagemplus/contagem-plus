@@ -1252,8 +1252,9 @@ class LocalStorageDB {
   }
 
   getFamilyForMember(unitId: string, memberId: string): UnitFamily | undefined {
+    if (!unitId || !memberId) return undefined;
     const families = this.data.families || [];
-    return families.find(f => f.members.some(m => m.memberId === memberId));
+    return families.find(f => f.unitId === unitId && f.members.some(m => m.memberId === memberId));
   }
 
   saveFamily(family: UnitFamily): void {

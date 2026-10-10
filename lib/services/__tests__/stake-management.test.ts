@@ -575,6 +575,68 @@ describe('fundação lógica do módulo GESTÃO', () => {
       assert.equal(updatedStakeCalling.memberId, leader.id);
       assert.equal(updatedStakeCalling.status, 'active');
     });
+
+    it('7. getFamilyForMember: respeita estritamente o unitId informado e retorna undefined para outra unidade', () => {
+      const m1: Member = { id: 'm_unit_filter_1', unitId: 'u1', fullName: 'Carlos Pereira', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      db.saveMember(m1);
+
+      const fam: UnitFamily = {
+        id: 'fam_pereira_u1',
+        unitId: 'u1',
+        name: 'Pereira',
+        leaderMemberId: m1.id,
+        members: [{ memberId: m1.id, role: 'pai' }],
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+      };
+      db.saveFamily(fam);
+
+      // Consulta no contexto correto (u1) -> retorna a família
+      const famInU1 = db.getFamilyForMember('u1', m1.id);
+      assert.ok(famInU1);
+      assert.equal(famInU1.id, 'fam_pereira_u1');
+      assert.equal(famInU1.unitId, 'u1');
+
+      // Consulta no contexto de OUTRA unidade (u2) -> retorna undefined
+      const famInU2 = db.getFamilyForMember('u2', m1.id);
+      assert.equal(famInU2, undefined);
+
+      // Consulta com unitId inválido/vazio -> retorna undefined
+      assert.equal(db.getFamilyForMember('', m1.id), undefined);
+    });
+
+    it('8. Transferência explícita de família com somente uma pessoa: mantém composição na nova unidade', () => {
+      const mSolo: Member = { id: 'm_solo_exp', unitId: 'u1', fullName: 'Marina Costa', gender: 'F', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      db.saveMember(mSolo);
+
+      const famSolo: UnitFamily = {
+        id: 'fam_solo_costa',
+        unitId: 'u1',
+        name: 'Costa',
+        leaderMemberId: mSolo.id,
+        members: [{ memberId: mSolo.id, role: 'mae' }],
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+      };
+      db.saveFamily(famSolo);
+
+      // Operação explícita de transferência da família de 1 pessoa para u2
+      const res = transferFamilyBetweenUnits(CONTAGEM_STAKE_ID, famSolo.id, 'u2');
+      assert.equal(res.family.unitId, 'u2');
+      assert.equal(res.family.leaderMemberId, mSolo.id);
+      assert.equal(res.family.members.length, 1);
+      assert.equal(res.family.members[0].memberId, mSolo.id);
+
+      // Família existe exclusivamente na u2
+      const famInU2 = db.getFamilyForMember('u2', mSolo.id);
+      assert.ok(famInU2);
+      assert.equal(famInU2.id, 'fam_solo_costa');
+      assert.equal(famInU2.unitId, 'u2');
+
+      // Não existe mais na u1
+      assert.equal(db.getFamilyForMember('u1', mSolo.id), undefined);
+      assert.equal(db.getFamilies('u1').find(f => f.id === 'fam_solo_costa'), undefined);
+    });
   });
 });
 

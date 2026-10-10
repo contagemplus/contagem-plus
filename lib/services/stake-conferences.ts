@@ -1,6 +1,18 @@
 import { db } from '../storage';
 import { Policies } from '../auth/permissions';
-import { StakeConference, StakeConferenceSession, StakeConferenceStatus, StakeConferenceContent, StakeConferenceSessionSpeaker, StakeConferenceTransmissionUnit } from '../types';
+import {
+  StakeConference,
+  StakeConferenceSession,
+  StakeConferenceStatus,
+  StakeConferenceContent,
+  StakeConferenceSessionSpeaker,
+  StakeConferenceTransmissionUnit,
+  ConferenceAssignment,
+  ConferenceAttendance,
+} from '../types';
+
+export type CreateConferenceAssignmentInput = Omit<ConferenceAssignment, 'id' | 'createdAt' | 'updatedAt'>;
+export type CreateConferenceAttendanceInput = Omit<ConferenceAttendance, 'id' | 'createdAt' | 'updatedAt'>;
 
 function generateId(prefix: string) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
@@ -76,9 +88,9 @@ export function getStakeConferenceDetail(conferenceId: string) {
   };
 }
 
-export function createConferenceAssignment(input: any) {
+export function createConferenceAssignment(input: CreateConferenceAssignmentInput): ConferenceAssignment {
   const now = new Date().toISOString();
-  const assignment = {
+  const assignment: ConferenceAssignment = {
     id: generateId('conference_assignment'),
     createdAt: now,
     updatedAt: now,
@@ -88,9 +100,9 @@ export function createConferenceAssignment(input: any) {
   return assignment;
 }
 
-export function createConferenceAttendance(input: any) {
+export function createConferenceAttendance(input: CreateConferenceAttendanceInput): ConferenceAttendance {
   const now = new Date().toISOString();
-  const attendance = {
+  const attendance: ConferenceAttendance = {
     id: generateId('conference_attendance'),
     createdAt: now,
     updatedAt: now,
@@ -146,14 +158,14 @@ export function publishStakeConference(conference: StakeConference) {
 }
 
 
-export function updateConferenceAssignment(assignment: any) {
-  const updated = { ...assignment, updatedAt: new Date().toISOString() };
+export function updateConferenceAssignment(assignment: ConferenceAssignment): ConferenceAssignment {
+  const updated: ConferenceAssignment = { ...assignment, updatedAt: new Date().toISOString() };
   db.saveConferenceAssignment(updated);
   return updated;
 }
 
-export function updateConferenceAttendance(attendance: any) {
-  const updated = { ...attendance, updatedAt: new Date().toISOString() };
+export function updateConferenceAttendance(attendance: ConferenceAttendance): ConferenceAttendance {
+  const updated: ConferenceAttendance = { ...attendance, updatedAt: new Date().toISOString() };
   db.saveConferenceAttendance(updated);
   return updated;
 }
@@ -281,10 +293,10 @@ export function updateStakeConferenceSessionSpeaker(speaker: StakeConferenceSess
 
 
 export function removeStakeConferenceSessionSpeaker(speakerId: string) {
-  const speaker = db.getStakeConferenceSessionSpeakers().find((item: any) => item.id === speakerId);
+  const speaker = db.getStakeConferenceSessionSpeakers().find((item: StakeConferenceSessionSpeaker) => item.id === speakerId);
   if (!speaker) return null;
   // Preserva histórico: apenas marca remoção administrativa quando suportado.
-  const updated = { ...speaker, updatedAt: new Date().toISOString(), removed: true };
+  const updated: StakeConferenceSessionSpeaker = { ...speaker, updatedAt: new Date().toISOString(), removed: true };
   db.saveStakeConferenceSessionSpeaker(updated);
   return updated;
 }
@@ -292,7 +304,7 @@ export function removeStakeConferenceSessionSpeaker(speakerId: string) {
 export function reorderStakeConferenceSessionSpeakers(sessionId: string, speakerIds: string[]) {
   const speakers = db.getStakeConferenceSessionSpeakers(sessionId);
   speakerIds.forEach((id, index) => {
-    const speaker = speakers.find((item: any) => item.id === id);
+    const speaker = speakers.find((item: StakeConferenceSessionSpeaker) => item.id === id);
     if (speaker) {
       db.saveStakeConferenceSessionSpeaker({
         ...speaker,
@@ -308,7 +320,7 @@ export function getStakeConferenceProgramPreview(conferenceId: string) {
   const detail = getStakeConferenceDetail(conferenceId);
   return {
     conference: detail.conference,
-    sessions: detail.sessions.map((session: any) => ({
+    sessions: detail.sessions.map((session: StakeConferenceSession) => ({
       ...session,
       speakers: getStakeConferenceSessionSpeakers(session.id),
     })),
@@ -320,8 +332,8 @@ export function getStakeConferenceProgramPreview(conferenceId: string) {
 export function getPublishedStakeConferencePreview(stakeId: string) {
   const overview = getStakeConferenceOverview(stakeId);
   const published = (overview.upcomingConferences || [])
-    .filter((conference: any) => conference.status === 'scheduled')
-    .sort((a: any, b: any) => {
+    .filter((conference: StakeConference) => conference.status === 'scheduled')
+    .sort((a: StakeConference, b: StakeConference) => {
       const ay = `${a.year || ''}-${a.createdAt || ''}`;
       const by = `${b.year || ''}-${b.createdAt || ''}`;
       return ay.localeCompare(by);

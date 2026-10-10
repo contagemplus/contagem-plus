@@ -269,6 +269,7 @@ describe('Unit Reorganization Service (Reorganização de Unidades)', () => {
       sourceUnitIds: [UNIT_A, UNIT_B],
       effectiveDate: '2026-10-18',
       selectedMemberIds: allToTransfer,
+      explicitFamilyIds: ['fam_movable'],
       notes: 'Reorganização oficial da Estaca Contagem',
     });
 
@@ -578,5 +579,191 @@ describe('Unit Reorganization Service (Reorganização de Unidades)', () => {
       // Restaura o mock
       globalThis.localStorage.setItem = originalSetItem;
     }
+  });
+
+  it('10. executeUnitReorganization: lote que seleciona todos os integrantes de uma família SEM explicitFamilyIds não migra a família (transferência individual)', () => {
+    const mA: Member = { id: 'm_batch_a', unitId: UNIT_A, fullName: 'Marcos Gomes', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+    const mB: Member = { id: 'm_batch_b', unitId: UNIT_A, fullName: 'Lúcia Gomes', gender: 'F', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+    db.saveMember(mA);
+    db.saveMember(mB);
+
+    const famBatch: UnitFamily = {
+      id: 'fam_batch_gomes',
+      unitId: UNIT_A,
+      name: 'Gomes',
+      leaderMemberId: mA.id,
+      members: [
+        { memberId: mA.id, role: 'pai' },
+        { memberId: mB.id, role: 'mae' },
+      ],
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    };
+    db.saveFamily(famBatch);
+
+    // Executa reorganização selecionando todos os membros mas SEM explicitFamilyIds
+    const result = executeUnitReorganization({
+      stakeId: TEST_STAKE_ID,
+      destinationUnitId: DEST_UNIT,
+      sourceUnitIds: [UNIT_A],
+      effectiveDate: '2026-10-18',
+      selectedMemberIds: [mA.id, mB.id],
+      // explicitFamilyIds OMITIDO deliberadamente
+    });
+
+    assert.equal(result.transferredCount, 2);
+
+    // Ambos os membros foram transferidos para DEST_UNIT
+    assert.equal(db.getMember(mA.id)?.unitId, DEST_UNIT);
+    assert.equal(db.getMember(mB.id)?.unitId, DEST_UNIT);
+
+    // Na unidade de destino, NENHUM membro possui vínculo familiar (chegam sem família)
+    assert.equal(db.getFamilyForMember(DEST_UNIT, mA.id), undefined);
+    assert.equal(db.getFamilyForMember(DEST_UNIT, mB.id), undefined);
+
+    // A família anterior em UNIT_A foi removida do cadastro ativo pois todos os membros saíram individualmente
+    assert.equal(db.getFamily('fam_batch_gomes'), undefined);
+    assert.equal(db.getFamilies(DEST_UNIT).find(f => f.id === 'fam_batch_gomes'), undefined);
+  });
+
+  it('11. executeUnitReorganization: família com somente uma pessoa selecionada sem explicitFamilyIds chega sem vínculo e família na origem é excluída', () => {
+    const mSingle: Member = { id: 'm_reorg_single', unitId: UNIT_A, fullName: 'Daniela Rocha', gender: 'F', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+    db.saveMember(mSingle);
+
+    const famSingle: UnitFamily = {
+      id: 'fam_reorg_single_rocha',
+      unitId: UNIT_A,
+      name: 'Rocha',
+      leaderMemberId: mSingle.id,
+      members: [{ memberId: mSingle.id, role: 'outro' }],
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    };
+    db.saveFamily(famSingle);
+
+    // Transfere a integrante sem declaração explícita de família completa
+    executeUnitReorganization({
+      stakeId: TEST_STAKE_ID,
+      destinationUnitId: DEST_UNIT,
+      sourceUnitIds: [UNIT_A],
+      effectiveDate: '2026-10-18',
+      selectedMemberIds: [mSingle.id],
+    });
+
+    // Membro chega à nova unidade sem vínculo familiar
+    assert.equal(db.getMember(mSingle.id)?.unitId, DEST_UNIT);
+    assert.equal(db.getFamilyForMember(DEST_UNIT, mSingle.id), undefined);
+
+    // Família unilinear na origem foi excluída pois ficou sem integrantes
+    assert.equal(db.getFamily('fam_reorg_single_rocha'), undefined);
+  });
+
+  it('12. executeUnitReorganization: família com somente uma pessoa COM explicitFamilyIds migra a família como grupo', () => {
+    const mSingleExp: Member = { id: 'm_reorg_single_exp', unitId: UNIT_A, fullName: 'Gabriel Dias', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+    db.saveMember(mSingleExp);
+
+    const famSingleExp: UnitFamily = {
+      id: 'fam_reorg_single_exp_dias',
+      unitId: UNIT_A,
+      name: 'Dias',
+      leaderMemberId: mSingleExp.id,
+      members: [{ memberId: mSingleExp.id, role: 'outro' }],
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    };
+    db.saveFamily(famSingleExp);
+
+    // Transfere COM explicitFamilyIds
+    executeUnitReorganization({
+      stakeId: TEST_STAKE_ID,
+      destinationUnitId: DEST_UNIT,
+      sourceUnitIds: [UNIT_A],
+      effectiveDate: '2026-10-18',
+      selectedMemberIds: [mSingleExp.id],
+      explicitFamilyIds: [famSingleExp.id],
+    });
+
+    // A família inteira migrou para DEST_UNIT
+    const updatedFam = db.getFamily('fam_reorg_single_exp_dias');
+    assert.ok(updatedFam);
+    assert.equal(updatedFam.unitId, DEST_UNIT);
+    assert.equal(updatedFam.leaderMemberId, mSingleExp.id);
+    assert.equal(db.getFamilyForMember(DEST_UNIT, mSingleExp.id)?.id, famSingleExp.id);
+  });
+
+  it('13. executeUnitReorganization: rejeita com erro claro se explicitFamilyIds tiver seleção incompleta de integrantes e garante atomicidade sem mutação parcial', () => {
+    const mPaiIncomp: Member = { id: 'm_incomp_pai', unitId: UNIT_A, fullName: 'Roberto Andrade', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+    const mFilhoIncomp: Member = { id: 'm_incomp_filho', unitId: UNIT_A, fullName: 'Lucas Andrade', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+    db.saveMember(mPaiIncomp);
+    db.saveMember(mFilhoIncomp);
+
+    const famIncomp: UnitFamily = {
+      id: 'fam_incomp_andrade',
+      unitId: UNIT_A,
+      name: 'Andrade',
+      leaderMemberId: mPaiIncomp.id,
+      members: [
+        { memberId: mPaiIncomp.id, role: 'pai' },
+        { memberId: mFilhoIncomp.id, role: 'filho' },
+      ],
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    };
+    db.saveFamily(famIncomp);
+
+    // Tenta executar transferência explícita mas selecionando APENAS o pai
+    assert.throws(
+      () => {
+        executeUnitReorganization({
+          stakeId: TEST_STAKE_ID,
+          destinationUnitId: DEST_UNIT,
+          sourceUnitIds: [UNIT_A],
+          effectiveDate: '2026-10-18',
+          selectedMemberIds: [mPaiIncomp.id], // faltou o filho!
+          explicitFamilyIds: [famIncomp.id],
+        });
+      },
+      (err: Error) => {
+        return err.message.includes('A transferência explícita da família "Andrade" foi solicitada, mas nem todos os seus integrantes estão selecionados') &&
+               err.message.includes('1 ausente(s)');
+      }
+    );
+
+    // Integridade atômica: nenhum dado foi alterado
+    assert.equal(db.getMember(mPaiIncomp.id)?.unitId, UNIT_A);
+    assert.equal(db.getMember(mFilhoIncomp.id)?.unitId, UNIT_A);
+    assert.equal(db.getFamily('fam_incomp_andrade')?.unitId, UNIT_A);
+  });
+
+  it('14. executeUnitReorganization: rejeita se explicitFamilyIds contiver família pertencente a unidade fora das origens', () => {
+    const mOther: Member = { id: 'm_dest_member', unitId: DEST_UNIT, fullName: 'Membro Destino', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+    db.saveMember(mOther);
+
+    const famOtherUnit: UnitFamily = {
+      id: 'fam_other_unit',
+      unitId: DEST_UNIT, // pertence à unidade destino, não à de origem
+      name: 'Souza Outro',
+      leaderMemberId: mOther.id,
+      members: [{ memberId: mOther.id, role: 'outro' }],
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    };
+    db.saveFamily(famOtherUnit);
+
+    const memberA = db.getMembers(UNIT_A)[0];
+
+    assert.throws(
+      () => {
+        executeUnitReorganization({
+          stakeId: TEST_STAKE_ID,
+          destinationUnitId: DEST_UNIT,
+          sourceUnitIds: [UNIT_A],
+          effectiveDate: '2026-10-18',
+          selectedMemberIds: [memberA.id, mOther.id],
+          explicitFamilyIds: [famOtherUnit.id],
+        });
+      },
+      (err: Error) => err.message.includes('não pertence às unidades de origem selecionadas')
+    );
   });
 });

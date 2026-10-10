@@ -167,6 +167,7 @@ export interface SaveReorganizationDraftInput {
   sourceUnitIds: string[];
   effectiveDate: string;
   selectedMemberIds: string[];
+  explicitFamilyIds?: string[];
   notes?: string;
   createdByMemberId?: string;
   createdByMemberName?: string;
@@ -193,6 +194,7 @@ export function saveReorganizationDraft(input: SaveReorganizationDraftInput): Un
     effectiveDate: normalizeDateOnly(input.effectiveDate) || normalizeDateOnly(now),
     status: 'draft',
     selectedMemberIds: [...input.selectedMemberIds],
+    explicitFamilyIds: input.explicitFamilyIds ? [...input.explicitFamilyIds] : undefined,
     notes: input.notes,
     createdByMemberId: input.createdByMemberId,
     createdByMemberName: input.createdByMemberName,
@@ -220,6 +222,7 @@ export interface ExecuteReorganizationInput {
   sourceUnitIds: string[];
   effectiveDate: string;
   selectedMemberIds: string[];
+  explicitFamilyIds?: string[];
   partialFamilyDecisions?: {
     familyId: string;
     decision: PartialFamilyDecision;
@@ -279,6 +282,26 @@ export function executeUnitReorganization(
     throw new Error(
       `Não é possível concluir a reorganização: ${blockingIssues.length} membro(s) possuem contas com privilégios na unidade de origem. Ajuste-as no Gerenciamento de Contas antes de prosseguir.`
     );
+  }
+
+  // Validação de intenção explícita de transferência familiar
+  if (input.explicitFamilyIds && input.explicitFamilyIds.length > 0) {
+    const selectedSet = new Set(input.selectedMemberIds);
+    for (const famId of input.explicitFamilyIds) {
+      const family = db.getFamily(famId);
+      if (!family) {
+        throw new Error(`Família indicada para transferência explícita não encontrada (ID: ${famId}).`);
+      }
+      if (!input.sourceUnitIds.includes(family.unitId)) {
+        throw new Error(`A família "${family.name}" não pertence às unidades de origem selecionadas para a reorganização.`);
+      }
+      const missingMembers = (family.members || []).filter(link => !selectedSet.has(link.memberId));
+      if (missingMembers.length > 0) {
+        throw new Error(
+          `A transferência explícita da família "${family.name}" foi solicitada, mas nem todos os seus integrantes estão selecionados para transferência (${missingMembers.length} ausente(s)).`
+        );
+      }
+    }
   }
 
   const REORG_LOCK_KEY = 'contagem_plus_reorg_lock';
@@ -357,6 +380,8 @@ export function executeUnitReorganization(
     }
 
     // Atualização de Famílias
+    const explicitFamilySet = new Set(input.explicitFamilyIds || []);
+
     for (const srcUnitId of distinctSourceUnitIds) {
       const families = db.getFamilies(srcUnitId);
       for (const fam of families) {
@@ -367,43 +392,51 @@ export function executeUnitReorganization(
         if (selectedMembersInFam.length === 0) continue; // Nenhum membro transferido, não afeta a família.
 
         const allMovedToDest = selectedMembersInFam.length === fam.members.length;
+        const isExplicitFamilyTransfer = explicitFamilySet.has(fam.id);
 
-        if (allMovedToDest) {
+        if (allMovedToDest && isExplicitFamilyTransfer) {
           // Transferência explícita de família completa como grupo:
           // A família inteira migra para a unidade de destino com integrantes, papéis e liderança preservados
           db.saveFamily({
             ...fam,
             unitId: input.destinationUnitId,
+            updatedAt: new Date().toISOString(),
           });
         } else {
-          // Transferência parcial de integrantes familiares:
-          // A família original permanece na unidade de origem com os integrantes restantes
-          // Os integrantes transferidos são removidos da família original e chegam ao destino sem vínculo familiar
+          // Transferência individual de integrantes (ou parcial, ou lote sem intenção explícita de família):
+          // Os integrantes transferidos chegam ao destino sem vínculo familiar.
+          // Na unidade de origem:
+          // - Se restarem integrantes: a família original permanece com os restantes (e novo líder se necessário)
+          // - Se não restar nenhum integrante: a família de origem é removida (deleteFamily), pois todos saíram individualmente
           const remainingMembers = fam.members.filter(link => !input.selectedMemberIds.includes(link.memberId));
-          let newLeaderId = fam.leaderMemberId;
           
-          // Se o líder original estava entre os transferidos:
-          if (fam.leaderMemberId && input.selectedMemberIds.includes(fam.leaderMemberId)) {
-             const decisionInput = input.partialFamilyDecisions?.find(d => d.familyId === fam.id);
-             if (decisionInput?.newLeaderId && remainingMembers.some(m => m.memberId === decisionInput.newLeaderId)) {
-               newLeaderId = decisionInput.newLeaderId;
-             } else if (remainingMembers.length === 1) {
-               // Responsável único quando resta somente uma pessoa
-               newLeaderId = remainingMembers[0].memberId;
-             } else {
-               // Não atribua arbitrariamente a liderança familiar a outro integrante quando houver múltiplas pessoas
-               newLeaderId = '';
-             }
-          }
-
           if (remainingMembers.length > 0) {
-             db.saveFamily({
-               ...fam,
-               members: remainingMembers,
-               leaderMemberId: newLeaderId,
-             });
+            let newLeaderId = fam.leaderMemberId;
+            
+            // Se o líder original estava entre os transferidos:
+            if (fam.leaderMemberId && input.selectedMemberIds.includes(fam.leaderMemberId)) {
+               const decisionInput = input.partialFamilyDecisions?.find(d => d.familyId === fam.id);
+               if (decisionInput?.newLeaderId && remainingMembers.some(m => m.memberId === decisionInput.newLeaderId)) {
+                 newLeaderId = decisionInput.newLeaderId;
+               } else if (remainingMembers.length === 1) {
+                 // Responsável único quando resta somente uma pessoa
+                 newLeaderId = remainingMembers[0].memberId;
+               } else {
+                 // Não atribua arbitrariamente a liderança familiar a outro integrante quando houver múltiplas pessoas
+                 newLeaderId = '';
+               }
+            }
+
+            db.saveFamily({
+              ...fam,
+              members: remainingMembers,
+              leaderMemberId: newLeaderId,
+              updatedAt: new Date().toISOString(),
+            });
           } else {
-             db.deleteFamily(fam.id);
+            // Todos os integrantes saíram individualmente: a família na origem é excluída
+            // e nenhuma família é recriada no destino.
+            db.deleteFamily(fam.id);
           }
         }
       }
@@ -424,6 +457,7 @@ export function executeUnitReorganization(
       effectiveDate,
       status: 'completed',
       selectedMemberIds: [...input.selectedMemberIds],
+      explicitFamilyIds: input.explicitFamilyIds ? [...input.explicitFamilyIds] : undefined,
       transferredMembersSnapshot: snapshots,
       notes: input.notes,
       createdByMemberId: input.createdByMemberId,

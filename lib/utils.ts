@@ -406,3 +406,4 @@ export { normalizarTelefoneBrasil, formatarTelefoneBrasil, formatarMascaraTelefo
 export { formatarMascaraData, validarDataBatismo } from './utils/date';
 export { generateId } from './utils/id';
 export { copyToClipboard } from './utils/clipboard';
+export { searchMembers, normalizeSearchString, matchesNormalizedSearch } from './utils/member-search';

@@ -35,15 +35,19 @@ O aplicativo (PWA em Next.js) atende necessidades de liderança e acompanhamento
 ### B. Gerenciamento de Membros, Famílias e Transferências
 - **Identidade e Histórico:** Cada membro possui uma identificação única. O histórico individual de unidades anteriores (`unitHistory`) e frequência permanece no cadastro imutável.
 - **Isolamento Familiar Rígido:** **Não existe família compartilhada entre unidades.** Cada família pertence estritamente a uma única unidade (`unitFamily.unitId`).
-- **Transferência Individual:** Ao transferir uma pessoa da Unidade A para a Unidade B:
-  - Remove da composição da família na Unidade A, preservando o ID da família e os demais integrantes e papéis.
-  - Não cria família na Unidade B nem associa a pessoa automaticamente a outra família. Chega sem vínculo familiar.
+- **Transferência Individual:** Ao transferir uma pessoa da Unidade A para a Unidade B (seja avulsa ou em reorganização sem declaração explícita de família):
+  - Remove da composição da família na Unidade A. Se restarem outros integrantes, preserva a família na origem; se todos os integrantes tiverem saído (incluindo famílias de 1 única pessoa), a família é excluída do cadastro ativo na origem (mantendo rastreabilidade apenas em histórico e snapshots).
+  - A pessoa chega à Unidade B **estritamente sem vínculo familiar** e nenhuma família é criada no destino.
   - Inclusão em família na nova unidade só ocorre por ação explícita posterior do usuário.
-- **Transferência Parcial de Família:** Mantém a família original na unidade de origem com os restantes; remove apenas os transferidos; não cria família na unidade de destino nem reconstrói vínculos por sobrenome.
-- **Transferência de Família Completa (`transferFamilyBetweenUnits`):** Operação explícita que transfere todos os integrantes juntos para a unidade de destino; preserva a composição, os papéis e o responsável familiar; move a família exclusivamente para a unidade de destino sem cópia na origem. Transferências individuais sucessivas dos últimos integrantes nunca são interpretadas retroativamente como familiar completa.
-- **Liderança Familiar:** Se o responsável familiar for transferido:
-  - Se restar apenas 1 integrante: este assume automaticamente como responsável único.
-  - Se restarem múltiplos integrantes: a liderança fica vaga (`leaderMemberId = ''`), **nunca** sendo atribuída arbitrariamente a outro integrante.
+- **Transferência Parcial de Família:** Mantém a família original na unidade de origem com os restantes; remove apenas os transferidos; os transferidos chegam ao destino sem vínculo familiar.
+- **Transferência de Família Completa (`transferFamilyBetweenUnits` ou reorganização com `explicitFamilyIds`):** Operação explícita e inequívoca que transfere todos os integrantes juntos para a unidade de destino; preserva a composição, os papéis e o responsável familiar; move a família exclusivamente para a unidade de destino sem cópia na origem.
+  - *Regra de Ouro da Intenção:* Seleções individuais sucessivas ou seleções em lote de membros NUNCA são interpretadas automaticamente como transferência familiar completa.
+  - *Validação de Integridade:* Exige que a família pertença à unidade de origem e que todos os seus integrantes estejam selecionados; caso haja seleção incompleta, a operação é rejeitada integralmente para impedir mutações parciais silenciosas.
+  - *Cancelamento Reativo:* Na interface, se algum integrante for desmarcado após a escolha de transferir a família completa, a intenção familiar é imediatamente cancelada.
+- **Liderança Familiar:**
+  - Se o responsável familiar permanecer na unidade: sua liderança é preservada.
+  - Se o responsável familiar for transferido e restar apenas 1 integrante: este assume automaticamente como responsável único.
+  - Se o responsável familiar for transferido e restarem múltiplos integrantes: a liderança fica vaga (`leaderMemberId = ''`), **nunca** sendo atribuída arbitrariamente a outro integrante.
 - **Chamados e Liderança Eclesiástica:**
   - Transferência de pessoa com chamado local de liderança remove o vínculo na origem, deixando o chamado em aberto/posição vaga (`isOpen: true`, `memberId: undefined`).
   - Nunca transfere automaticamente para a unidade de destino nem reatribui arbitrariamente.

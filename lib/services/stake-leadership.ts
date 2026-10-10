@@ -1,9 +1,15 @@
 import { db } from '../storage';
+import { Unit, Member } from '../types';
 import { requireActiveStake, listStakeOrganizations, StakeOrganizationStore } from './stake-organizations';
 import { listStakeCallings, StakeCallingStore } from './stake-callings';
 import { listStakeAssignments, StakeAssignmentStore } from './stake-assignments';
 
-export type StakeLeadershipStore = StakeCallingStore & StakeAssignmentStore & StakeOrganizationStore;
+export type StakeLeadershipStore = StakeCallingStore &
+  StakeAssignmentStore &
+  StakeOrganizationStore & {
+    getUnitsByStake?: (stakeId: string) => Unit[];
+    getMembers?: (unitId: string) => Member[];
+  };
 
 export interface StakeLeadershipMemberInfo {
   memberId: string;
@@ -277,12 +283,12 @@ export function getStakeEligibleMembers(
   store: StakeLeadershipStore = db
 ): StakeEligibleMemberOption[] {
   requireActiveStake(stakeId, store);
-  const units = (store as any).getUnitsByStake ? (store as any).getUnitsByStake(stakeId) : [];
+  const units: Unit[] = typeof store.getUnitsByStake === 'function' ? store.getUnitsByStake(stakeId) : [];
   const result: StakeEligibleMemberOption[] = [];
 
   for (const unit of units) {
     if (!unit.active) continue;
-    const members = (store as any).getMembers ? (store as any).getMembers(unit.id) : [];
+    const members: Member[] = typeof store.getMembers === 'function' ? store.getMembers(unit.id) : [];
     for (const m of members) {
       result.push({
         id: m.id,
@@ -309,11 +315,11 @@ export function getStakeUnitsList(
   store: StakeLeadershipStore = db
 ): StakeUnitOption[] {
   requireActiveStake(stakeId, store);
-  const units = (store as any).getUnitsByStake ? (store as any).getUnitsByStake(stakeId) : [];
+  const units: Unit[] = typeof store.getUnitsByStake === 'function' ? store.getUnitsByStake(stakeId) : [];
   return units
-    .filter((u: any) => u.active)
-    .map((u: any) => ({ id: u.id, name: u.name }))
-    .sort((a: any, b: any) => a.name.localeCompare(b.name, 'pt-BR'));
+    .filter((u: Unit) => u.active !== false)
+    .map((u: Unit) => ({ id: u.id, name: u.name }))
+    .sort((a: StakeUnitOption, b: StakeUnitOption) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
 

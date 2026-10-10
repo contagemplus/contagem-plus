@@ -523,6 +523,7 @@ export interface StakeConferenceSessionSpeaker {
   role?: string;
   memberId?: string;
   order: number;
+  removed?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -549,6 +550,8 @@ export interface ConferenceAssignment {
   conferenceId: string;
   /** Referência administrativa ao líder designado quando disponível. */
   leaderId?: string;
+  /** Nome do líder designado para exibição. */
+  leaderName?: string;
   /** Unidade relacionada à responsabilidade, quando aplicável. */
   unitId?: string;
   /** Tipo da responsabilidade administrativa (recepção, transmissão etc.). */
@@ -885,6 +888,7 @@ export interface UnitReorganization {
   effectiveDate: string; // YYYY-MM-DD
   status: UnitReorganizationStatus;
   selectedMemberIds: string[];
+  explicitFamilyIds?: string[];
   transferredMembersSnapshot?: UnitReorganizationMemberSnapshot[];
   notes?: string;
   createdByMemberId?: string;

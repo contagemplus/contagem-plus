@@ -99,6 +99,7 @@ export default function ReorganizarUnidadesPage() {
     return normalizeDateOnly(new Date().toISOString());
   });
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [explicitFamilyIds, setExplicitFamilyIds] = useState<string[]>([]);
   const [notes, setNotes] = useState<string>("");
   const [lastSavedDraftAt, setLastSavedDraftAt] = useState<string | null>(null);
 
@@ -127,6 +128,9 @@ export default function ReorganizarUnidadesPage() {
       setSourceUnitIds(existingDraft.sourceUnitIds);
       setEffectiveDate(existingDraft.effectiveDate);
       setSelectedMemberIds(existingDraft.selectedMemberIds);
+      if (existingDraft.explicitFamilyIds) {
+        setExplicitFamilyIds(existingDraft.explicitFamilyIds);
+      }
       setNotes(existingDraft.notes || "");
       setLastSavedDraftAt(existingDraft.updatedAt);
       toast.info("Rascunho anterior de reorganização recuperado.");
@@ -229,9 +233,43 @@ export default function ReorganizarUnidadesPage() {
     return counts;
   }, [selectedMemberIds, availableMembers, sourceUnitIds]);
 
+  const explicitFamilySummary = useMemo(() => {
+    let explicitFamilyMemberCount = 0;
+    const explicitFamiliesList: UnitFamily[] = [];
+
+    for (const famId of explicitFamilyIds) {
+      const fam = db.getFamily(famId);
+      if (fam && sourceUnitIds.includes(fam.unitId)) {
+        const allSelected = (fam.members || []).every((m) => selectedMemberIds.includes(m.memberId));
+        if (allSelected) {
+          explicitFamiliesList.push(fam);
+          explicitFamilyMemberCount += fam.members.length;
+        }
+      }
+    }
+
+    const individualMemberCount = Math.max(0, selectedMemberIds.length - explicitFamilyMemberCount);
+
+    return {
+      explicitFamiliesList,
+      explicitFamilyMemberCount,
+      individualMemberCount,
+    };
+  }, [explicitFamilyIds, sourceUnitIds, selectedMemberIds]);
+
   const handleToggleMember = (memberId: string) => {
     setSelectedMemberIds((prev) => {
-      if (prev.includes(memberId)) {
+      const isCurrentlySelected = prev.includes(memberId);
+      if (isCurrentlySelected) {
+        // Se o integrante estiver sendo desmarcado, cancela a transferência familiar completa se a família estiver marcada
+        for (const uid of sourceUnitIds) {
+          const fam = db.getFamilyForMember(uid, memberId);
+          if (fam && explicitFamilyIds.includes(fam.id)) {
+            setExplicitFamilyIds((curr) => curr.filter((id) => id !== fam.id));
+            toast.info(`A transferência de família completa da família ${fam.name} foi desfeita porque um integrante foi desmarcado.`);
+            break;
+          }
+        }
         return prev.filter((id) => id !== memberId);
       }
       return [...prev, memberId];
@@ -241,32 +279,39 @@ export default function ReorganizarUnidadesPage() {
   const handleToggleFamily = (family: UnitFamily) => {
     const famMemberIds = family.members.map((m) => m.memberId);
     const allSelected = famMemberIds.every((id) => selectedMemberIds.includes(id));
+    const isExplicit = explicitFamilyIds.includes(family.id);
 
-    setSelectedMemberIds((prev) => {
-      if (allSelected) {
-        // Desmarca todos da família
-        return prev.filter((id) => !famMemberIds.includes(id));
-      }
-      // Marca todos da família
-      const newSet = new Set([...prev, ...famMemberIds]);
-      return Array.from(newSet);
-    });
+    if (allSelected && isExplicit) {
+      // Desmarca todos da família e remove intenção explícita
+      setExplicitFamilyIds((prev) => prev.filter((id) => id !== family.id));
+      setSelectedMemberIds((prev) => prev.filter((id) => !famMemberIds.includes(id)));
+    } else {
+      // Marca todos da família com ação explícita de transferência familiar completa
+      setExplicitFamilyIds((prev) => Array.from(new Set([...prev, family.id])));
+      setSelectedMemberIds((prev) => Array.from(new Set([...prev, ...famMemberIds])));
+      toast.success(`Família ${family.name} selecionada para transferência familiar completa.`);
+    }
   };
 
   const handleIncludeMissingFamilyMembers = (familyId?: string) => {
     const missing = getMissingFamilyMemberIds(familyIssues, familyId);
     if (missing.length === 0) return;
+    if (familyId) {
+      setExplicitFamilyIds((prev) => Array.from(new Set([...prev, familyId])));
+    }
     setSelectedMemberIds((prev) => Array.from(new Set([...prev, ...missing])));
-    toast.success(`${missing.length} familiar(es) incluído(s) na seleção.`);
+    toast.success(`${missing.length} familiar(es) incluído(s) para transferência familiar completa.`);
   };
 
   const handleToggleSourceUnit = (unitId: string) => {
     setSourceUnitIds((prev) => {
       if (prev.includes(unitId)) {
-        // Remove da lista de origens e desmarca membros daquela unidade
+        // Remove da lista de origens e desmarca membros e famílias daquela unidade
         const remaining = prev.filter((id) => id !== unitId);
         const membersOfUnit = db.getMembers(unitId).map((m) => m.id);
+        const familiesOfUnit = db.getFamilies(unitId).map((f) => f.id);
         setSelectedMemberIds((current) => current.filter((id) => !membersOfUnit.includes(id)));
+        setExplicitFamilyIds((current) => current.filter((id) => !familiesOfUnit.includes(id)));
         return remaining;
       }
       return [...prev, unitId];
@@ -289,6 +334,7 @@ export default function ReorganizarUnidadesPage() {
         sourceUnitIds,
         effectiveDate,
         selectedMemberIds,
+        explicitFamilyIds,
         notes,
       });
       setDraftId(draft.id);
@@ -307,6 +353,7 @@ export default function ReorganizarUnidadesPage() {
     setDestinationUnitId("");
     setSourceUnitIds([]);
     setSelectedMemberIds([]);
+    setExplicitFamilyIds([]);
     setNotes("");
     setLastSavedDraftAt(null);
     setShowDiscardConfirm(false);
@@ -329,6 +376,7 @@ export default function ReorganizarUnidadesPage() {
         sourceUnitIds,
         effectiveDate,
         selectedMemberIds,
+        explicitFamilyIds,
         partialFamilyDecisions: Object.entries(familyDecisions).map(([familyId, val]) => ({
           familyId,
           decision: val.decision,
@@ -755,6 +803,7 @@ export default function ReorganizarUnidadesPage() {
                     selectedMemberIds.includes(id)
                   );
                   const isAllSelected = selectedInThisFamily.length === famMemberIds.length;
+                  const isExplicit = explicitFamilyIds.includes(family.id);
                   const isPartial =
                     selectedInThisFamily.length > 0 && selectedInThisFamily.length < famMemberIds.length;
 
@@ -762,8 +811,10 @@ export default function ReorganizarUnidadesPage() {
                     <Card
                       key={family.id}
                       className={`p-4 border rounded-xl transition-all ${
-                        isAllSelected
-                          ? "border-primary/50 bg-primary/5"
+                        isAllSelected && isExplicit
+                          ? "border-primary/60 bg-primary/5 shadow-xs"
+                          : isAllSelected && !isExplicit
+                          ? "border-amber-500/40 bg-surface"
                           : isPartial
                           ? "border-amber-500/40 bg-amber-500/5"
                           : "border-outline-variant/30 bg-surface"
@@ -773,39 +824,65 @@ export default function ReorganizarUnidadesPage() {
                         <div className="flex items-center gap-3">
                           <input
                             type="checkbox"
-                            checked={isAllSelected}
+                            checked={isAllSelected && isExplicit}
                             ref={(input) => {
                               if (input) {
-                                input.indeterminate = isPartial;
+                                input.indeterminate = isPartial || (isAllSelected && !isExplicit);
                               }
                             }}
                             onChange={() => handleToggleFamily(family)}
                             className="w-4 h-4 rounded text-primary border-outline-variant focus:ring-primary shrink-0"
                           />
                           <div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <h3 className="text-sm font-bold text-on-surface">
                                 Família {family.name}
                               </h3>
                               <span className="text-xs text-on-surface-variant">
                                 ({unitName})
                               </span>
+                              {isAllSelected && isExplicit && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">
+                                  Família Completa
+                                </span>
+                              )}
+                              {isAllSelected && !isExplicit && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                                  Integrantes Individuais
+                                </span>
+                              )}
                             </div>
-                            <p className="text-xs text-on-surface-variant">
+                            <p className="text-xs text-on-surface-variant mt-0.5">
                               {selectedInThisFamily.length} de {family.members.length} membro(s) selecionados
+                              {isAllSelected && isExplicit && " • Migra junta mantendo composição e papéis"}
+                              {isAllSelected && !isExplicit && " • Chegarão sem vínculo familiar"}
                             </p>
                           </div>
                         </div>
 
-                        {isPartial && (
-                          <button
-                            type="button"
-                            onClick={() => handleIncludeMissingFamilyMembers(family.id)}
-                            className="text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline"
-                          >
-                            + Incluir restante da família
-                          </button>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {isAllSelected && !isExplicit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExplicitFamilyIds((prev) => Array.from(new Set([...prev, family.id])));
+                                toast.success(`Família ${family.name} definida para transferência de família completa.`);
+                              }}
+                              className="text-xs font-semibold text-primary hover:underline"
+                            >
+                              + Transferir como Família Completa
+                            </button>
+                          )}
+                          {isPartial && (
+                            <button
+                              type="button"
+                              onClick={() => handleIncludeMissingFamilyMembers(family.id)}
+                              className="text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline"
+                            >
+                              + Incluir restante da família
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {/* Lista de membros desta família */}
@@ -1112,6 +1189,14 @@ export default function ReorganizarUnidadesPage() {
             <div className="flex justify-between border-t border-outline-variant/20 pt-2 font-bold text-sm">
               <span className="text-on-surface">Total de Membros:</span>
               <span className="text-primary">{selectedMemberIds.length} membros</span>
+            </div>
+            <div className="flex justify-between text-xs text-on-surface-variant pt-1 border-t border-outline-variant/10">
+              <span>Transferências Individuais:</span>
+              <span className="font-semibold text-on-surface">{explicitFamilySummary.individualMemberCount} membro(s)</span>
+            </div>
+            <div className="flex justify-between text-xs text-on-surface-variant">
+              <span>Famílias Completas (Grupo):</span>
+              <span className="font-semibold text-primary">{explicitFamilySummary.explicitFamiliesList.length} família(s) ({explicitFamilySummary.explicitFamilyMemberCount} membros)</span>
             </div>
           </div>
 
