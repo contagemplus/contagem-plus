@@ -286,7 +286,7 @@ export interface UnitFamily {
   id: string;
   unitId: string;
   name: string; // Apenas um sobrenome para identificação (ex: "Lopes", "Silva")
-  leaderMemberId: string; // Membro referência organizacional da família
+  leaderMemberId?: string; // Membro referência organizacional da família (ou vazio se vago)
   members: FamilyMemberLink[];
   createdAt: string;
   updatedAt: string;

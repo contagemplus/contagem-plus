@@ -1,12 +1,12 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from '../../storage';
-import type { AttendanceSession, Member, UnitProfile } from '../../types';
+import type { AttendanceSession, Member, UnitProfile, UnitCalling, UnitFamily, StakeCalling } from '../../types';
 import { CONTAGEM_STAKE_ID } from '../stakes';
 import {
   createUnit, createUnitGroup, inactivateUnit, inactivateUnitGroup, listStakeUnits,
   listUnitGroups, reactivateUnit, reactivateUnitGroup, requireUnitForStake,
-  updateUnit, updateUnitGroup, transferMemberBetweenUnits,
+  updateUnit, updateUnitGroup, transferMemberBetweenUnits, transferFamilyBetweenUnits,
   updateUnitFromAdministrativeForm, getBishopricCallingsForUnit, saveBishopricCallingAssignments,
 } from '../stake-management';
 import { updateUserAccount } from '../account-management';
@@ -314,6 +314,267 @@ describe('fundação lógica do módulo GESTÃO', () => {
     assert.ok(firstCounselorCalling);
     assert.equal(firstCounselorCalling.memberId, newLeader.id);
     assert.equal(firstCounselorCalling.memberName, newLeader.fullName);
+  });
+
+  describe('Regras Definitivas de Transferências, Famílias e Chamados', () => {
+    it('1. Transferência individual: remove membro da família de origem, preserva restantes e não cria família no destino', () => {
+      // Cria membros e família na u1
+      const mPai: Member = { id: 'm_ind_pai', unitId: 'u1', fullName: 'Marcos Silva', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      const mMae: Member = { id: 'm_ind_mae', unitId: 'u1', fullName: 'Helena Silva', gender: 'F', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      const mFilho: Member = { id: 'm_ind_filho', unitId: 'u1', fullName: 'Lucas Silva', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      db.saveMember(mPai);
+      db.saveMember(mMae);
+      db.saveMember(mFilho);
+
+      const fam: UnitFamily = {
+        id: 'fam_ind_1',
+        unitId: 'u1',
+        name: 'Silva',
+        leaderMemberId: mPai.id,
+        members: [
+          { memberId: mPai.id, role: 'pai' },
+          { memberId: mMae.id, role: 'mae' },
+          { memberId: mFilho.id, role: 'filho' },
+        ],
+        createdAt: '',
+        updatedAt: '',
+      };
+      db.saveFamily(fam);
+
+      // Transfere o filho individualmente para u2
+      const result = transferMemberBetweenUnits(CONTAGEM_STAKE_ID, mFilho.id, 'u2');
+      assert.equal(result.member.unitId, 'u2');
+
+      // Verifica família na u1: filho removido, pai e mãe preservados com seus vínculos e id
+      const origFam = db.getFamily('fam_ind_1');
+      assert.ok(origFam);
+      assert.equal(origFam.unitId, 'u1');
+      assert.equal(origFam.leaderMemberId, mPai.id);
+      assert.equal(origFam.members.length, 2);
+      assert.deepEqual(origFam.members.map(m => m.memberId).sort(), [mMae.id, mPai.id].sort());
+
+      // Verifica que nenhuma família foi criada na u2
+      const familiesU2 = db.getFamilies('u2');
+      assert.equal(familiesU2.length, 0);
+    });
+
+    it('2. Transferência individual: líder sai com múltiplos restantes e NÃO recebe líder arbitrário', () => {
+      const mPai: Member = { id: 'm_lead_pai', unitId: 'u1', fullName: 'Rogério Dias', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      const mMae: Member = { id: 'm_lead_mae', unitId: 'u1', fullName: 'Clara Dias', gender: 'F', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      const mFilho: Member = { id: 'm_lead_filho', unitId: 'u1', fullName: 'Felipe Dias', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      db.saveMember(mPai);
+      db.saveMember(mMae);
+      db.saveMember(mFilho);
+
+      const fam: UnitFamily = {
+        id: 'fam_lead_multi',
+        unitId: 'u1',
+        name: 'Dias',
+        leaderMemberId: mPai.id,
+        members: [
+          { memberId: mPai.id, role: 'pai' },
+          { memberId: mMae.id, role: 'mae' },
+          { memberId: mFilho.id, role: 'filho' },
+        ],
+        createdAt: '',
+        updatedAt: '',
+      };
+      db.saveFamily(fam);
+
+      // Transfere o pai (líder) sem especificar newLeaderId
+      transferMemberBetweenUnits(CONTAGEM_STAKE_ID, mPai.id, 'u2');
+
+      const origFam = db.getFamily('fam_lead_multi');
+      assert.ok(origFam);
+      assert.equal(origFam.members.length, 2);
+      // Não atribui arbitrariamente: líder deve ficar vazio / em aberto
+      assert.equal(origFam.leaderMemberId, '');
+    });
+
+    it('3. Transferência individual: líder sai e resta apenas 1 membro, este assume automaticamente', () => {
+      const mPai: Member = { id: 'm_single_pai', unitId: 'u1', fullName: 'Jorge Costa', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      const mFilho: Member = { id: 'm_single_filho', unitId: 'u1', fullName: 'Caio Costa', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      db.saveMember(mPai);
+      db.saveMember(mFilho);
+
+      const fam: UnitFamily = {
+        id: 'fam_single_remaining',
+        unitId: 'u1',
+        name: 'Costa',
+        leaderMemberId: mPai.id,
+        members: [
+          { memberId: mPai.id, role: 'pai' },
+          { memberId: mFilho.id, role: 'filho' },
+        ],
+        createdAt: '',
+        updatedAt: '',
+      };
+      db.saveFamily(fam);
+
+      // Transfere o pai (líder)
+      transferMemberBetweenUnits(CONTAGEM_STAKE_ID, mPai.id, 'u2');
+
+      const origFam = db.getFamily('fam_single_remaining');
+      assert.ok(origFam);
+      assert.equal(origFam.members.length, 1);
+      assert.equal(origFam.members[0].memberId, mFilho.id);
+      // Como restou apenas 1 membro, assume automaticamente
+      assert.equal(origFam.leaderMemberId, mFilho.id);
+    });
+
+    it('4. Transferência individual do último membro: família de origem é removida e nenhuma família no destino', () => {
+      const mSozinho: Member = { id: 'm_alone', unitId: 'u1', fullName: 'Samuel Souza', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      db.saveMember(mSozinho);
+
+      const fam: UnitFamily = {
+        id: 'fam_alone',
+        unitId: 'u1',
+        name: 'Souza',
+        leaderMemberId: mSozinho.id,
+        members: [{ memberId: mSozinho.id, role: 'outro' }],
+        createdAt: '',
+        updatedAt: '',
+      };
+      db.saveFamily(fam);
+
+      // Transfere o único membro individualmente
+      transferMemberBetweenUnits(CONTAGEM_STAKE_ID, mSozinho.id, 'u2');
+
+      // Família na origem foi excluída pois ficou vazia
+      assert.equal(db.getFamily('fam_alone'), undefined);
+
+      // Nenhuma família foi criada no destino (não vira retroativamente transferência de família)
+      const familiesU2 = db.getFamilies('u2');
+      assert.equal(familiesU2.length, 0);
+    });
+
+    it('5. Transferência de família completa: transfere todos os integrantes juntos preservando organização exclusivamente no destino', () => {
+      const mPai: Member = { id: 'm_full_pai', unitId: 'u1', fullName: 'Eduardo Martins', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      const mMae: Member = { id: 'm_full_mae', unitId: 'u1', fullName: 'Beatriz Martins', gender: 'F', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      const mFilho: Member = { id: 'm_full_filho', unitId: 'u1', fullName: 'Enzo Martins', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' };
+      db.saveMember(mPai);
+      db.saveMember(mMae);
+      db.saveMember(mFilho);
+
+      const fam: UnitFamily = {
+        id: 'fam_full_martins',
+        unitId: 'u1',
+        name: 'Martins',
+        leaderMemberId: mPai.id,
+        members: [
+          { memberId: mPai.id, role: 'pai' },
+          { memberId: mMae.id, role: 'mae' },
+          { memberId: mFilho.id, role: 'filho' },
+        ],
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+      };
+      db.saveFamily(fam);
+
+      // Executa a operação explícita de transferência de família completa para u2
+      const res = transferFamilyBetweenUnits(CONTAGEM_STAKE_ID, fam.id, 'u2');
+      assert.equal(res.family.unitId, 'u2');
+      assert.equal(res.transferredMembers.length, 3);
+
+      // Todos os membros agora pertencem à u2
+      for (const mId of [mPai.id, mMae.id, mFilho.id]) {
+        assert.equal(db.getMember(mId)?.unitId, 'u2');
+      }
+
+      // Família pertence exclusivamente à u2, mantendo id, composição e líder
+      const updatedFam = db.getFamily('fam_full_martins');
+      assert.ok(updatedFam);
+      assert.equal(updatedFam.unitId, 'u2');
+      assert.equal(updatedFam.leaderMemberId, mPai.id);
+      assert.equal(updatedFam.members.length, 3);
+      assert.equal(updatedFam.members.find(m => m.memberId === mPai.id)?.role, 'pai');
+      assert.equal(updatedFam.members.find(m => m.memberId === mMae.id)?.role, 'mae');
+      assert.equal(updatedFam.members.find(m => m.memberId === mFilho.id)?.role, 'filho');
+
+      // Não existe família restante em u1
+      const familiesU1 = db.getFamilies('u1');
+      assert.equal(familiesU1.find(f => f.id === 'fam_full_martins'), undefined);
+    });
+
+    it('6. Transferência de líder: chamado local na unidade de origem fica em aberto/vago e chamado de estaca permanece ativo', () => {
+      const leader: Member = {
+        id: 'm_pres_elders',
+        unitId: 'u1',
+        fullName: 'Gustavo Santos',
+        gender: 'M',
+        participatesInAttendance: true,
+        createdAt: '',
+        updatedAt: '',
+      };
+      db.saveMember(leader);
+
+      // Cria chamado local na u1 (Presidente do Quórum de Élderes)
+      const localCalling: UnitCalling = {
+        id: 'calling_local_elders',
+        unitId: 'u1',
+        title: 'Presidente do Quórum de Élderes',
+        organization: 'elderes',
+        memberId: leader.id,
+        memberName: leader.fullName,
+        createdAt: '',
+        updatedAt: '',
+      };
+      db.saveUnitCalling(localCalling);
+
+      // Cria chamado da Estaca para o mesmo membro (Membro do Sumo Conselho)
+      const stakeCalling: StakeCalling = {
+        id: 'calling_stake_high_council',
+        stakeId: CONTAGEM_STAKE_ID,
+        organizationId: 'presidencia_estaca',
+        title: 'Membro do Sumo Conselho',
+        memberId: leader.id,
+        status: 'active',
+        createdAt: '',
+        updatedAt: '',
+      };
+      db.saveStakeCalling(stakeCalling);
+
+      // Registra líder no perfil da unidade u1
+      const profileU1 = db.getUnitProfile('u1');
+      if (profileU1) {
+        db.saveUnitProfile({
+          ...profileU1,
+          leadership: [
+            {
+              id: 'group_elders',
+              groupName: 'Quórum de Élderes',
+              positions: [
+                { id: 'pos_eld_1', title: 'Presidente', memberId: leader.id, name: leader.fullName, isOpen: false },
+              ],
+            },
+          ],
+        });
+      }
+
+      // Transfere o líder para u2
+      transferMemberBetweenUnits(CONTAGEM_STAKE_ID, leader.id, 'u2');
+
+      // Chamado local da u1 deve ter sido desocupado e deixado vago
+      const callingsU1 = db.getUnitCallings('u1');
+      const updatedLocal = callingsU1.find(c => c.id === 'calling_local_elders');
+      assert.ok(updatedLocal);
+      assert.equal(updatedLocal.memberId, undefined);
+      assert.equal(updatedLocal.memberName, undefined);
+
+      // No perfil da unidade de origem, a posição de liderança ficou com isOpen: true
+      const updatedProfile = db.getUnitProfile('u1');
+      const elderGroup = updatedProfile?.leadership.find(g => g.groupName === 'Quórum de Élderes');
+      const elderPresPos = elderGroup?.positions.find(p => p.title === 'Presidente');
+      assert.ok(elderPresPos);
+      assert.equal(elderPresPos.memberId, undefined);
+      assert.equal(elderPresPos.isOpen, true);
+
+      // Chamado da Estaca deve permanecer intacto associado ao membro
+      const updatedStakeCalling = db.getStakeCallings(CONTAGEM_STAKE_ID).find(c => c.id === 'calling_stake_high_council');
+      assert.ok(updatedStakeCalling);
+      assert.equal(updatedStakeCalling.memberId, leader.id);
+      assert.equal(updatedStakeCalling.status, 'active');
+    });
   });
 });
 

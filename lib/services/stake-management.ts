@@ -1,5 +1,5 @@
 import { db } from '../storage';
-import type { Stake, Unit, UnitGroup, UnitProfile, Member, UnitCalling, UserAccount } from '../types';
+import type { Stake, Unit, UnitGroup, UnitProfile, Member, UnitCalling, UserAccount, UnitFamily } from '../types';
 import type { CreateUnitGroupInput } from './groups';
 import { matchesNormalizedSearch, normalizeSearchString } from '../utils/member-search';
 import { generateId } from '../utils/id';
@@ -11,7 +11,7 @@ type ManagementStore = Pick<typeof db,
   'saveUnitWithProfile' | 'getGroup' | 'getGroupsForUnit' | 'createOrReactivateGroup' |
   'updateGroupForUnit' | 'inactivateGroupForUnit' | 'activateGroupForUnit' |
   'getUnitCallings' | 'saveUnitCalling' | 'getUserAccounts' | 'saveUserAccount' | 'getMembers' |
-  'getFamilyForMember' | 'saveFamily'
+  'getFamilyForMember' | 'saveFamily' | 'getFamily' | 'deleteFamily' | 'saveMember'
 >;
 
 export type ManagedUnitType = 'ala' | 'ramo';
@@ -422,9 +422,11 @@ export function transferMemberBetweenUnits(
   // Trata contas: preserva acesso da Estaca, inativa permissões da unidade antiga
   handleMemberAccountTransfer(member.id, sourceUnitId, targetUnit.id, targetUnit.name);
 
-  // Trata família: remove o membro da família original (isolamento rígido de unidade)
+  // Trata família: remove o membro da família original na unidade de origem (isolamento rígido de unidade)
+  // Regra: Não cria família na nova unidade; a pessoa chega sem vínculo familiar.
   const getFamily = store.getFamilyForMember ? store.getFamilyForMember.bind(store) : db.getFamilyForMember.bind(db);
   const saveFamily = store.saveFamily ? store.saveFamily.bind(store) : db.saveFamily.bind(db);
+  const deleteFamily = store.deleteFamily ? store.deleteFamily.bind(store) : db.deleteFamily.bind(db);
   const family = getFamily(sourceUnitId, member.id);
   
   if (family) {
@@ -434,8 +436,12 @@ export function transferMemberBetweenUnits(
     if (family.leaderMemberId === member.id) {
        if (options?.newLeaderId && remainingMembers.some(m => m.memberId === options.newLeaderId)) {
           newLeaderId = options.newLeaderId;
-       } else if (remainingMembers.length > 0) {
+       } else if (remainingMembers.length === 1) {
+          // Responsável único quando resta somente uma pessoa
           newLeaderId = remainingMembers[0].memberId;
+       } else {
+          // Não atribua arbitrariamente a liderança familiar a outro integrante quando houver múltiplas pessoas
+          newLeaderId = '';
        }
     }
     
@@ -443,20 +449,104 @@ export function transferMemberBetweenUnits(
        saveFamily({
          ...family,
          members: remainingMembers,
-         leaderMemberId: newLeaderId
+         leaderMemberId: newLeaderId,
        });
     } else {
-       saveFamily({
-         ...family,
-         members: []
-       });
+       deleteFamily(family.id);
     }
   }
 
-  db.saveMember(updatedMember);
+  const saveMember = store.saveMember ? store.saveMember.bind(store) : db.saveMember.bind(db);
+  saveMember(updatedMember, { skipFamilyCleanup: true });
 
   return {
     member: updatedMember,
+    fromUnitName,
+    toUnitName: targetUnit.name,
+  };
+}
+
+export interface TransferFamilyResult {
+  family: UnitFamily;
+  transferredMembers: Member[];
+  fromUnitName: string;
+  toUnitName: string;
+}
+
+/**
+ * Operação explícita de transferência de família completa entre unidades da Estaca:
+ * - Transfere todos os seus integrantes para a unidade de destino.
+ * - Preserve a composição familiar e as relações de parentesco (link.role).
+ * - Preserve o responsável familiar (leaderMemberId), já que ele é transferido junto.
+ * - Faça com que a família passe a pertencer exclusivamente à unidade de destino.
+ * - Não mantenha cópia ativa da família na unidade de origem.
+ * - Evita duplicações de membros ou famílias.
+ * - Desvincula os chamados eclesiásticos de liderança na unidade de origem (ficando vagos).
+ */
+export function transferFamilyBetweenUnits(
+  stakeId: string,
+  familyId: string,
+  targetUnitId: string,
+  options?: { effectiveDate?: string; notes?: string },
+  store: ManagementStore = db
+): TransferFamilyResult {
+  requireStake(stakeId, store);
+  const targetUnit = requireUnitForStake(stakeId, targetUnitId, {}, store);
+  const getFamily = store.getFamily ? store.getFamily.bind(store) : db.getFamily.bind(db);
+  const family = getFamily(familyId);
+  if (!family) {
+    throw new Error('Família não encontrada.');
+  }
+  if (family.unitId === targetUnitId) {
+    throw new Error('A família já pertence à unidade de destino selecionada.');
+  }
+
+  const sourceUnitId = family.unitId;
+  const sourceUnit = db.getUnit(sourceUnitId);
+  const fromUnitName = sourceUnit?.name || 'Unidade anterior';
+  const effectiveDate = options?.effectiveDate || new Date().toISOString().slice(0, 10);
+  const notes = options?.notes || `Transferência da família completa ${family.name} de ${fromUnitName} para ${targetUnit.name}`;
+
+  // 1. Transfere todos os integrantes da família para a unidade de destino
+  const transferredMembers: Member[] = [];
+  const saveMember = store.saveMember ? store.saveMember.bind(store) : db.saveMember.bind(db);
+
+  for (const link of family.members) {
+    const member = db.getMember(link.memberId);
+    if (!member) continue;
+
+    const { assignedGroupId: _, ...rest } = member;
+    const updatedMember = recordMemberUnitTransfer(rest as Member, targetUnit.id, {
+      effectiveDate,
+      notes,
+    });
+
+    // Chamados eclesiásticos: desvincula da unidade de origem deixando vaga aberta
+    handleMemberCallingsOnTransfer(store, member.id, sourceUnitId);
+
+    // Contas de usuário: atualiza unidade de residência
+    handleMemberAccountTransfer(member.id, sourceUnitId, targetUnit.id, targetUnit.name);
+
+    saveMember(updatedMember, { skipFamilyCleanup: true });
+    transferredMembers.push(updatedMember);
+  }
+
+  // 2. Transfere a família inteira para a unidade de destino
+  // Preserva: id da família, nome, leaderMemberId, e membros/parentescos
+  // A família passa a pertencer exclusivamente à unidade de destino sem cópia na origem
+  const now = new Date().toISOString();
+  const movedFamily: UnitFamily = {
+    ...family,
+    unitId: targetUnit.id,
+    updatedAt: now,
+  };
+
+  const saveFamily = store.saveFamily ? store.saveFamily.bind(store) : db.saveFamily.bind(db);
+  saveFamily(movedFamily);
+
+  return {
+    family: movedFamily,
+    transferredMembers,
     fromUnitName,
     toUnitName: targetUnit.name,
   };

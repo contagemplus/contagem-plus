@@ -21,6 +21,7 @@ import {
   createUnitFromAdministrativeForm,
   updateUnitFromAdministrativeForm,
   transferMemberBetweenUnits,
+  transferFamilyBetweenUnits,
   createUnitGroup,
   inactivateUnitGroup,
   reactivateUnitGroup,
@@ -30,8 +31,8 @@ import {
   ManagedUnitType,
 } from "@/lib/services/stake-management";
 import { db } from "@/lib/storage";
-import { searchMembers } from "@/lib/utils/member-search";
-import { Member, UnitGroup } from "@/lib/types";
+import { searchMembers, normalizeSearchString, matchesNormalizedSearch } from "@/lib/utils/member-search";
+import { Member, UnitGroup, UnitFamily } from "@/lib/types";
 
 export default function GestaoUnidadesPage() {
   const router = useRouter();
@@ -417,11 +418,50 @@ export default function GestaoUnidadesPage() {
   };
 
   // -------------------------------------------------------------
-  // ESTADOS DO CARD 3: TRANSFERÊNCIA DE MEMBROS
   // -------------------------------------------------------------
+  // ESTADOS DO CARD 3: TRANSFERÊNCIA DE MEMBROS E FAMÍLIAS
+  // -------------------------------------------------------------
+  const [transferType, setTransferType] = useState<"member" | "family">("member");
   const [memberSearchQuery, setMemberSearchQuery] = useState("");
   const [selectedMember, setSelectedMember] = useState<(Member & { unitName: string }) | null>(null);
   const [destinationUnitId, setDestinationUnitId] = useState("");
+
+  const [familySearchQuery, setFamilySearchQuery] = useState("");
+  const [selectedFamily, setSelectedFamily] = useState<{
+    family: UnitFamily;
+    unitName: string;
+    leaderName?: string;
+    membersSummary: string;
+  } | null>(null);
+  const [familyDestinationUnitId, setFamilyDestinationUnitId] = useState("");
+
+  const allFamiliesWithUnit = useMemo(() => {
+    const list: { family: UnitFamily; unitName: string; leaderName?: string; membersSummary: string }[] = [];
+    for (const u of managedUnits) {
+      const fams = db.getFamilies(u.unit.id);
+      for (const fam of fams) {
+        const leader = fam.leaderMemberId ? db.getMember(fam.leaderMemberId) : undefined;
+        const memberNames = fam.members.map(m => db.getMember(m.memberId)?.fullName || "").filter(Boolean);
+        list.push({
+          family: fam,
+          unitName: u.unit.name,
+          leaderName: leader?.fullName,
+          membersSummary: memberNames.join(", "),
+        });
+      }
+    }
+    return list;
+  }, [managedUnits, refreshKey]);
+
+  const familySuggestions = useMemo(() => {
+    if (!familySearchQuery.trim()) return [];
+    const query = normalizeSearchString(familySearchQuery);
+    return allFamiliesWithUnit.filter(f =>
+      matchesNormalizedSearch(f.family.name, query) ||
+      (f.leaderName && matchesNormalizedSearch(f.leaderName, query)) ||
+      matchesNormalizedSearch(f.membersSummary, query)
+    ).slice(0, 5);
+  }, [allFamiliesWithUnit, familySearchQuery]);
 
   const unitNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -461,6 +501,34 @@ export default function GestaoUnidadesPage() {
       setActiveModal(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao transferir membro.");
+    }
+  };
+
+  const handleTransferFamily = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFamily) {
+      toast.error("Selecione a família que deseja transferir.");
+      return;
+    }
+    if (!familyDestinationUnitId) {
+      toast.error("Selecione a unidade de destino.");
+      return;
+    }
+    if (familyDestinationUnitId === selectedFamily.family.unitId) {
+      toast.error("A unidade de destino deve ser diferente da unidade atual da família.");
+      return;
+    }
+
+    try {
+      const result = transferFamilyBetweenUnits(stakeId, selectedFamily.family.id, familyDestinationUnitId);
+      toast.success(`Família ${result.family.name} transferida para ${result.toUnitName}! (${result.transferredMembers.length} integrantes)`);
+      setSelectedFamily(null);
+      setFamilySearchQuery("");
+      setFamilyDestinationUnitId("");
+      reloadData();
+      setActiveModal(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao transferir família.");
     }
   };
 
@@ -711,13 +779,17 @@ export default function GestaoUnidadesPage() {
             </Card>
           </button>
 
-          {/* Transferência individual de membros */}
+          {/* Transferência de membros e famílias */}
           <button
             type="button"
             onClick={() => {
+              setTransferType("member");
               setSelectedMember(null);
               setMemberSearchQuery("");
               setDestinationUnitId("");
+              setSelectedFamily(null);
+              setFamilySearchQuery("");
+              setFamilyDestinationUnitId("");
               setActiveModal("transfer_member");
             }}
             className="text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl group"
@@ -726,14 +798,14 @@ export default function GestaoUnidadesPage() {
             <Card className="h-full p-4 border border-outline-variant/30 hover:bg-surface-container-low transition-all rounded-2xl flex flex-col shadow-sm">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                  <MaterialSymbol name="person_play" size={22} />
+                  <MaterialSymbol name="swap_horiz" size={22} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <h3 className="text-sm font-bold text-on-surface leading-snug">
-                    Transferência individual
+                    Transferência de membros e famílias
                   </h3>
                   <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
-                    Transferir membro pontual mantendo histórico e períodos.
+                    Transferir membro individual ou família completa entre unidades.
                   </p>
                 </div>
               </div>
@@ -1576,7 +1648,7 @@ export default function GestaoUnidadesPage() {
       />
 
       {/* ========================================================= */}
-      {/* MODAL 3: TRANSFERÊNCIA DE MEMBROS                         */}
+      {/* MODAL 3: TRANSFERÊNCIA DE MEMBROS E FAMÍLIAS              */}
       {/* ========================================================= */}
       <AppDialog
         isOpen={activeModal === "transfer_member"}
@@ -1590,7 +1662,7 @@ export default function GestaoUnidadesPage() {
                 <MaterialSymbol name="swap_horiz" size={22} />
               </div>
               <h2 className="text-lg font-bold text-on-surface">
-                Transferência de Membro
+                Transferência de Membro ou Família
               </h2>
             </div>
             <button
@@ -1602,113 +1674,263 @@ export default function GestaoUnidadesPage() {
             </button>
           </div>
 
-          <form onSubmit={handleTransferMember} className="space-y-4">
-            {/* Busca do Membro */}
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                Buscar membro a transferir
-              </label>
-              <div className="relative">
-                <Input
-                  value={memberSearchQuery}
-                  onChange={(e) => {
-                    setMemberSearchQuery(e.target.value);
-                    if (selectedMember && selectedMember.fullName !== e.target.value) {
-                      setSelectedMember(null);
-                    }
-                  }}
-                  placeholder="Digite o nome do membro..."
-                  className="h-11 pl-10"
-                  iconLeft={<MaterialSymbol name="person_search" size={20} className="text-on-surface-variant" />}
-                />
+          {/* Seletor de Tipo de Transferência */}
+          <div className="grid grid-cols-2 p-1 bg-surface-container-high rounded-xl gap-1">
+            <button
+              type="button"
+              onClick={() => setTransferType("member")}
+              className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+                transferType === "member"
+                  ? "bg-surface text-primary shadow-xs"
+                  : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              Membro Individual
+            </button>
+            <button
+              type="button"
+              onClick={() => setTransferType("family")}
+              className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+                transferType === "family"
+                  ? "bg-surface text-primary shadow-xs"
+                  : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              Família Completa
+            </button>
+          </div>
+
+          {transferType === "member" ? (
+            <form onSubmit={handleTransferMember} className="space-y-4">
+              {/* Busca do Membro */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                  Buscar membro a transferir
+                </label>
+                <div className="relative">
+                  <Input
+                    value={memberSearchQuery}
+                    onChange={(e) => {
+                      setMemberSearchQuery(e.target.value);
+                      if (selectedMember && selectedMember.fullName !== e.target.value) {
+                        setSelectedMember(null);
+                      }
+                    }}
+                    placeholder="Digite o nome do membro..."
+                    className="h-11 pl-10"
+                    iconLeft={<MaterialSymbol name="person_search" size={20} className="text-on-surface-variant" />}
+                  />
+                </div>
+
+                {/* Sugestões de Membros */}
+                {memberSuggestions.length > 0 && !selectedMember && (
+                  <div className="mt-1 rounded-xl border border-outline-variant/40 bg-surface shadow-md overflow-hidden divide-y divide-outline-variant/20">
+                    {memberSuggestions.map((m) => {
+                      const unitName = unitNameMap.get(m.unitId) || "Unidade";
+                      return (
+                        <div
+                          key={m.id}
+                          onClick={() => {
+                            setSelectedMember({ ...m, unitName });
+                            setMemberSearchQuery(m.fullName);
+                            const otherUnit = activeUnits.find((u) => u.unit.id !== m.unitId);
+                            if (otherUnit) setDestinationUnitId(otherUnit.unit.id);
+                          }}
+                          className="p-2.5 hover:bg-surface-container-low transition-colors cursor-pointer flex items-center justify-between"
+                        >
+                          <div>
+                            <div className="font-semibold text-sm text-on-surface">{m.fullName}</div>
+                            <div className="text-xs text-on-surface-variant">
+                              Unidade atual: <strong>{unitName}</strong>
+                            </div>
+                          </div>
+                          <MaterialSymbol name="chevron_right" size={18} className="text-primary" />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {/* Sugestões de Membros */}
-              {memberSuggestions.length > 0 && !selectedMember && (
-                <div className="mt-1 rounded-xl border border-outline-variant/40 bg-surface shadow-md overflow-hidden divide-y divide-outline-variant/20">
-                  {memberSuggestions.map((m) => {
-                    const unitName = unitNameMap.get(m.unitId) || "Unidade";
-                    return (
+              {/* Cartão de Confirmação do Membro Selecionado */}
+              {selectedMember && (
+                <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-medium text-primary">Membro selecionado</span>
+                      <h4 className="font-bold text-sm text-on-surface">{selectedMember.fullName}</h4>
+                    </div>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-surface text-on-surface-variant font-medium border border-outline-variant/30">
+                      Origem: {selectedMember.unitName}
+                    </span>
+                  </div>
+
+                  {/* Seleção de Unidade de Destino */}
+                  <div className="space-y-1 pt-1">
+                    <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                      Transferir para qual unidade?
+                    </label>
+                    <Select
+                      value={destinationUnitId}
+                      onChange={(e) => setDestinationUnitId(e.target.value)}
+                      options={activeUnits
+                        .filter((u) => u.unit.id !== selectedMember.unitId)
+                        .map((u) => ({
+                          value: u.unit.id,
+                          label: u.unit.name,
+                        }))}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface-variant leading-relaxed space-y-1">
+                <div className="font-semibold text-on-surface">Regras de transferência individual:</div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>Se o membro pertencer a uma família na origem, será desvinculado dela.</li>
+                  <li>Chegará à nova unidade <strong>sem vínculo familiar</strong>.</li>
+                  <li>Chamados locais na unidade de origem ficarão <strong>vagos</strong>.</li>
+                </ul>
+              </div>
+
+              {/* Ações */}
+              <div className="flex items-center gap-2 pt-1">
+                <SecondaryButton
+                  type="button"
+                  className="flex-1 justify-center py-2.5 text-sm"
+                  onClick={() => setActiveModal(null)}
+                >
+                  Cancelar
+                </SecondaryButton>
+                <PrimaryButton
+                  type="submit"
+                  disabled={!selectedMember || !destinationUnitId}
+                  className="flex-1 justify-center py-2.5 text-sm font-semibold"
+                  id="btn-confirmar-transferencia"
+                >
+                  Confirmar transferência
+                </PrimaryButton>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleTransferFamily} className="space-y-4">
+              {/* Busca da Família */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                  Buscar família a transferir
+                </label>
+                <div className="relative">
+                  <Input
+                    value={familySearchQuery}
+                    onChange={(e) => {
+                      setFamilySearchQuery(e.target.value);
+                      if (selectedFamily && selectedFamily.family.name !== e.target.value) {
+                        setSelectedFamily(null);
+                      }
+                    }}
+                    placeholder="Digite o sobrenome ou integrantes..."
+                    className="h-11 pl-10"
+                    iconLeft={<MaterialSymbol name="diversity_3" size={20} className="text-on-surface-variant" />}
+                  />
+                </div>
+
+                {/* Sugestões de Famílias */}
+                {familySuggestions.length > 0 && !selectedFamily && (
+                  <div className="mt-1 rounded-xl border border-outline-variant/40 bg-surface shadow-md overflow-hidden divide-y divide-outline-variant/20">
+                    {familySuggestions.map((item) => (
                       <div
-                        key={m.id}
+                        key={item.family.id}
                         onClick={() => {
-                          setSelectedMember({ ...m, unitName });
-                          setMemberSearchQuery(m.fullName);
-                          // Define destino padrão como a primeira unidade que não seja a dele
-                          const otherUnit = activeUnits.find((u) => u.unit.id !== m.unitId);
-                          if (otherUnit) setDestinationUnitId(otherUnit.unit.id);
+                          setSelectedFamily(item);
+                          setFamilySearchQuery(item.family.name);
+                          const otherUnit = activeUnits.find((u) => u.unit.id !== item.family.unitId);
+                          if (otherUnit) setFamilyDestinationUnitId(otherUnit.unit.id);
                         }}
                         className="p-2.5 hover:bg-surface-container-low transition-colors cursor-pointer flex items-center justify-between"
                       >
                         <div>
-                          <div className="font-semibold text-sm text-on-surface">{m.fullName}</div>
+                          <div className="font-semibold text-sm text-on-surface">Família {item.family.name}</div>
                           <div className="text-xs text-on-surface-variant">
-                            Unidade atual: <strong>{unitName}</strong>
+                            Unidade atual: <strong>{item.unitName}</strong> • {item.family.members.length} integrante(s)
+                          </div>
+                          <div className="text-[11px] text-on-surface-variant truncate max-w-xs mt-0.5">
+                            {item.membersSummary}
                           </div>
                         </div>
                         <MaterialSymbol name="chevron_right" size={18} className="text-primary" />
                       </div>
-                    );
-                  })}
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Cartão de Confirmação da Família Selecionada */}
+              {selectedFamily && (
+                <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-medium text-primary">Família selecionada</span>
+                      <h4 className="font-bold text-sm text-on-surface">Família {selectedFamily.family.name}</h4>
+                    </div>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-surface text-on-surface-variant font-medium border border-outline-variant/30">
+                      Origem: {selectedFamily.unitName}
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-on-surface-variant">
+                    {selectedFamily.leaderName && <div>Responsável familiar: <strong>{selectedFamily.leaderName}</strong></div>}
+                    <div>Integrantes ({selectedFamily.family.members.length}): {selectedFamily.membersSummary}</div>
+                  </div>
+
+                  {/* Seleção de Unidade de Destino */}
+                  <div className="space-y-1 pt-1">
+                    <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                      Transferir para qual unidade?
+                    </label>
+                    <Select
+                      value={familyDestinationUnitId}
+                      onChange={(e) => setFamilyDestinationUnitId(e.target.value)}
+                      options={activeUnits
+                        .filter((u) => u.unit.id !== selectedFamily.family.unitId)
+                        .map((u) => ({
+                          value: u.unit.id,
+                          label: u.unit.name,
+                        }))}
+                    />
+                  </div>
                 </div>
               )}
-            </div>
 
-            {/* Cartão de Confirmação do Membro Selecionado */}
-            {selectedMember && (
-              <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-xs font-medium text-primary">Membro selecionado</span>
-                    <h4 className="font-bold text-sm text-on-surface">{selectedMember.fullName}</h4>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-surface text-on-surface-variant font-medium border border-outline-variant/30">
-                    Origem: {selectedMember.unitName}
-                  </span>
-                </div>
-
-                {/* Seleção de Unidade de Destino */}
-                <div className="space-y-1 pt-1">
-                  <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                    Transferir para qual unidade?
-                  </label>
-                  <Select
-                    value={destinationUnitId}
-                    onChange={(e) => setDestinationUnitId(e.target.value)}
-                    options={activeUnits
-                      .filter((u) => u.unit.id !== selectedMember.unitId)
-                      .map((u) => ({
-                        value: u.unit.id,
-                        label: u.unit.name,
-                      }))}
-                  />
-                </div>
+              <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface-variant leading-relaxed space-y-1">
+                <div className="font-semibold text-on-surface">Regras de transferência de família completa:</div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>Todos os integrantes migram juntos para a unidade de destino.</li>
+                  <li>A composição familiar, papéis de parentesco e responsável são preservados.</li>
+                  <li>A família pertencerá exclusivamente à unidade de destino (sem cópia na origem).</li>
+                  <li>Chamados locais ocupados na unidade de origem ficarão vagos.</li>
+                </ul>
               </div>
-            )}
 
-            <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface-variant leading-relaxed">
-              O membro terá sua unidade de pertencimento atualizada. Todo o histórico de frequência e batismo será preservado intacto.
-            </div>
-
-            {/* Ações */}
-            <div className="flex items-center gap-2 pt-1">
-              <SecondaryButton
-                type="button"
-                className="flex-1 justify-center py-2.5 text-sm"
-                onClick={() => setActiveModal(null)}
-              >
-                Cancelar
-              </SecondaryButton>
-              <PrimaryButton
-                type="submit"
-                disabled={!selectedMember || !destinationUnitId}
-                className="flex-1 justify-center py-2.5 text-sm font-semibold"
-                id="btn-confirmar-transferencia"
-              >
-                Confirmar transferência
-              </PrimaryButton>
-            </div>
-          </form>
+              {/* Ações */}
+              <div className="flex items-center gap-2 pt-1">
+                <SecondaryButton
+                  type="button"
+                  className="flex-1 justify-center py-2.5 text-sm"
+                  onClick={() => setActiveModal(null)}
+                >
+                  Cancelar
+                </SecondaryButton>
+                <PrimaryButton
+                  type="submit"
+                  disabled={!selectedFamily || !familyDestinationUnitId}
+                  className="flex-1 justify-center py-2.5 text-sm font-semibold"
+                  id="btn-confirmar-transferencia-familia"
+                >
+                  Transferir família completa
+                </PrimaryButton>
+              </div>
+            </form>
+          )}
         </div>
       </AppDialog>
 

@@ -334,7 +334,7 @@ export function executeUnitReorganization(
       const updatedMember = recordMemberUnitTransfer(member, input.destinationUnitId, {
         effectiveDate,
       });
-      db.saveMember(updatedMember);
+      db.saveMember(updatedMember, { skipFamilyCleanup: true });
 
       // 2. Chamados na unidade de origem (desvinculados sem criar chamados no destino)
       handleMemberCallingsOnTransfer(db, memberId, sourceUnitId);
@@ -369,25 +369,30 @@ export function executeUnitReorganization(
         const allMovedToDest = selectedMembersInFam.length === fam.members.length;
 
         if (allMovedToDest) {
-          // Todos os membros mudaram, basta garantir que a família migre
+          // Transferência explícita de família completa como grupo:
+          // A família inteira migra para a unidade de destino com integrantes, papéis e liderança preservados
           db.saveFamily({
             ...fam,
             unitId: input.destinationUnitId,
           });
         } else {
-          // Separação (Isolamento Rígido: Nunca manter famílias inter-unidades)
-          // Remove os membros selecionados da família original
+          // Transferência parcial de integrantes familiares:
+          // A família original permanece na unidade de origem com os integrantes restantes
+          // Os integrantes transferidos são removidos da família original e chegam ao destino sem vínculo familiar
           const remainingMembers = fam.members.filter(link => !input.selectedMemberIds.includes(link.memberId));
           let newLeaderId = fam.leaderMemberId;
           
-          // Se o líder original estava entre os removidos, precisamos de um novo líder
-          if (input.selectedMemberIds.includes(fam.leaderMemberId)) {
+          // Se o líder original estava entre os transferidos:
+          if (fam.leaderMemberId && input.selectedMemberIds.includes(fam.leaderMemberId)) {
              const decisionInput = input.partialFamilyDecisions?.find(d => d.familyId === fam.id);
              if (decisionInput?.newLeaderId && remainingMembers.some(m => m.memberId === decisionInput.newLeaderId)) {
                newLeaderId = decisionInput.newLeaderId;
-             } else if (remainingMembers.length > 0) {
-               // Fallback seguro: pegar o primeiro membro restante como líder
+             } else if (remainingMembers.length === 1) {
+               // Responsável único quando resta somente uma pessoa
                newLeaderId = remainingMembers[0].memberId;
+             } else {
+               // Não atribua arbitrariamente a liderança familiar a outro integrante quando houver múltiplas pessoas
+               newLeaderId = '';
              }
           }
 
@@ -397,6 +402,8 @@ export function executeUnitReorganization(
                members: remainingMembers,
                leaderMemberId: newLeaderId,
              });
+          } else {
+             db.deleteFamily(fam.id);
           }
         }
       }

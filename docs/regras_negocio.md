@@ -112,23 +112,51 @@ Categorias futuras:
 
 Permissões devem ser separadas das regras de negócio.
 
-# 9. Preservação Histórica e Reorganizações
+# 9. Preservação Histórica, Transferências e Reorganizações
 
-Para garantir a integridade dos dados ao longo do tempo, as seguintes diretrizes de histórico aplicam-se às alterações de unidades e membros:
+Para garantir a integridade dos dados ao longo do tempo, as seguintes diretrizes aplicam-se às alterações de unidades, membros, famílias e chamados:
 
 1. **Renomeação de unidades:** O identificador (ID) da unidade deve ser preservado. O histórico existente não é afetado, pois continua apontando para o mesmo ID.
 2. **Desativação ou extinção:** Unidades não devem ser excluídas do armazenamento, mas marcadas como inativas. Os dados históricos permanecem associados à unidade original.
 3. **Fusão de unidades:** Unidades de origem são inativadas; cria-se ou mantém-se a unidade de destino. Registros de frequência anteriores à fusão continuam pertencendo às unidades originais.
 4. **Divisão de unidades:** A unidade de origem é preservada ou inativada, dependendo do caso. A nova unidade começa a acumular histórico a partir de sua criação.
-5. **Transferência individual:** Diferencia-se o *vínculo cadastral atual* do *vínculo histórico*. O histórico de frequência do membro fica registrado na unidade onde ocorreu. Não deve haver reatribuição retroativa.
-   - Integral: A família inteira migra para a nova unidade; vínculos preservados.
-   - Parcial (Separação de Residência): O integrante é desvinculado da família original e pode formar uma nova família ou permanecer individualmente na nova unidade.
-   - Parcial (Mesma Residência / Famílias Inter-Unidades): A família permanece unida. O sistema adota o conceito de "Família Hospedeira e Vinculada", onde a família pertence administrativamente à unidade de seu Líder Familiar, mas pode ser visualizada como "Somente Leitura" nas unidades dos demais integrantes.
-7. **Reorganização de fronteiras:** Mudanças em massa devem manter a rastreabilidade (ex: gerar um registro de reorganização). Indicadores históricos passados **não** devem ser recalculados.
-8. **Reorganização com grupos vinculados:** O histórico de participação no grupo e na unidade principal deve ser rastreável. Não reatribuir registros antigos.
 
-**Estratégia Futura (Banco de Dados):**
-A persistência deverá manter chaves estrangeiras não anuláveis para as unidades (ativas ou inativas). O banco de dados preservará o estado imutável de eventos passados.
+### 5. Transferência Individual
+Quando uma pessoa for transferida da Unidade A para a Unidade B:
+- **Remoção da família de origem:** A pessoa é removida da composição da família na Unidade A.
+- **Preservação da família original:** A família original é preservada com todos os integrantes restantes, mantendo seu identificador e vínculos internos.
+- **Ausência de vínculo no destino:** Não cria uma família na Unidade B nem associa a pessoa automaticamente a outra família. A pessoa chega à nova unidade sem vínculo familiar. A inclusão em família na Unidade B deve ocorrer posteriormente por ação explícita do usuário.
+- **Se a família de origem ficar vazia:** É automaticamente excluída do armazenamento.
+
+### 6. Transferência Parcial de Família
+Quando apenas alguns integrantes de uma família forem transferidos:
+- **Origem:** Mantém a família original na unidade de origem com os integrantes restantes, removendo apenas os membros transferidos.
+- **Destino:** Não cria automaticamente uma nova família na unidade de destino nem tenta reconstruir vínculos com base em sobrenomes ou relacionamentos anteriores.
+- **Isolamento Rígido:** **Não existe família compartilhada entre unidades.** Cada família pertence estrita e exclusivamente a uma única unidade.
+- **Histórico:** Preserva o histórico das transferências conforme as regras existentes.
+
+### 7. Transferência da Família Completa
+Quando houver uma operação explícita de transferência de toda a família:
+- **Migração em lote:** Transfere todos os seus integrantes para a unidade de destino como uma operação identificável e consistente.
+- **Preservação da estrutura:** Preserva a composição familiar, os papéis de parentesco e o responsável familiar (líder).
+- **Exclusividade no destino:** A família passa a pertencer exclusivamente à unidade de destino, sem manter cópia ativa na unidade de origem.
+- **Sem interpretação retroativa:** A transferência individual sucessiva dos últimos integrantes de uma família **não** deve ser interpretada retroativamente como uma transferência familiar completa.
+
+### 8. Transferência de Líderes e Chamados
+Quando uma pessoa que ocupa um chamado de liderança for transferida:
+- **Chamados locais da unidade:** Remove seu vínculo ativo com o chamado da unidade de origem. O chamado permanece em aberto com a posição vaga (`isOpen: true`, `memberId: undefined`). Não é atribuído automaticamente a outra pessoa nem transferido para a unidade de destino. O preenchimento posterior ocorre por designação explícita de usuário autorizado.
+- **Chamados da Estaca:** Chamados e responsabilidades em nível de Estaca (Módulo SUMO) pertencem à Estaca e permanecem ativos, não sendo liberados por transferências entre unidades da mesma Estaca.
+- **Diferenciação:** Chamados eclesiásticos diferenciam-se da liderança familiar.
+- **Liderança Familiar:** Se o responsável familiar for transferido e restarem outros membros na unidade de origem:
+  - *Restando 1 integrante:* Este assume automaticamente a liderança como responsável único.
+  - *Restando múltiplos integrantes:* A liderança familiar permanece vaga/em aberto (`leaderMemberId = ''`), **não** sendo atribuída arbitrariamente a outro integrante. A escolha do novo responsável deve ser feita por ação explícita do usuário.
+
+### 9. Reorganização de Unidades em Lote
+O serviço de reorganização distingue claramente:
+- Transferência individual;
+- Transferência parcial de integrantes familiares (não cria família no destino);
+- Transferência explícita de família completa (preserva organização exclusivamente no destino).
+Chamados locais de liderança de membros transferidos são desocupados e deixados vagos na unidade de origem.
 
 ---
 

@@ -91,14 +91,14 @@ export function getFamilyDisplayName(
     return family.name;
   }
 
-  const currentLeader = membersMap.get(family.leaderMemberId);
+  const currentLeader = family.leaderMemberId ? membersMap.get(family.leaderMemberId) : undefined;
   if (!currentLeader) {
     return family.name;
   }
 
   // Coleta os primeiros nomes de todos os líderes das famílias com mesmo sobrenome
   const leadersWithFirstNames = matchingFamilies.map(f => {
-    const leader = membersMap.get(f.leaderMemberId);
+    const leader = f.leaderMemberId ? membersMap.get(f.leaderMemberId) : undefined;
     const tokens = leader ? leader.fullName.trim().split(/\s+/).filter(Boolean) : [];
     const firstName = tokens[0] || '';
     const lastName = tokens.length > 1 ? tokens[tokens.length - 1] : '';
@@ -291,16 +291,16 @@ export function getFamilyWithDetails(
   membersMap: Map<string, Member>
 ): FamilyWithDetails {
   const displayName = getFamilyDisplayName(family, allUnitFamilies, membersMap);
-  const leader = membersMap.get(family.leaderMemberId);
+  const leader = family.leaderMemberId ? membersMap.get(family.leaderMemberId) : undefined;
 
   const memberDetails: FamilyMemberDetail[] = [];
   for (const link of family.members) {
     const member = membersMap.get(link.memberId);
-    if (member) {
+    if (member && member.unitId === family.unitId) {
       memberDetails.push({
         member,
         role: link.role,
-        isLeader: link.memberId === family.leaderMemberId,
+        isLeader: Boolean(family.leaderMemberId && link.memberId === family.leaderMemberId),
       });
     }
   }

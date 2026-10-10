@@ -1,4 +1,4 @@
-import { Member, MemberUnitHistoryEntry, UnitCalling, StakeCalling } from '../types';
+import { Member, MemberUnitHistoryEntry, UnitCalling, StakeCalling, UnitProfile } from '../types';
 
 /**
  * Normaliza qualquer formato de data (YYYY-MM-DD ou ISO com horário) para apenas YYYY-MM-DD.
@@ -186,8 +186,8 @@ export function getMemberUnitPeriodsSummary(
 
 /**
  * Trata os chamados do membro durante uma transferência entre unidades:
- * - Desvincula chamados da UNIDADE de origem (o chamado fica em aberto na unidade de origem,
- *   pois chamados de Ala/Ramo não acompanham automaticamente para a nova unidade).
+ * - Desvincula chamados da UNIDADE de origem (o chamado permanece em aberto,
+ *   com posição vaga, na unidade de origem, sem ser transferido ou atribuído a outrem).
  * - Preserva integralmente os chamados e designações da ESTACA (Módulo SUMO),
  *   pois responsabilidades da Estaca pertencem à Estaca e continuam ativas.
  */
@@ -196,13 +196,15 @@ export function handleMemberCallingsOnTransfer(
     getUnitCallings: (unitId: string) => UnitCalling[];
     saveUnitCalling: (calling: UnitCalling) => void;
     getStakeCallings?: (stakeId?: string) => StakeCalling[];
+    getUnitProfile?: (unitId: string) => UnitProfile | undefined;
+    saveUnitProfile?: (profile: UnitProfile) => void;
   },
   memberId: string,
   fromUnitId: string
 ): { releasedUnitCallingsCount: number; preservedStakeCallingsCount: number } {
   let releasedUnitCallingsCount = 0;
 
-  // 1. Desvincula chamados da unidade de origem
+  // 1. Desvincula chamados da unidade de origem deixando posição vaga
   const unitCallings = store.getUnitCallings(fromUnitId);
   for (const c of unitCallings) {
     if (c.memberId === memberId) {
@@ -216,7 +218,29 @@ export function handleMemberCallingsOnTransfer(
     }
   }
 
-  // 2. Chamados da Estaca permanecem intocados
+  // 2. Limpa posições de liderança no perfil da unidade de origem deixando vaga
+  if (typeof store.getUnitProfile === 'function' && typeof store.saveUnitProfile === 'function') {
+    const profile = store.getUnitProfile(fromUnitId);
+    if (profile?.leadership) {
+      let modified = false;
+      for (const g of profile.leadership) {
+        for (const pos of g.positions) {
+          if (pos.memberId === memberId) {
+            pos.memberId = undefined;
+            pos.name = undefined;
+            pos.phone = undefined;
+            pos.isOpen = true;
+            modified = true;
+          }
+        }
+      }
+      if (modified) {
+        store.saveUnitProfile({ ...profile, updatedAt: new Date().toISOString() });
+      }
+    }
+  }
+
+  // 3. Chamados da Estaca permanecem intocados
   let preservedStakeCallingsCount = 0;
   if (typeof store.getStakeCallings === 'function') {
     const stakeCallings = store.getStakeCallings();

@@ -32,9 +32,22 @@ O aplicativo (PWA em Next.js) atende necessidades de liderança e acompanhamento
 - **Fontes de dados:** Os dados das unidades orientam os fluxos, mas não presuma cegamente que a unidade principal é a *única* fonte exclusiva em 100% dos cenários. Verifique o código.
 - **Grupos Vinculados:** Membros vinculados a grupos pertencem a uma unidade responsável. A consolidação estatística respeita a prioridade (1. grupo designado; 2. unidade principal), mas isso não deve impedir a existência do vínculo cadastral simultâneo onde necessário.
 
-### B. Gerenciamento de Membros e Famílias
-- **Identidade:** Cada membro possui uma identificação única. O histórico individual não pode ser perdido.
-- **Transferências:** Alterações cadastrais (mudança de unidade ou nome) devem ser geridas com cuidado para preservar o histórico preexistente de frequência ou papéis passados. Famílias devem manter a integridade dos vínculos.
+### B. Gerenciamento de Membros, Famílias e Transferências
+- **Identidade e Histórico:** Cada membro possui uma identificação única. O histórico individual de unidades anteriores (`unitHistory`) e frequência permanece no cadastro imutável.
+- **Isolamento Familiar Rígido:** **Não existe família compartilhada entre unidades.** Cada família pertence estritamente a uma única unidade (`unitFamily.unitId`).
+- **Transferência Individual:** Ao transferir uma pessoa da Unidade A para a Unidade B:
+  - Remove da composição da família na Unidade A, preservando o ID da família e os demais integrantes e papéis.
+  - Não cria família na Unidade B nem associa a pessoa automaticamente a outra família. Chega sem vínculo familiar.
+  - Inclusão em família na nova unidade só ocorre por ação explícita posterior do usuário.
+- **Transferência Parcial de Família:** Mantém a família original na unidade de origem com os restantes; remove apenas os transferidos; não cria família na unidade de destino nem reconstrói vínculos por sobrenome.
+- **Transferência de Família Completa (`transferFamilyBetweenUnits`):** Operação explícita que transfere todos os integrantes juntos para a unidade de destino; preserva a composição, os papéis e o responsável familiar; move a família exclusivamente para a unidade de destino sem cópia na origem. Transferências individuais sucessivas dos últimos integrantes nunca são interpretadas retroativamente como familiar completa.
+- **Liderança Familiar:** Se o responsável familiar for transferido:
+  - Se restar apenas 1 integrante: este assume automaticamente como responsável único.
+  - Se restarem múltiplos integrantes: a liderança fica vaga (`leaderMemberId = ''`), **nunca** sendo atribuída arbitrariamente a outro integrante.
+- **Chamados e Liderança Eclesiástica:**
+  - Transferência de pessoa com chamado local de liderança remove o vínculo na origem, deixando o chamado em aberto/posição vaga (`isOpen: true`, `memberId: undefined`).
+  - Nunca transfere automaticamente para a unidade de destino nem reatribui arbitrariamente.
+  - Chamados da Estaca (Módulo SUMO) pertencem à Estaca e continuam ativos.
 
 ### C. Frequência Dominical
 - A regra de ouro é **não inflar números**. A participação total consolida presentes nominais, visitantes e participantes online.

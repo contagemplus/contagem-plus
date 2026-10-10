@@ -70,7 +70,7 @@ export function FamilyEditSheet({
       if (mode === 'edit' && family) {
         setSurname(family.name);
         setSelectedLinks([...family.members]);
-        setLeaderMemberId(family.leaderMemberId);
+        setLeaderMemberId(family.leaderMemberId || '');
       } else {
         setSurname('');
         setSelectedLinks([]);

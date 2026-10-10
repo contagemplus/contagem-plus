@@ -993,21 +993,20 @@ export default function ReorganizarUnidadesPage() {
         <div className="space-y-6">
           <div className="p-4 bg-amber-50 dark:bg-amber-900/20 text-amber-900 dark:text-amber-100 rounded-xl border border-amber-200 dark:border-amber-700/50">
             <h3 className="font-bold flex items-center gap-2 mb-2">
-              <MaterialSymbol name="warning" size={20} className="text-amber-600 dark:text-amber-400" />
-              Ação Requerida
+              <MaterialSymbol name="info" size={20} className="text-amber-600 dark:text-amber-400" />
+              Transferência Parcial de Integrantes Familiares
             </h3>
             <p className="text-sm">
-              Algumas famílias foram selecionadas parcialmente. O Contagem+ precisa saber se essas famílias <strong>continuam morando juntas</strong> na mesma casa (Família Inter-Unidades) ou se a transferência ocorreu devido a uma <strong>separação de residência</strong> (casamento, mudança de casa).
+              Algumas famílias possuem integrantes selecionados para transferência e outros que permanecerão na unidade de origem.
+              Conforme as regras do Contagem+, os integrantes transferidos serão desvinculados da família na unidade de origem e chegarão à nova unidade sem vínculo familiar (não existe família compartilhada entre unidades). A família de origem permanecerá com os integrantes restantes.
             </p>
           </div>
 
           <div className="space-y-5 max-h-[50vh] overflow-y-auto pr-2">
             {familyIssues.map((issue) => {
-              const currentDecision = familyDecisions[issue.familyId]?.decision;
-              
               // Verifica se o líder atual foi selecionado para sair
               const family = db.getFamily(issue.familyId);
-              const leaderIsLeaving = family && selectedMemberIds.includes(family.leaderMemberId);
+              const leaderIsLeaving = Boolean(family?.leaderMemberId && selectedMemberIds.includes(family.leaderMemberId));
               // Candidatos a novo líder: membros que FICAM na família original
               const remainingMembers = family ? family.members.filter(link => !selectedMemberIds.includes(link.memberId)) : [];
               const remainingMembersDetails = remainingMembers.map(link => db.getMember(link.memberId)).filter(Boolean);
@@ -1022,66 +1021,40 @@ export default function ReorganizarUnidadesPage() {
                   </div>
                   
                   <div className="space-y-3">
-                    <label className="flex items-start gap-3 p-3 rounded-lg border border-outline-variant/50 hover:bg-surface cursor-pointer transition-colors">
-                      <input
-                        type="radio"
-                        name={`decision-${issue.familyId}`}
-                        value="SAME_HOUSEHOLD"
-                        checked={currentDecision === 'SAME_HOUSEHOLD' || !currentDecision}
-                        onChange={() => setFamilyDecisions(prev => ({
-                          ...prev,
-                          [issue.familyId]: { ...prev[issue.familyId], decision: 'SAME_HOUSEHOLD' }
-                        }))}
-                        className="mt-1 text-primary focus:ring-primary"
-                      />
-                      <div>
-                        <div className="font-semibold text-sm text-on-surface">Mesma Residência (Família Inter-Unidades)</div>
-                        <div className="text-xs text-on-surface-variant mt-0.5">Os vínculos familiares serão mantidos. A família aparecerá nas listagens com um indicador de membros em múltiplas unidades.</div>
-                      </div>
-                    </label>
+                    <div className="p-3 rounded-lg border border-outline-variant/40 bg-surface text-xs text-on-surface-variant space-y-1">
+                      <div className="font-semibold text-on-surface">Desvinculação Automática dos Membros Transferidos</div>
+                      <div>Os integrantes transferidos serão removidos desta família e chegarão à nova unidade sem vínculo familiar. A família na {issue.unitName} será preservada com todos os integrantes restantes.</div>
+                    </div>
 
-                    <label className="flex items-start gap-3 p-3 rounded-lg border border-outline-variant/50 hover:bg-surface cursor-pointer transition-colors">
-                      <input
-                        type="radio"
-                        name={`decision-${issue.familyId}`}
-                        value="SEPARATE_HOUSEHOLD"
-                        checked={currentDecision === 'SEPARATE_HOUSEHOLD'}
-                        onChange={() => setFamilyDecisions(prev => ({
-                          ...prev,
-                          [issue.familyId]: { ...prev[issue.familyId], decision: 'SEPARATE_HOUSEHOLD' }
-                        }))}
-                        className="mt-1 text-primary focus:ring-primary"
-                      />
-                      <div>
-                        <div className="font-semibold text-sm text-on-surface">Nova Residência (Desvinculação)</div>
-                        <div className="text-xs text-on-surface-variant mt-0.5">Os membros transferidos serão removidos desta família.</div>
-                      </div>
-                    </label>
-
-                    {currentDecision === 'SEPARATE_HOUSEHOLD' && leaderIsLeaving && remainingMembersDetails.length > 0 && (
-                      <div className="mt-3 p-3 bg-primary/5 border border-primary/20 rounded-lg animate-in fade-in slide-in-from-top-2">
+                    {leaderIsLeaving && remainingMembersDetails.length > 0 && (
+                      <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg animate-in fade-in slide-in-from-top-2">
                         <label className="block text-xs font-bold text-primary mb-2">
-                          O Chefe da Família será transferido. Quem será o novo Chefe para quem fica?
+                          O Responsável Familiar será transferido. Quem será o novo responsável para quem fica na {issue.unitName}?
                         </label>
                         {remainingMembersDetails.length === 1 ? (
                           <div className="text-sm font-medium text-on-surface bg-surface border border-outline-variant/30 p-2 rounded flex items-center gap-2">
                             <MaterialSymbol name="person" size={16} className="text-on-surface-variant" />
-                            {remainingMembersDetails[0]?.fullName} assumirá automaticamente.
+                            {remainingMembersDetails[0]?.fullName} assumirá automaticamente (responsável único).
                           </div>
                         ) : (
-                          <Select
-                            className="w-full text-sm"
-                            value={familyDecisions[issue.familyId]?.newLeaderId || ""}
-                            onChange={(e) => setFamilyDecisions(prev => ({
-                              ...prev,
-                              [issue.familyId]: { ...prev[issue.familyId], newLeaderId: e.target.value }
-                            }))}
-                          >
-                            <option value="">Selecione o novo chefe da família...</option>
-                            {remainingMembersDetails.map(m => (
-                              <option key={m!.id} value={m!.id}>{m!.fullName}</option>
-                            ))}
-                          </Select>
+                          <div className="space-y-1.5">
+                            <Select
+                              className="w-full text-sm"
+                              value={familyDecisions[issue.familyId]?.newLeaderId || ""}
+                              onChange={(e) => setFamilyDecisions(prev => ({
+                                ...prev,
+                                [issue.familyId]: { decision: 'SEPARATE_HOUSEHOLD', newLeaderId: e.target.value }
+                              }))}
+                            >
+                              <option value="">(Deixar em aberto / vago para definição posterior)</option>
+                              {remainingMembersDetails.map(m => (
+                                <option key={m!.id} value={m!.id}>{m!.fullName}</option>
+                              ))}
+                            </Select>
+                            <p className="text-[11px] text-on-surface-variant">
+                              Se não selecionado, a posição de responsável familiar ficará em aberto sem atribuição arbitrária.
+                            </p>
+                          </div>
                         )}
                       </div>
                     )}
@@ -1095,19 +1068,6 @@ export default function ReorganizarUnidadesPage() {
             <SecondaryButton onClick={() => setShowFamilyDecisionModal(false)}>Cancelar</SecondaryButton>
             <PrimaryButton 
               onClick={() => {
-                // Valida se todos os novos líderes foram escolhidos quando necessário
-                for (const issue of familyIssues) {
-                  const currentDecision = familyDecisions[issue.familyId]?.decision;
-                  if (currentDecision === 'SEPARATE_HOUSEHOLD') {
-                    const family = db.getFamily(issue.familyId);
-                    const leaderIsLeaving = family && selectedMemberIds.includes(family.leaderMemberId);
-                    const remainingMembers = family ? family.members.filter(link => !selectedMemberIds.includes(link.memberId)) : [];
-                    if (leaderIsLeaving && remainingMembers.length > 1 && !familyDecisions[issue.familyId]?.newLeaderId) {
-                      toast.error(`Selecione um novo chefe para a Família ${issue.familyName}.`);
-                      return;
-                    }
-                  }
-                }
                 setShowFamilyDecisionModal(false);
                 setShowExecuteModal(true);
               }}

@@ -414,12 +414,25 @@ describe('Vínculo Histórico de Unidade — unit-history service', () => {
     const transferredFilho = recordMemberUnitTransfer(mFilho, 'u2', { effectiveDate: '2026-07-01' });
     db.saveMember(transferredFilho);
 
-    // A família existente permanece válida, identificando líder, membros e papéis
+    // Regra definitiva:
+    // 1. O filho foi removido da composição da família na Unidade u1
+    // 2. A família original em u1 é preservada com o pai restante, mesmo id e líder
     const membersMap = new Map(db.getMembers().map((m: any) => [m.id, m]));
-    const retrieved = getFamilyWithDetails(family, [family], membersMap);
+    const famU1 = db.getFamily(family.id);
+    assert.ok(famU1);
+    assert.equal(famU1.unitId, 'u1');
+    assert.equal(famU1.members.length, 1);
+    assert.equal(famU1.members[0].memberId, 'm_fam_pai');
+    assert.equal(famU1.leaderMemberId, 'm_fam_pai');
+
+    const retrieved = getFamilyWithDetails(famU1, [famU1], membersMap);
     assert.equal(retrieved.family.leaderMemberId, 'm_fam_pai');
-    assert.equal(retrieved.members.length, 2);
-    assert.equal(retrieved.members.find((m: any) => m.member.id === 'm_fam_pai')?.role, 'pai');
-    assert.equal(retrieved.members.find((m: any) => m.member.id === 'm_fam_filho')?.role, 'filho');
+    assert.equal(retrieved.members.length, 1);
+    assert.equal(retrieved.members[0].member.id, 'm_fam_pai');
+    assert.equal(retrieved.members[0].role, 'pai');
+
+    // 3. Na Unidade u2, o membro chega sem vínculo familiar e nenhuma família foi criada automaticamente
+    const familiesU2 = db.getFamilies('u2');
+    assert.equal(familiesU2.length, 0);
   });
 });

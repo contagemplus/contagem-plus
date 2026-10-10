@@ -419,6 +419,76 @@ describe('Unit Reorganization Service (Reorganização de Unidades)', () => {
     assert.equal(fam.unitId, UNIT_A);
   });
 
+  it('6c. executeUnitReorganization: divisão parcial de família com líder saindo e múltiplos restantes deixa liderança vaga e não cria família no destino', () => {
+    const mPai: Member = {
+      id: 'm_multi_pai',
+      unitId: UNIT_A,
+      fullName: 'Paulo Vieira',
+      gender: 'M',
+      participatesInAttendance: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const mMae: Member = {
+      id: 'm_multi_mae',
+      unitId: UNIT_A,
+      fullName: 'Renata Vieira',
+      gender: 'F',
+      participatesInAttendance: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const mFilho: Member = {
+      id: 'm_multi_filho',
+      unitId: UNIT_A,
+      fullName: 'Igor Vieira',
+      gender: 'M',
+      participatesInAttendance: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    db.saveMember(mPai);
+    db.saveMember(mMae);
+    db.saveMember(mFilho);
+
+    const famMulti: UnitFamily = {
+      id: 'fam_multi_test',
+      unitId: UNIT_A,
+      name: 'Vieira',
+      leaderMemberId: mPai.id,
+      members: [
+        { memberId: mPai.id, role: 'pai' },
+        { memberId: mMae.id, role: 'mae' },
+        { memberId: mFilho.id, role: 'filho' },
+      ],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    db.saveFamily(famMulti);
+
+    // Pai é transferido em lote para DEST_UNIT sem especificar newLeaderId
+    executeUnitReorganization({
+      stakeId: TEST_STAKE_ID,
+      destinationUnitId: DEST_UNIT,
+      sourceUnitIds: [UNIT_A],
+      effectiveDate: '2026-10-18',
+      selectedMemberIds: [mPai.id],
+    });
+
+    // Família original na UNIT_A tem os 2 membros restantes
+    const fam = db.getFamily('fam_multi_test');
+    assert.ok(fam);
+    assert.equal(fam.unitId, UNIT_A);
+    assert.equal(fam.members.length, 2);
+    // Não atribui arbitrariamente a outro membro: leaderMemberId fica vago / ''
+    assert.equal(fam.leaderMemberId, '');
+
+    // No destino DEST_UNIT, nenhuma família foi criada para o membro transferido parcialmente
+    const destFamilies = db.getFamilies(DEST_UNIT);
+    const createdForPai = destFamilies.filter(f => f.members.some(m => m.memberId === mPai.id));
+    assert.equal(createdForPai.length, 0);
+  });
+
   it('7. executeUnitReorganization: bloqueia conflito de duas abas simultâneas via lock', () => {
     const member = db.getMembers(UNIT_A)[0];
     

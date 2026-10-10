@@ -1111,7 +1111,7 @@ class LocalStorageDB {
     return member?.unitId === unitId ? member : undefined;
   }
 
-  saveMember(member: Member): void {
+  saveMember(member: Member, options?: { skipFamilyCleanup?: boolean }): void {
     
     // Sanitização e Cópia
     const sanitized = { ...member };
@@ -1146,7 +1146,67 @@ class LocalStorageDB {
 
     const d = this.data;
     const index = d.members.findIndex(m => m.id === sanitized.id);
-    validateMemberGroupAssignment(d.groups, sanitized, index >= 0 ? d.members[index] : undefined);
+    const existingMember = index >= 0 ? d.members[index] : undefined;
+    validateMemberGroupAssignment(d.groups, sanitized, existingMember);
+
+    // Se houve mudança de unidade (transferência individual ou direta do membro)
+    if (existingMember && existingMember.unitId !== sanitized.unitId && !options?.skipFamilyCleanup) {
+      const fromUnitId = existingMember.unitId;
+      const now = new Date().toISOString();
+
+      // 1. Remove a pessoa da composição de qualquer família na Unidade A
+      if (d.families) {
+        for (const fam of d.families) {
+          if (fam.unitId === fromUnitId && fam.members.some(m => m.memberId === sanitized.id)) {
+            fam.members = fam.members.filter(m => m.memberId !== sanitized.id);
+            if (fam.leaderMemberId === sanitized.id) {
+              if (fam.members.length === 1) {
+                // Responsável único quando resta somente uma pessoa
+                fam.leaderMemberId = fam.members[0].memberId;
+              } else {
+                // Não atribui arbitrariamente a liderança familiar quando houver múltiplas pessoas
+                fam.leaderMemberId = '';
+              }
+            }
+            fam.updatedAt = now;
+          }
+        }
+        // Remove famílias que ficaram com 0 integrantes após transferência individual
+        d.families = d.families.filter(fam => fam.members.length > 0);
+      }
+
+      // 2. Desvincula chamados locais da unidade de origem deixando vaga aberta
+      if (d.unitCallings) {
+        for (const c of d.unitCallings) {
+          if (c.unitId === fromUnitId && c.memberId === sanitized.id) {
+            c.memberId = undefined;
+            c.memberName = undefined;
+            c.dateAssigned = undefined;
+          }
+        }
+      }
+
+      // 3. Desvincula posições no perfil da unidade de origem deixando vaga aberta
+      if (d.unitProfiles) {
+        const profile = d.unitProfiles.find(p => p.unitId === fromUnitId);
+        if (profile?.leadership) {
+          for (const g of profile.leadership) {
+            for (const pos of g.positions) {
+              if (pos.memberId === sanitized.id) {
+                pos.memberId = undefined;
+                pos.name = undefined;
+                pos.phone = undefined;
+                pos.isOpen = true;
+              }
+            }
+          }
+        }
+      }
+
+      // 4. Limpa vínculo com grupos da unidade anterior
+      sanitized.assignedGroupId = undefined;
+    }
+
     if (index >= 0) {
       d.members[index] = sanitized;
     } else {
@@ -1216,8 +1276,6 @@ class LocalStorageDB {
       return member?.unitId === cleanFamily.unitId;
     });
 
-    // Se a família ficou vazia devido ao filtro, não a salvamos (será removida abaixo)
-    
     // Desvincula membros desta família de qualquer outra família (em qualquer unidade)
     const newMemberIds = new Set(cleanFamily.members.map(m => m.memberId));
     for (const otherFam of d.families) {
@@ -1225,10 +1283,12 @@ class LocalStorageDB {
         const hasOverlap = otherFam.members.some(m => newMemberIds.has(m.memberId));
         if (hasOverlap) {
           otherFam.members = otherFam.members.filter(m => !newMemberIds.has(m.memberId));
-          // Se o líder foi removido da outra família, reatribui o líder se restarem membros
-          if (newMemberIds.has(otherFam.leaderMemberId)) {
-            if (otherFam.members.length > 0) {
+          // Se o líder foi removido da outra família, reatribui o líder se restar apenas 1 pessoa; se restarem múltiplas pessoas, NÃO atribui arbitrariamente
+          if (otherFam.leaderMemberId && newMemberIds.has(otherFam.leaderMemberId)) {
+            if (otherFam.members.length === 1) {
               otherFam.leaderMemberId = otherFam.members[0].memberId;
+            } else {
+              otherFam.leaderMemberId = '';
             }
           }
           otherFam.updatedAt = now;
