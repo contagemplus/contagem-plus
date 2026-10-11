@@ -273,6 +273,7 @@ describe('Fluxo de Lançamento de Frequência para Grupos Vinculados', () => {
     const validation = validateSave('u1', pastSunday, false, null, false);
     if (validation.type === 'distant') {
       const today = new Date();
+      today.setHours(23, 59, 59, 999);
       // Nenhuma das opções deve ser futura (> today)
       for (const opt of validation.options) {
         const optDate = new Date(`${opt.date}T23:59:59`);

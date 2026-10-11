@@ -1,7 +1,7 @@
 "use client";
 import { useAuth } from '@/components/auth-provider';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BottomNav } from '@/components/layout/bottom-nav';
 import { TopBar } from '@/components/layout/top-bar';
 import { LayoutProvider } from '@/components/layout/layout-context';
@@ -9,17 +9,41 @@ import { LayoutProvider } from '@/components/layout/layout-context';
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
   const router = useRouter();
+  const [redirectTimeoutReached, setRedirectTimeoutReached] = useState(false);
 
   useEffect(() => {
     if (!isLoading && !user) {
       router.replace('/login');
+      const timer = setTimeout(() => {
+        setRedirectTimeoutReached(true);
+        if (typeof window !== 'undefined') {
+          window.location.replace('/login');
+        }
+      }, 2500);
+      return () => clearTimeout(timer);
     }
   }, [user, isLoading, router]);
 
   if (isLoading || !user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-background p-4 text-center">
+        <div className="w-9 h-9 border-4 border-primary border-t-transparent rounded-full animate-spin mb-4" />
+        {!isLoading && !user && (
+          <div className="space-y-2 max-w-sm animate-fadeIn">
+            <p className="text-sm font-medium text-on-surface">Sessão não identificada ou expirada</p>
+            <p className="text-xs text-on-surface-variant">Redirecionando para a tela de autenticação...</p>
+            {redirectTimeoutReached && (
+              <div className="pt-2">
+                <a
+                  href="/login"
+                  className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold rounded-xl bg-primary text-on-primary hover:opacity-95 transition-opacity"
+                >
+                  Ir para o Login
+                </a>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   }

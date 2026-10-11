@@ -87,7 +87,7 @@ export function cancelStakeSpeakingProgram(stakeId:string, programId:string) {
 
 export function getStakeSpeakingScheduleDetails(stakeId: string, programId: string) {
   const program = db.getStakeSpeakingProgram(programId);
-  if (!program || program.stakeId !== stakeId) throw new Error('Programação não encontrada.');
+  if (!program || program.stakeId !== stakeId) return null;
   return { program, assignments: db.getStakeSpeakingAssignments(programId) };
 }
 

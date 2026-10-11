@@ -2,7 +2,7 @@
 
 import { use, useState } from 'react';
 import Link from 'next/link';
-import { Card, PrimaryButton } from '@/components/design-system';
+import { Card, PrimaryButton, toast } from '@/components/design-system';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
 import { db } from '@/lib/storage';
 import { getStakeSumoProfiles, saveStakeSumoProfile, SUMO_RESPONSIBILITY_OPTIONS, SUMO_MORDOMIA_OPTIONS, SUMO_ORGANIZATION_OPTIONS } from '@/lib/services/stake-sumo-profiles';
@@ -33,6 +33,7 @@ export default function EditSumoProfilePage({ params }: { params: Promise<{ id: 
   const [quorumType, setQuorumType] = useState(old?.quorumType || '');
   const [unitId, setUnitId] = useState(old?.unitId || member?.unitId || '');
   const [stakeLeaderId, setStakeLeaderId] = useState(old?.stakeLeaderId || '');
+  const [isSaving, setIsSaving] = useState(false);
   const selectedUnit = db.getUnits().find(u => u.id === unitId);
   const quorumOptions = selectedUnit ? [
     `Bispado - ${selectedUnit.name}`,
@@ -40,27 +41,47 @@ export default function EditSumoProfilePage({ params }: { params: Promise<{ id: 
   ] : [];
 
   function toggle(option: SumoOptionItem) {
-    setItems(prev => prev.some(r => r.code === option.code)
-      ? prev.filter(r => r.code !== option.code)
+    setItems(prev => prev.some(r => r.type === option.type && r.code === option.code)
+      ? prev.filter(r => !(r.type === option.type && r.code === option.code))
       : [...prev, { id: generateId(), ...option }]);
   }
+
   function save() {
-    saveStakeSumoProfile({
-      id: old?.id || generateId(),
-      stakeId: stake.id,
-      memberId: id,
-      responsibilities: items,
-      isAuditor: auditor,
-      reportSunday,
-      supportDate,
-      quorumType,
-      stakeLeaderId,
-      unitId,
-      createdAt: old?.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
+    setIsSaving(true);
+    try {
+      saveStakeSumoProfile({
+        id: old?.id || generateId(),
+        stakeId: stake.id,
+        memberId: id,
+        responsibilities: items,
+        isAuditor: auditor,
+        reportSunday,
+        supportDate,
+        quorumType,
+        stakeLeaderId,
+        unitId,
+        createdAt: old?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+      toast.success('Perfil atualizado com sucesso!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao salvar perfil.');
+    } finally {
+      setIsSaving(false);
+    }
   }
-  if (!member) return <Card>Membro não encontrado.</Card>;
+
+  if (!member) {
+    return (
+      <div className="space-y-4">
+        <Link href="/estaca/sumo/membros" className="text-sm">← Voltar</Link>
+        <Card className="p-6 text-on-surface">
+          <h1 className="text-xl font-semibold">Membro não encontrado</h1>
+          <p className="mt-2 text-on-surface-variant">O membro solicitado não foi localizado nesta base de dados.</p>
+        </Card>
+      </div>
+    );
+  }
   const options: SumoOptionItem[] = [...SUMO_RESPONSIBILITY_OPTIONS, ...SUMO_MORDOMIA_OPTIONS, ...SUMO_ORGANIZATION_OPTIONS];
   const leadership = getStakeLeadershipSummary(stake.id);
   const stakeLeaders: StakeLeaderOption[] = (leadership.presidency || [])
@@ -107,14 +128,14 @@ export default function EditSumoProfilePage({ params }: { params: Promise<{ id: 
  <Card>
  <h2 className="font-bold">Responsabilidades e mordomias</h2>
  <div className="grid gap-2 mt-3">
- {options.map(o=><button className="border rounded p-2 text-left" key={o.code} onClick={()=>toggle(o)}>
- {items.some(i=>i.code===o.code)?'✓ ':''}{o.label}
+ {options.map(o=><button className="border rounded p-2 text-left" key={`${o.type}_${o.code}`} onClick={()=>toggle(o)}>
+ {items.some(i=>i.type === o.type && i.code===o.code)?'✓ ':''}{o.label}
  </button>)}
  </div>
  </Card>
  <Card>
  <label><input type="checkbox" checked={auditor} onChange={e=>setAuditor(e.target.checked)}/> Participa da Auditoria da Estaca</label>
  </Card>
- <PrimaryButton onClick={save}>Salvar alterações</PrimaryButton>
+ <PrimaryButton onClick={save} isLoading={isSaving}>Salvar alterações</PrimaryButton>
  </div>
 }

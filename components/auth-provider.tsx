@@ -29,11 +29,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const storedUser = localStorage.getItem('auth_user');
       if (storedUser) {
-        setUser(JSON.parse(storedUser));
+        const parsed = JSON.parse(storedUser);
+        const account = parsed?.username ? db.getUserAccountByUsername(parsed.username) : undefined;
+        if (account && account.status === 'inactive') {
+          localStorage.removeItem('auth_user');
+          setUser(null);
+        } else {
+          setUser(parsed);
+        }
       }
     } catch (e) {
       console.error('Error loading stored user:', e);
       localStorage.removeItem('auth_user');
+      setUser(null);
     } finally {
       setIsLoading(false);
     }

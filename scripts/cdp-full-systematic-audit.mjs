@@ -677,7 +677,7 @@ async function main() {
       { path: '/estaca/sumo/conferencias/conf_demo_2026/frequencia', area: 'Sumo Conselho', role: 'estaca', name: 'Frequência da Conferência' },
       { path: '/estaca/sumo/conferencias/conf_demo_2026/programacao', area: 'Sumo Conselho', role: 'estaca', name: 'Programação da Conferência' },
       { path: '/estaca/sumo/conferencias/conf_demo_2026/resumo', area: 'Sumo Conselho', role: 'estaca', name: 'Resumo da Conferência' },
-      { path: '/estaca/sumo/conferencias/conf_demo_2026/transmisao', area: 'Sumo Conselho', role: 'estaca', name: 'Transmissão da Conferência' },
+      { path: '/estaca/sumo/conferencias/conf_demo_2026/transmissao', area: 'Sumo Conselho', role: 'estaca', name: 'Transmissão da Conferência' },
       { path: '/estaca/sumo/guia-atuacao', area: 'Sumo Conselho', role: 'estaca', name: 'Guia de Atuação' },
       { path: '/estaca/sumo/guia-atuacao/admin', area: 'Sumo Conselho', role: 'estaca', name: 'Admin do Guia de Atuação' },
       { path: '/estaca/sumo/guia-atuacao/admin/topico_1', area: 'Sumo Conselho', role: 'estaca', name: 'Editar Tópico do Guia' },

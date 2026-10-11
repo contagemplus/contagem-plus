@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
-import { Card, Input, PrimaryButton, Select, Checkbox } from '@/components/design-system';
+import { Card, Input, PrimaryButton, Select, Checkbox, toast } from '@/components/design-system';
 import { db } from '@/lib/storage';
 import { getStakeSumoProfiles, saveStakeSumoProfile, SUMO_RESPONSIBILITY_OPTIONS, SUMO_MORDOMIA_OPTIONS, SUMO_ORGANIZATION_OPTIONS } from '@/lib/services/stake-sumo-profiles';
 import { getStakeLeadershipSummary } from '@/lib/services/stake-leadership';
@@ -21,6 +21,7 @@ export default function SumoMembersPage() {
   const [quorumType,setQuorumType]=useState('');
   const [stakeLeaderId,setStakeLeaderId]=useState('');
   const [unitId,setUnitId]=useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const [,refresh]=useState(0);
 
   useEffect(()=>{},[]);
@@ -43,8 +44,8 @@ export default function SumoMembersPage() {
 
   function toggle(option:any){
     setResponsibilities(prev=>{
-      const exists=prev.some(r=>r.code===option.code);
-      if(exists) return prev.filter(r=>r.code!==option.code);
+      const exists=prev.some(r=>r.type === option.type && r.code===option.code);
+      if(exists) return prev.filter(r=>!(r.type === option.type && r.code===option.code));
       return [...prev,{id:generateId(),...option}];
     });
   }
@@ -63,23 +64,31 @@ export default function SumoMembersPage() {
 
   function save(){
     if(!selected) return;
-    const old=profiles.find(p=>p.memberId===selected);
-    const profile:StakeSumoProfile={
-      id:old?.id||generateId(),
-      stakeId:stake.id,
-      memberId:selected,
-      responsibilities,
-      isAuditor:auditor,
-      reportSunday,
-      supportDate,
-      quorumType,
-      stakeLeaderId,
-      unitId,
-      createdAt:old?.createdAt||new Date().toISOString(),
-      updatedAt:new Date().toISOString()
-    };
-    saveStakeSumoProfile(profile);
-    refresh(v=>v+1);
+    setIsSaving(true);
+    try {
+      const old=profiles.find(p=>p.memberId===selected);
+      const profile:StakeSumoProfile={
+        id:old?.id||generateId(),
+        stakeId:stake.id,
+        memberId:selected,
+        responsibilities,
+        isAuditor:auditor,
+        reportSunday,
+        supportDate,
+        quorumType,
+        stakeLeaderId,
+        unitId,
+        createdAt:old?.createdAt||new Date().toISOString(),
+        updatedAt:new Date().toISOString()
+      };
+      saveStakeSumoProfile(profile);
+      toast.success('Perfil salvo com sucesso!');
+      refresh(v=>v+1);
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao salvar perfil.');
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return <div className="space-y-6">
@@ -125,13 +134,13 @@ export default function SumoMembersPage() {
       <Input placeholder="Líder da Presidência da Estaca responsável" value={stakeLeaderId} onChange={e=>setStakeLeaderId(e.target.value)}/>
 
       <h2 className="font-bold mt-4">Responsabilidades</h2>
-      {SUMO_RESPONSIBILITY_OPTIONS.map(o=><Checkbox key={o.code} label={o.label} checked={responsibilities.some(r=>r.code===o.code)} onChange={()=>toggle(o)} />)}
+      {SUMO_RESPONSIBILITY_OPTIONS.map(o=><Checkbox key={`${o.type}_${o.code}`} label={o.label} checked={responsibilities.some(r=>r.type === o.type && r.code===o.code)} onChange={()=>toggle(o)} />)}
       <h3 className="font-semibold mt-4">Mordomias</h3>
-      {SUMO_MORDOMIA_OPTIONS.map(o=><Checkbox key={o.code} label={o.label} checked={responsibilities.some(r=>r.code===o.code)} onChange={()=>toggle(o)} />)}
+      {SUMO_MORDOMIA_OPTIONS.map(o=><Checkbox key={`${o.type}_${o.code}`} label={o.label} checked={responsibilities.some(r=>r.type === o.type && r.code===o.code)} onChange={()=>toggle(o)} />)}
       <h3 className="font-semibold mt-4">Organizações</h3>
-      {SUMO_ORGANIZATION_OPTIONS.map(o=><Checkbox key={o.code} label={o.label} checked={responsibilities.some(r=>r.code===o.code)} onChange={()=>toggle(o)} />)}
+      {SUMO_ORGANIZATION_OPTIONS.map(o=><Checkbox key={`${o.type}_${o.code}`} label={o.label} checked={responsibilities.some(r=>r.type === o.type && r.code===o.code)} onChange={()=>toggle(o)} />)}
       <Checkbox label="Participa da Auditoria da Estaca" checked={auditor} onChange={()=>setAuditor(!auditor)}/>
-      <PrimaryButton onClick={save}>Salvar perfil</PrimaryButton>
+      <PrimaryButton onClick={save} isLoading={isSaving}>Salvar perfil</PrimaryButton>
     </Card>}
   </div>
 }

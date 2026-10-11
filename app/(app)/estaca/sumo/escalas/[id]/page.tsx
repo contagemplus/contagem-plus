@@ -11,7 +11,17 @@ export default function ScheduleDetailPage({ params }: { params: Promise<{ id: s
   const { stake } = useStakeScope();
   const data = stake ? getStakeSpeakingScheduleDetails(stake.id, id) : null;
 
- if(!data) return <div className="p-4">Programação não encontrada.</div>;
+  if (!data) {
+    return (
+      <div className="space-y-4">
+        <Link href="/estaca/sumo/escalas" className="text-sm">← Voltar para escalas</Link>
+        <Card className="p-6 text-on-surface">
+          <h1 className="text-xl font-semibold">Programação não encontrada</h1>
+          <p className="mt-2 text-on-surface-variant">A programação de escala solicitada não foi encontrada ou não pertence a esta estaca.</p>
+        </Card>
+      </div>
+    );
+  }
 
  const program=data.program;
 
