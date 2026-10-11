@@ -149,7 +149,7 @@ export default function Login() {
         {/* ========================================================================= */}
         {/* HERO / BANNER (ÁREA ONDE UMA IMAGEM PODERÁ SER INSERIDA POSTERIORMENTE)   */}
         {/* ========================================================================= */}
-        <div className="relative w-full md:w-5/12 bg-gradient-to-br from-[#01575a] via-[#026c70] to-[#003638] text-white p-6 sm:p-8 md:p-10 flex flex-col justify-between overflow-hidden">
+        <div className="relative w-full md:w-5/12 bg-gradient-to-br from-[#01575a] via-[#026c70] to-[#003638] text-white p-4 sm:p-6 md:p-8 lg:p-10 flex flex-col justify-between overflow-hidden">
           
           {/* Espaço reservado para imagem de fundo personalizada */}
           {/* Para inserir uma imagem no futuro, descomente a tag <img> abaixo ou configure o background: */}
@@ -166,7 +166,7 @@ export default function Login() {
           <div className="absolute -bottom-16 -left-16 w-56 h-56 rounded-full bg-teal-400/15 blur-3xl pointer-events-none" />
 
           {/* Conteúdo do Banner */}
-          <div className="relative z-10 space-y-6">
+          <div className="relative z-10 space-y-4 sm:space-y-6">
             {/* Logo Marca estilizada (modelo similar ao 'Inter' do exemplo) */}
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center p-1.5 shadow-sm">
@@ -223,18 +223,18 @@ export default function Login() {
         {/* ========================================================================= */}
         {/* FORMULÁRIO DE AUTENTICAÇÃO                                               */}
         {/* ========================================================================= */}
-        <div className="w-full md:w-7/12 p-6 sm:p-8 md:p-10 bg-surface flex flex-col justify-between">
+        <div className="w-full md:w-7/12 p-4 sm:p-6 md:p-8 lg:p-10 bg-surface flex flex-col justify-between">
           {step === 'credentials' ? (
             <div>
               {/* Título e subtítulo */}
               <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">
                 Entrar
               </h1>
-              <p className="text-sm text-on-surface-variant mt-1.5 mb-6">
+              <p className="text-sm text-on-surface-variant mt-1.5 mb-4 sm:mb-6">
                 Informe suas credenciais para acessar o ambiente Contagem+.
               </p>
 
-              <form onSubmit={handleLogin} noValidate className="space-y-5">
+              <form onSubmit={handleLogin} noValidate className="space-y-4 sm:space-y-5">
                 {/* Alerta de erro com visual suave */}
                 {error && (
                   <div 
