@@ -38,22 +38,35 @@ export default function RootLayout({
               window.addEventListener('error', function(event) {
                 var msg = event && (event.message || (event.error && event.error.message));
                 if (msg && /Loading chunk|ChunkLoadError/i.test(msg)) {
-                  console.warn('ChunkLoadError detectado, recarregando bundles mais recentes...', msg);
-                  window.location.reload();
+                  var lastReload = sessionStorage.getItem('contagem_chunk_reload');
+                  var now = Date.now();
+                  if (!lastReload || (now - parseInt(lastReload, 10)) > 15000) {
+                    sessionStorage.setItem('contagem_chunk_reload', String(now));
+                    console.warn('ChunkLoadError detectado, recarregando bundles mais recentes...', msg);
+                    window.location.reload();
+                  }
                 }
               });
               
               if ('serviceWorker' in navigator) {
-                window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js').then(
-                    function(registration) {
-                      console.log('ServiceWorker registration successful with scope: ', registration.scope);
-                    },
-                    function(err) {
-                      console.log('ServiceWorker registration failed: ', err);
+                if (${process.env.NODE_ENV !== 'production'}) {
+                  navigator.serviceWorker.getRegistrations().then(function(regs) {
+                    for (var i = 0; i < regs.length; i++) {
+                      regs[i].unregister();
                     }
-                  );
-                });
+                  });
+                } else {
+                  window.addEventListener('load', function() {
+                    navigator.serviceWorker.register('/sw.js').then(
+                      function(registration) {
+                        console.log('ServiceWorker registration successful with scope: ', registration.scope);
+                      },
+                      function(err) {
+                        console.log('ServiceWorker registration failed: ', err);
+                      }
+                    );
+                  });
+                }
               }
             `,
           }}

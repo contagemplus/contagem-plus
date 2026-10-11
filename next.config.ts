@@ -18,6 +18,11 @@ const nextConfig: NextConfig = {
   devIndicators: {
     position: 'top-right',
   },
+  allowedDevOrigins: [
+    '192.168.15.11',
+    'localhost',
+    '127.0.0.1',
+  ],
   output: 'standalone',
 };
 

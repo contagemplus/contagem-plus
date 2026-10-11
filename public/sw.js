@@ -36,8 +36,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Ignorar rotas de API se houver (o app é client-side, mas para garantir)
-  if (event.request.url.includes('/api/')) {
+  // Ignorar rotas internas do Next.js (chunks, HMR, assets dinâmicos) e rotas de API
+  if (event.request.url.includes('/_next/') || event.request.url.includes('/api/')) {
     return;
   }
 
