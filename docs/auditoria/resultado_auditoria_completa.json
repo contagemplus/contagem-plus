@@ -1,0 +1,2703 @@
+{
+  "timestamp": "2026-10-10T18:19:44.870Z",
+  "viewportsTested": [
+    {
+      "name": "Mobile Compact",
+      "width": 360,
+      "height": 800
+    },
+    {
+      "name": "Mobile Standard",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "Mobile Pro Max",
+      "width": 430,
+      "height": 932
+    },
+    {
+      "name": "Tablet iPad",
+      "width": 768,
+      "height": 1024
+    },
+    {
+      "name": "Desktop HD",
+      "width": 1440,
+      "height": 900
+    }
+  ],
+  "knownIssues": {
+    "devIndicator": {
+      "description": "Botão flutuante de depuração (Turbopack Dev Indicator do Next.js 16) sobrepondo BottomNav",
+      "detected": true,
+      "analysis": "O Turbopack dev indicator (ícone de raio ⚡ do Next.js) é renderizado no canto inferior esquerdo com z-index alto. Em resoluções móveis (360x800 a 430x932), suas coordenadas colidem com o primeiro item do BottomNav (\"Início\"). Esse botão não existe no build de produção, mas prejudica o desenvolvimento móvel.",
+      "navBounds": null,
+      "firstItemBounds": null,
+      "resolutionProposed": "Configurar devIndicators: { position: \"top-right\" } no next.config.ts durante desenvolvimento para desobstruir a barra de navegação inferior sem desativar ferramentas."
+    },
+    "loginMargins": {
+      "description": "Margens laterais no Login mobile",
+      "analysis360": {
+        "windowWidth": 360,
+        "mainPadding": {
+          "left": "12px",
+          "right": "12px"
+        },
+        "cardRect": {
+          "left": 12,
+          "right": 12,
+          "width": 336
+        },
+        "bannerPadding": {
+          "left": "24px",
+          "right": "24px"
+        },
+        "formPadding": {
+          "left": "24px",
+          "right": "24px"
+        },
+        "inputMargins": {
+          "left": 37,
+          "right": 37
+        },
+        "hasHorizontalScroll": false
+      },
+      "analysis390": {
+        "windowWidth": 390,
+        "cardLeft": 12,
+        "cardRight": 12,
+        "hasHorizontalScroll": false
+      },
+      "findings": "O container principal possui p-3 sm:p-4 md:p-6 e o card interno possui w-full max-w-md. Em 360px a margem externa esquerda é idêntica à direita (12px), mantendo centralização geométrica perfeita. Contudo, internamente o banner superior possui p-6 (24px) e o formulário possui p-6 (24px), o que em telas estreitas de 360px consome 48px de área horizontal útil em cada bloco, fazendo com que inputs fiquem comprimidos (288px de largura) e gerando percepção visual de espaço excessivo nas bordas internas comparado às margens externas estreitas (12px).",
+      "recommendation": "Ajustar no mobile para p-4 ou p-5 em vez de p-6 no banner e no formulário em telas menores que 400px para maximizar área de toque e equilibrar a proporção visual externa/interna."
+    }
+  },
+  "functionalFlows": [
+    {
+      "flow": "Pesquisa e Filtros de Membros",
+      "route": "/unidade/membros",
+      "status": "PASS",
+      "details": {
+        "success": true,
+        "initialItems": 60,
+        "filteredItems": 60,
+        "restoredItems": 60,
+        "filterWorked": true,
+        "restoredWorked": true
+      }
+    },
+    {
+      "flow": "Alternância de Abas e Indicadores",
+      "route": "/unidade/dados",
+      "status": "PASS",
+      "details": {
+        "tabsFound": 14,
+        "tabNames": [
+          "more_vert",
+          "download\nExportar",
+          "info",
+          "Total",
+          "Membros"
+        ],
+        "clickedTabs": 1,
+        "contentChanged": true
+      }
+    },
+    {
+      "flow": "Formulário de Nova Ata Sacramental",
+      "route": "/unidade/atas/nova",
+      "status": "PASS",
+      "details": {
+        "inputsCount": 4,
+        "buttonsCount": 16,
+        "hasSaveButton": true,
+        "hasBackButton": true,
+        "formTitle": "Registrar Nova Ata"
+      }
+    },
+    {
+      "flow": "Visualização e Interação com Famílias",
+      "route": "/unidade/membros/familias",
+      "status": "PASS",
+      "details": {
+        "cardsCount": 8,
+        "hasFamilyData": true,
+        "canInteract": true
+      }
+    },
+    {
+      "flow": "Persistência no LocalStorage após Reload",
+      "route": "/unidade/membros",
+      "status": "PASS",
+      "details": {
+        "write": {
+          "written": true,
+          "totalMembers": 703
+        },
+        "verify": {
+          "persisted": true,
+          "totalMembers": 702
+        }
+      }
+    }
+  ],
+  "pagesAudit": [
+    {
+      "path": "/unidade/dashboard",
+      "area": "Unidade",
+      "name": "Dashboard da Unidade",
+      "status": "RENDERED_OK",
+      "navDurationMs": 479,
+      "domTitle": "Contagem+",
+      "h1": "Visão Geral",
+      "cardsCount": 8,
+      "buttonsCount": 3,
+      "bodyLength": 970,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/membros",
+      "area": "Unidade",
+      "name": "Lista de Membros",
+      "status": "FAIL_LOAD",
+      "navDurationMs": 9087,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 0,
+      "buttonsCount": 0,
+      "bodyLength": 0,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": [
+        "Página não completou carregamento ou permaneceu em branco"
+      ]
+    },
+    {
+      "path": "/unidade/membros/m1",
+      "area": "Unidade",
+      "name": "Perfil do Membro",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1782,
+      "domTitle": "Contagem+",
+      "h1": "Editar pessoa",
+      "cardsCount": 17,
+      "buttonsCount": 3,
+      "bodyLength": 1013,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/membros/m1/historico",
+      "area": "Unidade",
+      "name": "Histórico do Membro",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1730,
+      "domTitle": "Contagem+",
+      "h1": "Daniel Alves",
+      "cardsCount": 7,
+      "buttonsCount": 1,
+      "bodyLength": 752,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/membros/chamados",
+      "area": "Unidade",
+      "name": "Chamados e Liderança",
+      "status": "RENDERED_OK",
+      "navDurationMs": 944,
+      "domTitle": "Contagem+",
+      "h1": "Chamados da Unidade",
+      "cardsCount": 48,
+      "buttonsCount": 25,
+      "bodyLength": 1954,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/membros/familias",
+      "area": "Unidade",
+      "name": "Famílias da Unidade",
+      "status": "RENDERED_OK",
+      "navDurationMs": 501,
+      "domTitle": "Contagem+",
+      "h1": "Famílias",
+      "cardsCount": 8,
+      "buttonsCount": 5,
+      "bodyLength": 973,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/frequencia",
+      "area": "Unidade",
+      "name": "Frequência Dominical",
+      "status": "RENDERED_OK",
+      "navDurationMs": 522,
+      "domTitle": "Contagem+",
+      "h1": "Histórico de Frequência",
+      "cardsCount": 8,
+      "buttonsCount": 4,
+      "bodyLength": 538,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/frequencia/s_u1_0",
+      "area": "Unidade",
+      "name": "Lançamento de Frequência",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1786,
+      "domTitle": "Contagem+",
+      "h1": "Editar Frequência",
+      "cardsCount": 39,
+      "buttonsCount": 9,
+      "bodyLength": 1322,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/frequencia/s_u1_0/detalhes",
+      "area": "Unidade",
+      "name": "Detalhes da Frequência",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2347,
+      "domTitle": "Contagem+",
+      "h1": "Detalhes da Frequência",
+      "cardsCount": 6,
+      "buttonsCount": 6,
+      "bodyLength": 364,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/dados",
+      "area": "Unidade",
+      "name": "Dados e Indicadores",
+      "status": "FAIL_LOAD",
+      "navDurationMs": 9109,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 0,
+      "buttonsCount": 0,
+      "bodyLength": 0,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": [
+        "Página não completou carregamento ou permaneceu em branco"
+      ]
+    },
+    {
+      "path": "/unidade/atas",
+      "area": "Unidade",
+      "name": "Atas Sacramentais",
+      "status": "RENDERED_OK",
+      "navDurationMs": 959,
+      "domTitle": "Contagem+",
+      "h1": "Atas da Reunião Sacramental",
+      "cardsCount": 12,
+      "buttonsCount": 7,
+      "bodyLength": 1216,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/atas/nova",
+      "area": "Unidade",
+      "name": "Nova Ata Sacramental",
+      "status": "FAIL_LOAD",
+      "navDurationMs": 9160,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 0,
+      "buttonsCount": 0,
+      "bodyLength": 0,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": [
+        "Página não completou carregamento ou permaneceu em branco"
+      ]
+    },
+    {
+      "path": "/unidade/atas/s_u1_0",
+      "area": "Unidade",
+      "name": "Visualizar Ata",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2718,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 2,
+      "buttonsCount": 2,
+      "bodyLength": 245,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/atas/s_u1_0/editar",
+      "area": "Unidade",
+      "name": "Editar Ata",
+      "status": "FAIL_LOAD",
+      "navDurationMs": 10438,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 0,
+      "buttonsCount": 1,
+      "bodyLength": 106,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": [
+        "Página não completou carregamento ou permaneceu em branco"
+      ]
+    },
+    {
+      "path": "/unidade/perfil",
+      "area": "Unidade",
+      "name": "Perfil da Unidade",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1116,
+      "domTitle": "Perfil da Unidade | Contagem+",
+      "h1": "Perfil da Unidade",
+      "cardsCount": 9,
+      "buttonsCount": 3,
+      "bodyLength": 1351,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/unidade/perfil/editar",
+      "area": "Unidade",
+      "name": "Editar Perfil da Unidade",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1043,
+      "domTitle": "Editar Perfil da Unidade - Contagem+",
+      "h1": "Editar Perfil",
+      "cardsCount": 92,
+      "buttonsCount": 9,
+      "bodyLength": 2575,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca",
+      "area": "Estaca",
+      "name": "Redirecionamento Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 937,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 0,
+      "buttonsCount": 1,
+      "bodyLength": 113,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/inicio",
+      "area": "Estaca",
+      "name": "Início da Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 509,
+      "domTitle": "Contagem+",
+      "h1": "Estaca Contagem",
+      "cardsCount": 21,
+      "buttonsCount": 1,
+      "bodyLength": 1665,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/dashboard",
+      "area": "Estaca",
+      "name": "Dashboard da Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1115,
+      "domTitle": "Contagem+",
+      "h1": "Estaca Contagem",
+      "cardsCount": 21,
+      "buttonsCount": 1,
+      "bodyLength": 1665,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/dados",
+      "area": "Estaca",
+      "name": "Dados Consolidados da Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1026,
+      "domTitle": "Contagem+",
+      "h1": "DADOS",
+      "cardsCount": 1,
+      "buttonsCount": 1,
+      "bodyLength": 291,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/unidades",
+      "area": "Estaca",
+      "name": "Lista Geral de Unidades",
+      "status": "RENDERED_OK",
+      "navDurationMs": 932,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 0,
+      "buttonsCount": 1,
+      "bodyLength": 113,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conta",
+      "area": "Estaca",
+      "name": "Minha Conta de Usuário",
+      "status": "RENDERED_OK",
+      "navDurationMs": 898,
+      "domTitle": "Contagem+",
+      "h1": "Minha Conta",
+      "cardsCount": 2,
+      "buttonsCount": 2,
+      "bodyLength": 291,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/inicio/unidades/u1",
+      "area": "Estaca",
+      "name": "Visão da Unidade pela Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2194,
+      "domTitle": "Contagem+",
+      "h1": "Ala Barreiro",
+      "cardsCount": 21,
+      "buttonsCount": 1,
+      "bodyLength": 2017,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/inicio/unidades/u1/perfil",
+      "area": "Estaca",
+      "name": "Perfil da Unidade pela Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1590,
+      "domTitle": "Contagem+",
+      "h1": "Ala Barreiro",
+      "cardsCount": 18,
+      "buttonsCount": 1,
+      "bodyLength": 1503,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao",
+      "area": "Estaca",
+      "name": "Painel de Gestão da Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 495,
+      "domTitle": "Gestão da Estaca · Contagem+",
+      "h1": "Gestão",
+      "cardsCount": 18,
+      "buttonsCount": 1,
+      "bodyLength": 772,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/unidades",
+      "area": "Estaca",
+      "name": "Gestão de Unidades",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1040,
+      "domTitle": "Contagem+",
+      "h1": "Unidades da Estaca",
+      "cardsCount": 41,
+      "buttonsCount": 14,
+      "bodyLength": 1839,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/unidades/u1",
+      "area": "Estaca",
+      "name": "Gerenciar Unidade",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2049,
+      "domTitle": "Contagem+",
+      "h1": "Ala Barreiro",
+      "cardsCount": 11,
+      "buttonsCount": 6,
+      "bodyLength": 463,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/unidades/reorganizar",
+      "area": "Estaca",
+      "name": "Reorganização de Unidades",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1333,
+      "domTitle": "Contagem+",
+      "h1": "Reorganizar Unidades em Lote",
+      "cardsCount": 16,
+      "buttonsCount": 11,
+      "bodyLength": 1562,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/unidades/reorganizacoes",
+      "area": "Estaca",
+      "name": "Histórico de Reorganizações",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1214,
+      "domTitle": "Contagem+",
+      "h1": "Histórico de Reorganizações de Unidades",
+      "cardsCount": 8,
+      "buttonsCount": 5,
+      "bodyLength": 922,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/contas",
+      "area": "Estaca",
+      "name": "Gestão de Contas",
+      "status": "RENDERED_OK",
+      "navDurationMs": 916,
+      "domTitle": "Contagem+",
+      "h1": "Gerenciamento de Contas",
+      "cardsCount": 15,
+      "buttonsCount": 4,
+      "bodyLength": 991,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/contas/novo",
+      "area": "Estaca",
+      "name": "Criar Nova Conta",
+      "status": "RENDERED_OK",
+      "navDurationMs": 951,
+      "domTitle": "Contagem+",
+      "h1": "Adicionar Novo Usuário",
+      "cardsCount": 2,
+      "buttonsCount": 2,
+      "bodyLength": 279,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/contas/editar",
+      "area": "Estaca",
+      "name": "Editar Contas de Usuário",
+      "status": "RENDERED_OK",
+      "navDurationMs": 958,
+      "domTitle": "Contagem+",
+      "h1": "Editar Usuário Existente",
+      "cardsCount": 3,
+      "buttonsCount": 2,
+      "bodyLength": 578,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/contas/recuperar",
+      "area": "Estaca",
+      "name": "Recuperação de Contas",
+      "status": "RENDERED_OK",
+      "navDurationMs": 929,
+      "domTitle": "Contagem+",
+      "h1": "Recuperação de Acesso e Senha",
+      "cardsCount": 2,
+      "buttonsCount": 1,
+      "bodyLength": 417,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/gestao/frequencia-retroativa",
+      "area": "Estaca",
+      "name": "Frequência Retroativa",
+      "status": "RENDERED_OK",
+      "navDurationMs": 947,
+      "domTitle": "Contagem+",
+      "h1": "Frequência Retroativa",
+      "cardsCount": 5,
+      "buttonsCount": 2,
+      "bodyLength": 425,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo",
+      "area": "Sumo Conselho",
+      "name": "Painel do Sumo Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1469,
+      "domTitle": "Contagem+",
+      "h1": "Conselho da Estaca",
+      "cardsCount": 23,
+      "buttonsCount": 3,
+      "bodyLength": 1885,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/membros",
+      "area": "Sumo Conselho",
+      "name": "Membros do Sumo Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1079,
+      "domTitle": "Contagem+",
+      "h1": "Membros do Conselho da Estaca",
+      "cardsCount": 3,
+      "buttonsCount": 1,
+      "bodyLength": 334,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/membros/m1",
+      "area": "Sumo Conselho",
+      "name": "Perfil do Membro do Sumo",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1762,
+      "domTitle": "Contagem+",
+      "h1": "Daniel Alves",
+      "cardsCount": 3,
+      "buttonsCount": 1,
+      "bodyLength": 470,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/membros/m1/editar",
+      "area": "Sumo Conselho",
+      "name": "Editar Membro do Sumo",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1535,
+      "domTitle": "Contagem+",
+      "h1": "Editar perfil do Conselho da Estaca",
+      "cardsCount": 5,
+      "buttonsCount": 43,
+      "bodyLength": 1431,
+      "errorsCount": 4,
+      "errors": [
+        "Encountered two children with the same key, `%s`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version. sociedade_de_socorro",
+        "Encountered two children with the same key, `%s`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version. prim_ria",
+        "Encountered two children with the same key, `%s`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version. escola_dominical"
+      ],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": [
+        "4 erro(s) de console/exceção detectado(s)"
+      ]
+    },
+    {
+      "path": "/estaca/sumo/lideranca",
+      "area": "Sumo Conselho",
+      "name": "Liderança e Organizações",
+      "status": "RENDERED_OK",
+      "navDurationMs": 995,
+      "domTitle": "Contagem+",
+      "h1": "Liderança da Estaca",
+      "cardsCount": 14,
+      "buttonsCount": 14,
+      "bodyLength": 1199,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/mordomias",
+      "area": "Sumo Conselho",
+      "name": "Mordomias e Designações",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1100,
+      "domTitle": "Contagem+",
+      "h1": "Mordomias e Acompanhamento",
+      "cardsCount": 7,
+      "buttonsCount": 4,
+      "bodyLength": 819,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/mapa-responsabilidades",
+      "area": "Sumo Conselho",
+      "name": "Mapa de Responsabilidades",
+      "status": "RENDERED_OK",
+      "navDurationMs": 885,
+      "domTitle": "Contagem+",
+      "h1": "Responsabilidades do Conselho",
+      "cardsCount": 1,
+      "buttonsCount": 1,
+      "bodyLength": 242,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/indicadores-responsabilidades",
+      "area": "Sumo Conselho",
+      "name": "Indicadores de Responsabilidades",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1193,
+      "domTitle": "Contagem+",
+      "h1": "Responsabilidades e Indicadores",
+      "cardsCount": 3,
+      "buttonsCount": 1,
+      "bodyLength": 431,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/responsabilidades/resp_1",
+      "area": "Sumo Conselho",
+      "name": "Detalhes da Responsabilidade",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1930,
+      "domTitle": "Contagem+",
+      "h1": "Responsabilidade do Conselho",
+      "cardsCount": 2,
+      "buttonsCount": 1,
+      "bodyLength": 358,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/escalas",
+      "area": "Sumo Conselho",
+      "name": "Escalas de Discursantes",
+      "status": "RENDERED_OK",
+      "navDurationMs": 958,
+      "domTitle": "Contagem+",
+      "h1": "Escalas de 4º Domingo",
+      "cardsCount": 3,
+      "buttonsCount": 2,
+      "bodyLength": 322,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/escalas/nova",
+      "area": "Sumo Conselho",
+      "name": "Nova Escala",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1004,
+      "domTitle": "Contagem+",
+      "h1": "Nova escala de 4º Domingo",
+      "cardsCount": 3,
+      "buttonsCount": 2,
+      "bodyLength": 168,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/escalas/sched_demo_1",
+      "area": "Sumo Conselho",
+      "name": "Visualizar Escala",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2716,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 2,
+      "buttonsCount": 1,
+      "bodyLength": 145,
+      "errorsCount": 3,
+      "errors": [
+        "%o\n\n%s Error: Programação não encontrada.\n    at getStakeSpeakingScheduleDetails (http://localhost:3000/_next/static/chunks/_1j8jql7n9n22b._.js:361:56)\n    at ScheduleDetailPage (http://localhost:3000/_next/static/chunks/_1j8jql7n9n22b._.js:28:202)\n    at Object.react_stack_bottom_frame (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:15013:24)\n    at renderWithHooks (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:4451:24)\n    at updateFunctionComponent (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:5923:21)\n    at beginWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:6549:24)\n    at runWithFiberInDEV (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:777:74)\n    at performUnitOfWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9440:97)\n    at workLoopSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9334:40)\n    at renderRootSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9318:13)\n    at performWorkOnRoot (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:8984:47)\n    at performWorkOnRootViaSchedulerTask (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:10140:9)\n    at MessagePort.performWorkUntilDeadline (http://localhost:3000/_next/static/chunks/node_modules_next_dist_compiled_1amofcmz--cdp._.js:1864:64) The above error occurred in the <ScheduleDetailPage> component. It was handled by the <ErrorBoundaryHandler> error boundary.",
+        "Error: Programação não encontrada.\n    at getStakeSpeakingScheduleDetails (http://localhost:3000/_next/static/chunks/_1j8jql7n9n22b._.js:361:56)\n    at ScheduleDetailPage (http://localhost:3000/_next/static/chunks/_1j8jql7n9n22b._.js:28:202)\n    at Object.react_stack_bottom_frame (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:15013:24)\n    at renderWithHooks (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:4451:24)\n    at updateFunctionComponent (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:5923:21)\n    at beginWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:6549:24)\n    at runWithFiberInDEV (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:777:74)\n    at performUnitOfWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9440:97)\n    at workLoopSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9334:40)\n    at renderRootSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9318:13)\n    at performWorkOnRoot (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:8984:47)\n    at performWorkOnRootViaSchedulerTask (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:10140:9)\n    at MessagePort.performWorkUntilDeadline (http://localhost:3000/_next/static/chunks/node_modules_next_dist_compiled_1amofcmz--cdp._.js:1864:64)",
+        "Error: Programação não encontrada.\n    at getStakeSpeakingScheduleDetails (http://localhost:3000/_next/static/chunks/_1j8jql7n9n22b._.js:361:56)\n    at ScheduleDetailPage (http://localhost:3000/_next/static/chunks/_1j8jql7n9n22b._.js:28:202)\n    at Object.react_stack_bottom_frame (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:15013:24)\n    at renderWithHooks (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:4451:24)\n    at updateFunctionComponent (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:5923:21)\n    at beginWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:6549:24)\n    at runWithFiberInDEV (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:777:74)\n    at performUnitOfWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9440:97)\n    at workLoopSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9334:40)\n    at renderRootSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9318:13)\n    at performWorkOnRoot (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:8984:47)\n    at performWorkOnRootViaSchedulerTask (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:10140:9)\n    at MessagePort.performWorkUntilDeadline (http://localhost:3000/_next/static/chunks/node_modules_next_dist_compiled_1amofcmz--cdp._.js:1864:64)"
+      ],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": [
+        "3 erro(s) de console/exceção detectado(s)"
+      ]
+    },
+    {
+      "path": "/estaca/sumo/escalas/sched_demo_1/editar",
+      "area": "Sumo Conselho",
+      "name": "Editar Escala",
+      "status": "RENDERED_OK",
+      "navDurationMs": 3670,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 2,
+      "buttonsCount": 1,
+      "bodyLength": 145,
+      "errorsCount": 3,
+      "errors": [
+        "%o\n\n%s Error: Programação não encontrada.\n    at getStakeSpeakingScheduleDetails (http://localhost:3000/_next/static/chunks/_1404ir599dy_3._.js:1230:56)\n    at EditSchedulePage (http://localhost:3000/_next/static/chunks/_1404ir599dy_3._.js:37:205)\n    at Object.react_stack_bottom_frame (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:15013:24)\n    at renderWithHooks (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:4451:24)\n    at updateFunctionComponent (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:5923:21)\n    at beginWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:6549:24)\n    at runWithFiberInDEV (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:777:74)\n    at performUnitOfWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9440:97)\n    at workLoopSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9334:40)\n    at renderRootSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9318:13)\n    at performWorkOnRoot (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:8984:47)\n    at performWorkOnRootViaSchedulerTask (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:10140:9)\n    at MessagePort.performWorkUntilDeadline (http://localhost:3000/_next/static/chunks/node_modules_next_dist_compiled_1amofcmz--cdp._.js:1864:64) The above error occurred in the <EditSchedulePage> component. It was handled by the <ErrorBoundaryHandler> error boundary.",
+        "Error: Programação não encontrada.\n    at getStakeSpeakingScheduleDetails (http://localhost:3000/_next/static/chunks/_1404ir599dy_3._.js:1230:56)\n    at EditSchedulePage (http://localhost:3000/_next/static/chunks/_1404ir599dy_3._.js:37:205)\n    at Object.react_stack_bottom_frame (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:15013:24)\n    at renderWithHooks (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:4451:24)\n    at updateFunctionComponent (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:5923:21)\n    at beginWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:6549:24)\n    at runWithFiberInDEV (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:777:74)\n    at performUnitOfWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9440:97)\n    at workLoopSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9334:40)\n    at renderRootSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9318:13)\n    at performWorkOnRoot (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:8984:47)\n    at performWorkOnRootViaSchedulerTask (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:10140:9)\n    at MessagePort.performWorkUntilDeadline (http://localhost:3000/_next/static/chunks/node_modules_next_dist_compiled_1amofcmz--cdp._.js:1864:64)",
+        "Error: Programação não encontrada.\n    at getStakeSpeakingScheduleDetails (http://localhost:3000/_next/static/chunks/_1404ir599dy_3._.js:1230:56)\n    at EditSchedulePage (http://localhost:3000/_next/static/chunks/_1404ir599dy_3._.js:37:205)\n    at Object.react_stack_bottom_frame (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:15013:24)\n    at renderWithHooks (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:4451:24)\n    at updateFunctionComponent (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:5923:21)\n    at beginWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:6549:24)\n    at runWithFiberInDEV (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:777:74)\n    at performUnitOfWork (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9440:97)\n    at workLoopSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9334:40)\n    at renderRootSync (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:9318:13)\n    at performWorkOnRoot (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:8984:47)\n    at performWorkOnRootViaSchedulerTask (http://localhost:3000/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js:10140:9)\n    at MessagePort.performWorkUntilDeadline (http://localhost:3000/_next/static/chunks/node_modules_next_dist_compiled_1amofcmz--cdp._.js:1864:64)"
+      ],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": [
+        "3 erro(s) de console/exceção detectado(s)"
+      ]
+    },
+    {
+      "path": "/estaca/sumo/reunioes",
+      "area": "Sumo Conselho",
+      "name": "Reuniões de Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2508,
+      "domTitle": "Contagem+",
+      "h1": "Reuniões do Sumo Conselho",
+      "cardsCount": 14,
+      "buttonsCount": 4,
+      "bodyLength": 922,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/coordenacao-missionaria",
+      "area": "Sumo Conselho",
+      "name": "Coordenação Missionária",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1384,
+      "domTitle": "Contagem+",
+      "h1": "Coordenação Missionária",
+      "cardsCount": 8,
+      "buttonsCount": 3,
+      "bodyLength": 1740,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/conferencias",
+      "area": "Sumo Conselho",
+      "name": "Conferências de Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1257,
+      "domTitle": "Contagem+",
+      "h1": "Conferências da Estaca",
+      "cardsCount": 7,
+      "buttonsCount": 2,
+      "bodyLength": 590,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/conferencias/nova",
+      "area": "Sumo Conselho",
+      "name": "Nova Conferência de Estaca",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1300,
+      "domTitle": "Contagem+",
+      "h1": "Nova Conferência da Estaca",
+      "cardsCount": 2,
+      "buttonsCount": 2,
+      "bodyLength": 156,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/conferencias/conf_demo_2026",
+      "area": "Sumo Conselho",
+      "name": "Detalhes da Conferência",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2086,
+      "domTitle": "Contagem+",
+      "h1": "Conferência da Estaca Outubro 2026",
+      "cardsCount": 14,
+      "buttonsCount": 2,
+      "bodyLength": 758,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/conferencias/conf_demo_2026/gerenciar",
+      "area": "Sumo Conselho",
+      "name": "Gerenciar Conferência",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1661,
+      "domTitle": "Contagem+",
+      "h1": "Gerenciar conferência",
+      "cardsCount": 25,
+      "buttonsCount": 8,
+      "bodyLength": 1004,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/conferencias/conf_demo_2026/frequencia",
+      "area": "Sumo Conselho",
+      "name": "Frequência da Conferência",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1618,
+      "domTitle": "Contagem+",
+      "h1": "Frequência da Conferência",
+      "cardsCount": 3,
+      "buttonsCount": 7,
+      "bodyLength": 428,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/conferencias/conf_demo_2026/programacao",
+      "area": "Sumo Conselho",
+      "name": "Programação da Conferência",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1399,
+      "domTitle": "Contagem+",
+      "h1": "Programação da Conferência",
+      "cardsCount": 2,
+      "buttonsCount": 1,
+      "bodyLength": 314,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/conferencias/conf_demo_2026/resumo",
+      "area": "Sumo Conselho",
+      "name": "Resumo da Conferência",
+      "status": "RENDERED_OK",
+      "navDurationMs": 6112,
+      "domTitle": "Contagem+",
+      "h1": "Conferência da Estaca Outubro 2026",
+      "cardsCount": 5,
+      "buttonsCount": 1,
+      "bodyLength": 547,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/conferencias/conf_demo_2026/transmisao",
+      "area": "Sumo Conselho",
+      "name": "Transmissão da Conferência",
+      "status": "RENDERED_OK",
+      "navDurationMs": 3937,
+      "domTitle": "Contagem+",
+      "h1": "Unidades por transmissão",
+      "cardsCount": 2,
+      "buttonsCount": 2,
+      "bodyLength": 429,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/guia-atuacao",
+      "area": "Sumo Conselho",
+      "name": "Guia de Atuação",
+      "status": "RENDERED_OK",
+      "navDurationMs": 5179,
+      "domTitle": "Contagem+",
+      "h1": "Meu Guia de Atuação",
+      "cardsCount": 5,
+      "buttonsCount": 1,
+      "bodyLength": 485,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/guia-atuacao/admin",
+      "area": "Sumo Conselho",
+      "name": "Admin do Guia de Atuação",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1142,
+      "domTitle": "Contagem+",
+      "h1": "Administração do Guia de Atuação",
+      "cardsCount": 0,
+      "buttonsCount": 1,
+      "bodyLength": 1499,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/sumo/guia-atuacao/admin/topico_1",
+      "area": "Sumo Conselho",
+      "name": "Editar Tópico do Guia",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1875,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 0,
+      "buttonsCount": 1,
+      "bodyLength": 136,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conselho",
+      "area": "Conselho da Estaca",
+      "name": "Painel do Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1457,
+      "domTitle": "Contagem+",
+      "h1": "Conselho",
+      "cardsCount": 85,
+      "buttonsCount": 5,
+      "bodyLength": 11365,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conselho/bases",
+      "area": "Conselho da Estaca",
+      "name": "Bases do Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1407,
+      "domTitle": "Contagem+",
+      "h1": "Bases de responsabilidades",
+      "cardsCount": 4,
+      "buttonsCount": 1,
+      "bodyLength": 698,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conselho/historico-unidades",
+      "area": "Conselho da Estaca",
+      "name": "Histórico de Unidades do Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 948,
+      "domTitle": "Contagem+",
+      "h1": "Histórico de acompanhamento",
+      "cardsCount": 1,
+      "buttonsCount": 1,
+      "bodyLength": 365,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conselho/conferencias",
+      "area": "Conselho da Estaca",
+      "name": "Conferências do Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1225,
+      "domTitle": "Contagem+",
+      "h1": "Conferências da Estaca",
+      "cardsCount": 30,
+      "buttonsCount": 1,
+      "bodyLength": 1967,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conselho/conferencias/historico",
+      "area": "Conselho da Estaca",
+      "name": "Histórico de Conferências do Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1033,
+      "domTitle": "Contagem+",
+      "h1": "Histórico de Conferências",
+      "cardsCount": 1,
+      "buttonsCount": 1,
+      "bodyLength": 208,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conselho/guia",
+      "area": "Conselho da Estaca",
+      "name": "Guia do Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1156,
+      "domTitle": "Contagem+",
+      "h1": "Guia de Atuação",
+      "cardsCount": 5,
+      "buttonsCount": 1,
+      "bodyLength": 825,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conselho/membros",
+      "area": "Conselho da Estaca",
+      "name": "Membros do Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 1190,
+      "domTitle": "Contagem+",
+      "h1": "Membros do Conselho",
+      "cardsCount": 3,
+      "buttonsCount": 1,
+      "bodyLength": 804,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/estaca/conselho/membros/m1",
+      "area": "Conselho da Estaca",
+      "name": "Perfil de Membro no Conselho",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2352,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 0,
+      "buttonsCount": 1,
+      "bodyLength": 211,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/",
+      "area": "Geral/Auth",
+      "name": "Raiz da Aplicação",
+      "status": "RENDERED_OK",
+      "navDurationMs": 497,
+      "domTitle": "Contagem+",
+      "h1": "Entrar",
+      "cardsCount": 6,
+      "buttonsCount": 2,
+      "bodyLength": 578,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/login",
+      "area": "Geral/Auth",
+      "name": "Página de Login",
+      "status": "RENDERED_OK",
+      "navDurationMs": 88,
+      "domTitle": "Contagem+",
+      "h1": "Entrar",
+      "cardsCount": 6,
+      "buttonsCount": 2,
+      "bodyLength": 578,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/convite/demo-token-123",
+      "area": "Geral/Auth",
+      "name": "Aceitar Convite",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2449,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 4,
+      "buttonsCount": 1,
+      "bodyLength": 504,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    },
+    {
+      "path": "/redefinir-senha/demo-token-123",
+      "area": "Geral/Auth",
+      "name": "Redefinir Senha",
+      "status": "RENDERED_OK",
+      "navDurationMs": 2308,
+      "domTitle": "Contagem+",
+      "h1": "",
+      "cardsCount": 4,
+      "buttonsCount": 1,
+      "bodyLength": 457,
+      "errorsCount": 0,
+      "errors": [],
+      "warningsCount": 0,
+      "responsiveness": {
+        "mobile360": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile390": {
+          "hasHorizontalOverflow": false,
+          "overflowPx": 0
+        },
+        "mobile430": {
+          "hasHorizontalOverflow": false
+        },
+        "tablet768": {
+          "hasHorizontalOverflow": false
+        },
+        "desktop1440": {
+          "hasHorizontalOverflow": false
+        }
+      },
+      "issues": []
+    }
+  ],
+  "summary": {
+    "totalPages": 72,
+    "renderedOkCount": 68,
+    "visualCoveragePercent": "94.4",
+    "functionalFlowsTestedCount": 5,
+    "functionalFlowsPassCount": 5,
+    "functionalFlowsCoveragePercent": "100.0",
+    "pagesWithConsoleErrorsCount": 3,
+    "pagesWithHorizontalOverflowCount": 0
+  }
+}
