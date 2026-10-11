@@ -55,15 +55,22 @@ import {
   useTransform,
   animate,
 } from "motion/react";
-import {
-  ResponsiveContainer,
-  LineChart,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Line,
-} from "recharts";
+import dynamic from "next/dynamic";
+
+const AttendanceTrendChart = dynamic(
+  () => import("@/components/unit/AttendanceTrendChart"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-64 sm:h-72 w-full flex items-center justify-center bg-surface-container-low/30 rounded-xl animate-pulse">
+        <div className="flex flex-col items-center gap-2 text-on-surface-variant/60">
+          <span className="material-symbols-outlined text-3xl animate-spin text-primary">progress_activity</span>
+          <span className="text-xs font-medium">Carregando gráfico...</span>
+        </div>
+      </div>
+    ),
+  }
+);
 
 import { getUnitAnalytics } from "@/lib/analytics/unit-metrics";
 import {
@@ -1365,154 +1372,12 @@ export default function DadosUnidadeClient() {
                       />
                     </div>
                   ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={chartData} style={{ outline: "none" }}>
-                        <CartesianGrid
-                          strokeDasharray="3 3"
-                          vertical={false}
-                          stroke="#e2e8f0"
-                        />
-                        <XAxis
-                          dataKey="dateStr"
-                          axisLine={false}
-                          tickLine={false}
-                          tick={{ fill: "#64748b", fontSize: 12 }}
-                          dy={10}
-                        />
-                        <YAxis
-                          axisLine={false}
-                          tickLine={false}
-                          tick={{ fill: "#64748b", fontSize: 12 }}
-                          width={30}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            borderRadius: "12px",
-                            border: "1px solid #e2e8f0",
-                            boxShadow: "0 4px 20px rgba(0,0,0,0.08)",
-                          }}
-                          content={({ active, payload, label }) => {
-                            if (active && payload && payload.length) {
-                              const point = payload[0].payload;
-                              const val = point[activeSeries];
-
-                              let diffKey = "diffTotal";
-                              let prevKey = "prevTotal";
-                              if (activeSeries === "Membros") {
-                                diffKey = "diffMembros";
-                                prevKey = "prevMembros";
-                              }
-                              if (activeSeries === "Visitantes") {
-                                diffKey = "diffVisitantes";
-                                prevKey = "prevVisitantes";
-                              }
-                              if (activeSeries === "Transmissão") {
-                                diffKey = "diffTransmissao";
-                                prevKey = "prevTransmissao";
-                              }
-
-                              const diff = point[diffKey];
-                              const prev = point[prevKey];
-                              const percent =
-                                prev > 0 ? Math.round((diff / prev) * 100) : 0;
-
-                              const labelStr =
-                                activeSeries === "Visitantes"
-                                  ? val === 1
-                                    ? "visitante"
-                                    : "visitantes"
-                                  : activeSeries === "Membros"
-                                    ? val === 1
-                                      ? "membro"
-                                      : "membros"
-                                    : activeSeries === "Transmissão"
-                                      ? val === 1
-                                        ? "aparelho conectado"
-                                        : "aparelhos conectados"
-                                      : val === 1
-                                        ? "participante"
-                                        : "participantes";
-
-                              return (
-                                <div className="bg-surface p-3 rounded-xl border border-surface-container shadow-lg min-w-[160px]">
-                                  <p className="text-sm font-semibold text-on-surface mb-2">
-                                    {formatFullDate(point.fullDate)}
-                                  </p>
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className="text-[15px] font-bold text-on-surface">
-                                      {val} {labelStr}
-                                    </span>
-                                    {point.fullDate !==
-                                      chartData[0].fullDate && (
-                                      <span
-                                        className={cn(
-                                          "text-xs font-medium mt-1",
-                                          diff > 0
-                                            ? "text-success"
-                                            : diff < 0
-                                              ? "text-error"
-                                              : "text-on-surface-variant",
-                                        )}
-                                      >
-                                        {diff > 0 ? "+" : ""}
-                                        {diff}{" "}
-                                        {activeSeries === "Transmissão"
-                                          ? Math.abs(diff) === 1
-                                            ? "aparelho"
-                                            : "aparelhos"
-                                          : activeSeries === "Membros"
-                                            ? Math.abs(diff) === 1
-                                              ? "membro"
-                                              : "membros"
-                                            : activeSeries === "Visitantes"
-                                              ? Math.abs(diff) === 1
-                                                ? "visitante"
-                                                : "visitantes"
-                                              : Math.abs(diff) === 1
-                                                ? "participante"
-                                                : "participantes"}
-                                        <br />
-                                        <span className="opacity-80">
-                                          ({diff > 0 ? "+" : ""}
-                                          {percent}% comparado ao anterior)
-                                        </span>
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            }
-                            return null;
-                          }}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey={activeSeries}
-                          stroke="#0ea5e9"
-                          dot={
-                            stats.count === 1
-                              ? {
-                                  r: 6,
-                                  fill: "#0ea5e9",
-                                  strokeWidth: 2,
-                                  stroke: "#fff",
-                                }
-                              : {
-                                  r: 4,
-                                  strokeWidth: 2,
-                                  fill: "#fff",
-                                  stroke: "#0ea5e9",
-                                }
-                          }
-                          activeDot={{
-                            r: 6,
-                            fill: "#0ea5e9",
-                            stroke: "#fff",
-                            strokeWidth: 2,
-                          }}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
+                    <AttendanceTrendChart
+                      chartData={chartData}
+                      activeSeries={activeSeries}
+                      statsCount={stats.count}
+                      formatFullDate={formatFullDate}
+                    />
                   )}
                 </div>
               </div>
