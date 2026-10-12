@@ -151,7 +151,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
                 Planilha em Excel
               </h3>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Dados estruturados com painéis congelados, filtros dinâmicos e fórmulas (SUBTOTAL e AVERAGE) para conferência detalhada.
+                Dados estruturados com painéis congelados, filtros dinâmicos e fórmulas automáticas para conferência detalhada.
               </p>
             </button>
           </div>
@@ -160,7 +160,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
           <div className="flex items-start gap-3 p-3.5 rounded-xl bg-primary-container/30 border border-primary/20 text-xs text-on-surface">
             <MaterialSymbol name="verified_user" size={20} className="text-primary shrink-0 mt-0.5" />
             <div className="leading-relaxed">
-              <strong className="font-semibold text-primary-dark block mb-0.5">Uso interno e pastoral restrito</strong>
+              <strong className="font-semibold text-primary-dark block mb-0.5">Uso interno e restrito da liderança</strong>
               Os relatórios contêm dados confidenciais da congregação. Compartilhe exclusivamente com líderes e secretários autorizados.
             </div>
           </div>
@@ -219,7 +219,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
             />
 
             <Checkbox
-              label="Incluir acompanhamento pastoral detalhado"
+              label="Incluir acompanhamento detalhado da unidade"
               description="Lista nominais com histórico de retornos e membros sem presença recente."
               checked={pdfDetailedFollowUp}
               onChange={(e) => {
@@ -305,7 +305,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
               <li>Resumo Executivo</li>
               <li>Membros Presentes</li>
               <li>Membros Ausentes</li>
-              <li>Acompanhamento Pastoral</li>
+              <li>Acompanhamento da Unidade</li>
               <li className="col-span-2">Amigos da Igreja & Visitantes</li>
             </ul>
           </div>

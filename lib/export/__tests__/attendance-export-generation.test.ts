@@ -129,7 +129,7 @@ describe('Attendance Export Generation Integrity', () => {
     assert.ok(sheetNames.includes('Resumo Executivo'), 'Must include Resumo Executivo');
     assert.ok(sheetNames.includes('Presentes'), 'Must include Presentes');
     assert.ok(sheetNames.includes('Ausentes'), 'Must include Ausentes');
-    assert.ok(sheetNames.includes('Acompanhamento Pastoral'), 'Must include Acompanhamento Pastoral');
+    assert.ok(sheetNames.includes('Acompanhamento da Unidade'), 'Must include Acompanhamento da Unidade');
     assert.ok(sheetNames.includes('Amigos da Igreja'), 'Must include Amigos da Igreja');
 
     // Verify Resumo sheet content

@@ -22,7 +22,7 @@ export function generateAttendancePdf(report: AttendanceReportData, options: PDF
 
   doc.setProperties({
     title: `Contagem+ - Relatório de Frequência - ${unitName}`,
-    subject: 'Relatório interno de apoio pastoral da reunião sacramental',
+    subject: 'Relatório interno de apoio da liderança da reunião sacramental',
     author: 'Contagem+',
     creator: 'Contagem+ Gestão Eclesiástica'
   });
@@ -124,11 +124,11 @@ export function generateAttendancePdf(report: AttendanceReportData, options: PDF
 
   cursorY += 4.5;
 
-  // Aviso de uso interno e escopo pastoral
+  // Aviso de uso interno e escopo da liderança
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'italic');
   doc.setTextColor(...colors.onSurfaceVariant);
-  doc.text('Relatório interno de apoio pastoral • Não substitui o lançamento oficial no Ferramentas do Membro / LCR', margin, cursorY);
+  doc.text('Relatório interno de apoio da liderança • Não substitui o lançamento oficial no Ferramentas do Membro / LCR', margin, cursorY);
 
   cursorY += 8;
 
@@ -513,7 +513,7 @@ export function generateAttendancePdf(report: AttendanceReportData, options: PDF
 
   // 6. SEÇÃO: ACOMPANHAMENTO DA UNIDADE & RETORNOS
   ensureSpace(28);
-  addSectionHeader('Acompanhamento da Unidade', 'Sinais de retenção, retornos e membros que demandam atenção pastoral');
+  addSectionHeader('Acompanhamento da Unidade', 'Sinais de retenção, retornos e membros para acompanhamento da liderança');
 
   // Retornos observados
   doc.setFontSize(8.5);
@@ -654,7 +654,7 @@ export function generateAttendancePdf(report: AttendanceReportData, options: PDF
       doc.addPage();
       cursorY = margin;
 
-      addSectionHeader('Acompanhamento Pastoral Detalhado', 'Registros nominais que demandam contato ou visitas dos líderes');
+      addSectionHeader('Acompanhamento Detalhado da Unidade', 'Registros nominais para contato e visitas dos líderes');
 
       const drawFollowUpTable = (title: string, items: any[]) => {
         if (items.length === 0) return;
@@ -822,7 +822,7 @@ export function generateAttendancePdf(report: AttendanceReportData, options: PDF
     doc.setTextColor(...colors.onSurfaceVariant);
 
     // Esquerda: Marca e uso
-    doc.text('Contagem+ • Relatório de Apoio Pastoral', margin, pageHeight - margin);
+    doc.text('Contagem+ • Relatório de Apoio da Liderança', margin, pageHeight - margin);
 
     // Centro: Data e hora de emissão
     doc.text(`Emitido em ${generationTimestamp}`, pageWidth / 2, pageHeight - margin, { align: 'center' });

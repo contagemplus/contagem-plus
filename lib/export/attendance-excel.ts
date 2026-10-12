@@ -17,7 +17,7 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
   
   workbook.creator = 'Contagem+ Gestão Eclesiástica';
   workbook.title = `Relatório de Frequência - ${unitName}`;
-  workbook.subject = 'Relatório interno de apoio pastoral da reunião sacramental';
+  workbook.subject = 'Relatório interno de apoio da liderança da reunião sacramental';
   workbook.created = new Date();
   workbook.modified = new Date();
 
@@ -118,7 +118,7 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
   titleRow4.getCell(1).font = { color: { argb: colors.onSurfaceVariant }, bold: true, name: 'Calibri', size: 10 };
   titleRow4.getCell(2).font = { color: { argb: colors.onSurface }, bold: false, name: 'Calibri', size: 10 };
   
-  const titleRow5 = addRow(['Relatório interno de apoio pastoral • Não substitui o registro oficial no Ferramentas do Membro / LCR.']);
+  const titleRow5 = addRow(['Relatório interno de apoio da liderança • Não substitui o registro oficial no Ferramentas do Membro / LCR.']);
   titleRow5.getCell(1).font = { color: { argb: colors.onSurfaceVariant }, italic: true, name: 'Calibri', size: 8.5 };
   
   addSpace();
@@ -359,7 +359,7 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
   footer1.getCell(1).font = { color: { argb: colors.onSurfaceVariant }, italic: true, name: 'Calibri', size: 8.5 };
   
   if (options.includePhone) {
-    const footer2 = addRow(['Telefones refletem o cadastro existente no momento da exportação para uso pastoral restrito.']);
+    const footer2 = addRow(['Telefones refletem o cadastro existente no momento da exportação para uso restrito da liderança.']);
     footer2.getCell(1).font = { color: { argb: colors.onSurfaceVariant }, italic: true, name: 'Calibri', size: 8.5 };
   }
 
@@ -465,9 +465,9 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
   }
 
   // ==========================================
-  // ABA 4 - ACOMPANHAMENTO PASTORAL
+  // ABA 4 - ACOMPANHAMENTO DA UNIDADE
   // ==========================================
-  const wsAcomp = workbook.addWorksheet('Acompanhamento Pastoral', {
+  const wsAcomp = workbook.addWorksheet('Acompanhamento da Unidade', {
     views: [{ state: 'frozen', xSplit: 0, ySplit: 4, zoomScale: 95 }],
     pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
   });
@@ -495,7 +495,7 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
   wsAcomp.getCell('A1').font = { color: { argb: colors.primary }, bold: true, size: 9, name: 'Calibri' };
 
   wsAcomp.mergeCells(`A2:${lastColAcomp}2`);
-  wsAcomp.getCell('A2').value = `Acompanhamento Pastoral de Retenção e Retornos — ${unitName}`;
+  wsAcomp.getCell('A2').value = `Acompanhamento de Retenção e Retornos — ${unitName}`;
   wsAcomp.getCell('A2').font = { color: { argb: colors.onSurface }, bold: true, size: 13, name: 'Calibri' };
 
   wsAcomp.mergeCells(`A3:${lastColAcomp}3`);
@@ -566,7 +566,7 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
     
     wsAcomp.autoFilter = `A4:${lastColAcomp}${wsAcomp.rowCount}`;
   } else {
-    const emptyRow = wsAcomp.addRow(['Nenhum membro identificado nos critérios de acompanhamento pastoral desta reunião.']);
+    const emptyRow = wsAcomp.addRow(['Nenhum membro identificado nos critérios de acompanhamento desta reunião.']);
     emptyRow.getCell(1).font = { italic: true, color: { argb: colors.onSurfaceVariant }, name: 'Calibri', size: 10 };
   }
 
