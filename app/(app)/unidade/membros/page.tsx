@@ -18,17 +18,15 @@ import { db } from '@/lib/storage';
 import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { MemberRow } from '@/components/members/MemberRow';
-import { Input } from '@/components/design-system';
-import { PageHeader } from '@/components/design-system/navigation/PageHeader';
+import { MemberSubnav } from '@/components/members/MemberSubnav';
+import { Input, PrimaryButton, SecondaryButton, EmptyState } from '@/components/design-system';
 import { ActiveFilterTag } from '@/components/design-system/chips/ActiveFilterTag';
-import { ListSection } from '@/components/design-system/lists/ListSection';
-import { EmptyState } from '@/components/design-system/EmptyState';
-import { PrimaryButton, SecondaryButton, TextButton } from '@/components/design-system';
-import { SkeletonList, SkeletonPage } from '@/components/design-system/skeletons';
+import { SkeletonPage } from '@/components/design-system/skeletons';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Member } from '@/lib/types';
-import { getMemberAgeSummary, getMemberAttendanceGroup, normalizeBrazilWhatsAppNumber } from '@/lib/utils';
+import { getMemberAgeSummary, getMemberAttendanceGroup, normalizeBrazilWhatsAppNumber, cn } from '@/lib/utils';
 import { calculateMemberStatus } from '@/lib/analytics/member-status';
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -37,6 +35,7 @@ import { matchesNormalizedSearch } from '@/lib/utils/member-search';
 import { getMembersWithAttendanceRecords } from '@/lib/services/attendance-filter';
 
 export default function MembrosList() {
+  const router = useRouter();
   const { user, isLoading } = useAuth();
   const [members, setMembers] = useState<Member[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -214,49 +213,75 @@ export default function MembrosList() {
                              (attendanceFilter !== 'todos' ? 1 : 0);
 
   return (
-    <div className="flex flex-col pb-8 gap-3">
-      <PageHeader 
-        title="Membros"
-        description="Gerencie pessoas e acompanhe sua participação na unidade."
-        action={
-          <div className="flex flex-col gap-2 items-start md:items-end">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Link href="/unidade/membros/chamados" className="inline-block">
-                <SecondaryButton iconLeft="badge">
-                  Chamados
-                </SecondaryButton>
-              </Link>
-              <Link href="/unidade/membros/familias" className="inline-block">
-                <SecondaryButton iconLeft="family_restroom">
-                  Famílias
-                </SecondaryButton>
-              </Link>
-            </div>
-            <div className="flex items-center gap-2">
-              <SecondaryButton iconLeft="filter_list" onClick={openFilterSheet}>
-                {activeFiltersCount > 0 ? `Filtros · ${activeFiltersCount}` : 'Filtros'}
-              </SecondaryButton>
-              <Link href="/unidade/membros/novo" className="inline-block">
-                <PrimaryButton iconLeft="add">
-                  <span className="hidden sm:inline">Adicionar</span>
-                  <span className="sm:hidden">Novo</span>
-                </PrimaryButton>
-              </Link>
-            </div>
-          </div>
-        }
-      />
+    <div className="flex flex-col pb-8 gap-3.5 max-w-5xl mx-auto w-full">
+      {/* Top Header App-First */}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">
+            Membros
+          </h1>
+          <p className="text-xs sm:text-sm text-on-surface-variant mt-0.5">
+            Gerencie pessoas e acompanhe a frequência na unidade.
+          </p>
+        </div>
+        <div className="shrink-0">
+          <PrimaryButton 
+            iconLeft="add" 
+            onClick={() => router.push('/unidade/membros/novo')}
+          >
+            <span className="hidden sm:inline">Adicionar Pessoa</span>
+            <span className="sm:hidden">Novo</span>
+          </PrimaryButton>
+        </div>
+      </div>
 
-      <div className="flex flex-col gap-2.5 mt-0.5 mb-1.5">
-        <div className="relative w-full max-w-md">
-          <Input
-            type="text"
-            placeholder="Buscar por nome..."
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-            iconLeft={<MaterialSymbol name="search" size={20} />}
-            className="w-full bg-surface"
-          />
+      {/* Segmented Control / Navegação de Subseções (App-First) */}
+      <MemberSubnav activeSection="membros" />
+
+      {/* App Search Bar Integrada com Botão de Filtro e Limpar */}
+      <div className="flex flex-col gap-2 mt-0.5">
+        <div className="flex items-center gap-2 w-full max-w-xl">
+          <div className="relative flex-1">
+            <Input
+              type="text"
+              placeholder="Buscar por nome..."
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+              iconLeft={<MaterialSymbol name="search" size={20} />}
+              iconRight={
+                searchTerm ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    className="p-1 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                    aria-label="Limpar busca"
+                  >
+                    <MaterialSymbol name="close" size={18} />
+                  </button>
+                ) : undefined
+              }
+              className="w-full bg-surface"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={openFilterSheet}
+            className={cn(
+              "flex items-center justify-center gap-1.5 px-3.5 sm:px-4 h-[44px] min-h-[44px] min-w-[44px] rounded-xl text-xs sm:text-sm font-semibold transition-all shrink-0",
+              activeFiltersCount > 0
+                ? "bg-primary-container text-primary-hover border border-primary/30 shadow-xs"
+                : "bg-surface hover:bg-surface-container-low text-on-surface border border-outline-variant/60"
+            )}
+            aria-label="Filtrar membros"
+          >
+            <MaterialSymbol name="tune" size={19} />
+            <span className="hidden xs:inline">Filtros</span>
+            {activeFiltersCount > 0 && (
+              <span className="w-5 h-5 rounded-full bg-primary text-on-primary text-[11px] font-bold flex items-center justify-center -mr-0.5">
+                {activeFiltersCount}
+              </span>
+            )}
+          </button>
         </div>
         
         {isFiltering && (
@@ -318,7 +343,8 @@ export default function MembrosList() {
         )}
       </div>
       
-      <div className="mt-0.5">
+      {/* Listagem com Grouped Inset List (App-First) */}
+      <div className="mt-1">
         {filteredMembers.length === 0 ? (
           <EmptyState 
             icon="person_search"
@@ -340,23 +366,38 @@ export default function MembrosList() {
                   {activeFiltersCount > 0 ? 'Limpar filtros' : 'Limpar busca'}
                 </SecondaryButton>
               ) : (
-                <Link href="/unidade/membros/novo" className="inline-block mt-2">
-                  <PrimaryButton iconLeft="person_add">Adicionar Pessoa</PrimaryButton>
-                </Link>
+                <div className="mt-2">
+                  <PrimaryButton 
+                    iconLeft="person_add" 
+                    onClick={() => router.push('/unidade/membros/novo')}
+                  >
+                    Adicionar Pessoa
+                  </PrimaryButton>
+                </div>
               )
             }
           />
         ) : (
-          <ListSection title={sectionTitle}>
-            {filteredMembers.slice(0, visibleCount).map(member => (
-              <MemberRow 
-                key={member.id}
-                member={member}
-                summary={memberAttendanceSummaryMap.get(member.id)}
-                onClick={setSelectedMember}
-                onToggleParticipation={handleToggleParticipation}
-              />
-            ))}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+                {sectionTitle}
+              </span>
+            </div>
+
+            <div className="w-full bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+              {filteredMembers.slice(0, visibleCount).map(member => (
+                <MemberRow 
+                  key={member.id}
+                  member={member}
+                  summary={memberAttendanceSummaryMap.get(member.id)}
+                  onClick={setSelectedMember}
+                  onToggleParticipation={handleToggleParticipation}
+                  isGrouped={true}
+                />
+              ))}
+            </div>
+
             {filteredMembers.length > visibleCount && (
               <div className="flex justify-center pt-3 pb-2">
                 <SecondaryButton onClick={() => setVisibleCount(prev => prev + 30)}>
@@ -364,7 +405,7 @@ export default function MembrosList() {
                 </SecondaryButton>
               </div>
             )}
-          </ListSection>
+          </div>
         )}
       </div>
       {selectedMember && (

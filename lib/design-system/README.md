@@ -264,10 +264,120 @@ O Design System conta com o seu próprio encapsulamento para os ícones, central
 
 ## Care Insights
 
-Insights de Cuidado (\`CareInsight\`) são blocos narrativos que comunicam a situação de frequência ou necessidades pastorais de um membro.
+Insights de Cuidado (\`CareInsight\`) são blocos narrativos que comunicam a situação de frequência ou necessidades de acompanhamento de um membro.
 
 - **Quando utilizar:**
   Use ao invés de textos ou mensagens informais nas visualizações de acompanhamento (como o painel inferior \`MemberProfileSheet\`). Eles substituem blocos "hard coded" que misturavam ícones e descrições cruas. 
 - **Diferença entre StatusChip e CareInsight:**
   - O \`StatusChip\` é diminuto, ideal para listagens densas (ex: "Novo" ou "Ativo"), com a função primária de categorização rápida.
-  - O \`CareInsight\` é expansivo, focado em contexto de cuidado pastoral, descrevendo a situação ("Pessoa sem presença recente. Considere um contato") com ícone descritivo. Ele NÃO deve utilizar linguagem agressiva ("Risco de abandono", "Em perigo"), e deve focar no acompanhamento usando \`intent="attention"\`, \`intent="success"\`, \`intent="info"\` ou \`intent="warning"\`. O \`warning\` deve ser reservado para intervalos longos em vez do uso indiscriminado da cor vermelha forte.
+  - O \`CareInsight\` é expansivo, focado em contexto de ministração e acompanhamento, descrevendo a situação ("Pessoa sem presença recente. Considere um contato") com ícone descritivo. Ele NÃO deve utilizar linguagem agressiva ("Risco de abandono", "Em perigo"), e deve focar no acompanhamento usando \`intent="attention"\`, \`intent="success"\`, \`intent="info"\` ou \`intent="warning"\`. O \`warning\` deve ser reservado para intervalos longos em vez do uso indiscriminado da cor vermelha forte.
+
+## Padrões App-First (Camada V2.0)
+
+Padrões de interface e interação introduzidos na modernização do projeto-piloto de Membros, trazendo a sensação de aplicativo nativo (iOS/Android) para a PWA:
+
+### 1. Grouped Inset List
+**Problema resolvido:** Elimina a fadiga visual de renderizar centenas de cartões isolados (*Card Fatigue*).
+**Estrutura padrão:**
+- Container: `bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden`
+- Item: `<MemberListItem isGrouped={true} showChevron={true} ... />`
+- Não utiliza avatares em listagens nominais de membros (princípio de sobriedade e clareza).
+- Responde com feedback tátil suave ao toque via `<PressFeedback>`.
+
+### 2. Adaptive Bottom Sheet (`AppBottomSheet`)
+**Comportamento responsivo:**
+- **Mobile (< 768px):** Gaveta inferior ancorada no rodapé (`rounded-t-2xl`), com cabeçalho limpo e direto, botão de fechamento `[X]` padronizado (`IconButton` com área de toque mínima de 44×44px), fechamento por backdrop e respeito à `safe-area-inset-bottom`.
+- **Prevenção de conflito de rolagem:** O arraste vertical arbitrário (`drag="y"`) foi eliminado. O fechamento é acionado exclusivamente pelo botão `[X]` de topo, backdrop ou tecla Escape. A área interna de conteúdo possui rolagem isolada (`overflow-y-auto overscroll-y-contain touch-pan-y`), permitindo percorrer formulários e listas longas sem recolhimento acidental do painel.
+- **Tablet / Desktop (≥ 768px):** Transforma-se automaticamente em **Modal Centralizado** (`AppDialog`) simétrico (`md:rounded-2xl md:max-w-xl md:shadow-modal`), eliminando a sensação de "gaveta colada no chão do PC".
+
+### 3. App Search Bar Unificada
+**Estrutura:**
+- Bloco único integrando campo de busca com ícone de lupa à esquerda;
+- Botão instantâneo de limpar `(X)` que surge apenas quando há texto digitado;
+- Botão de acionamento de filtros acoplado no mesmo container, exibindo badge numérico quando há filtros ativos;
+- Garante área de toque mínima confortável de 44×44px (WCAG 2.5.5).
+
+### 4. Segmented Pill Control (Navegação de Submódulos)
+**Uso:** Alternância contextual entre telas irmãs do mesmo módulo (ex: `Membros | Famílias | Chamados`).
+**Estrutura:** Barra com container `p-1 bg-surface-container-low rounded-xl border border-outline-variant/30 self-start text-xs font-semibold`, abas táteis com `px-3 py-1.5 rounded-lg` e destaque com sombra suave na aba ativa (`bg-surface text-primary shadow-xs font-bold`).
+
+### 5. Padrão Universal de Espaçamento Lateral e Containers de Página
+**Regra Arquitetural Absoluta:**
+- O layout global do aplicativo (`app/(app)/layout.tsx`) já fornece o container centralizado e o padding lateral e vertical oficial:
+  - Mobile (< 768px): `p-4` (16px de padding lateral e superior)
+  - Tablet / Desktop (≥ 768px): `md:p-6` (24px de padding lateral e superior)
+  - Largura máxima: `max-w-5xl mx-auto`
+- **PROIBIÇÃO:** Nenhuma página ou submódulo deve adicionar classes como `px-2`, `px-4`, `p-4` ou wrappers extras em seu container raiz. Fazer isso duplica o padding lateral (ex: 16px + 8px = 24px no celular), espreme cards, causa quebras de linha e desalinha o conteúdo em relação ao `TopBar`.
+- **Estrutura padrão obrigatória para todas as páginas:**
+  ```tsx
+  <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+    {/* Cabeçalho App-First */}
+    {/* Navegação de Submódulos (se aplicável) */}
+    {/* Conteúdo da Página */}
+  </div>
+  ```
+
+### 6. Padrão de Cores para Chamados em Aberto e Líder Familiar
+**Problema resolvido:** Replicação fiel das características da tag "Retorno observado" da página de Membros (`StatusChip` com variante `info`): **fundo claro e suave (`bg-info-container`, #E0F2FE)** com **fonte escura e forte (`text-info-deep`, #075985)**, sem inversões indevidas.
+- **Chamados e Vagas 'Em Aberto' (Token Info - Retorno Observado):**
+  - **Fundo:** `bg-info-container` (`#E0F2FE` — azul suave e claro).
+  - **Texto / Ícone:** `text-info-deep` (`#075985` — azul escuro e forte de alto contraste).
+  - **Formato:** `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shadow-xs`.
+- **Líder da Família (Token Info - Retorno Observado):**
+  - **Fundo:** `bg-info-container` (`#E0F2FE`).
+  - **Texto / Ícone:** `text-info-deep` (`#075985`).
+  - **Botão de seleção de líder:** `bg-info-container text-info-deep ring-2 ring-info/30`.
+
+### 7. Integridade de Dados no Histórico Individual de Presença
+- **Regra de Continuidade:** Membros que não possuem histórico explícito de transferência entre unidades pertencem plenamente à sua unidade atual. O timestamp técnico de criação do registro (`createdAt`) não pode truncar as reuniões sacramentais passadas da unidade.
+- **Presença Comprovada:** Se um membro possui registros de frequência em sessões anteriores ao seu vínculo formal, os registros verídicos prevalecem e expandem a linha do tempo, garantindo que o histórico reflita com exatidão as participações reais registradas.
+- **Concordância Numérica:** A quantidade de domingos elegíveis, presenças e porcentagem apresentada no Resumo do Ano, Mês Anterior e Constância no Período deve coincidir rigorosamente com as sessões renderizadas na linha do tempo.
+
+### 8. Busca e Seleção de Integrantes em Famílias
+- **Busca Irrestrita e Progressiva:** Na seleção de candidatos a integrantes, a busca permite encontrar 100% dos membros elegíveis da unidade ativa. A exibição adota carregamento progressivo suave (`displayedCandidates`), eliminando limites estáticos (`slice(0, 15)`) que ocultavam pessoas.
+- **Isolamento de Unidade:** Membros pertencentes a outras unidades são estritamente filtrados pelo `unitId` ativo.
+- **Transparência de Vínculos:** Membros que já pertencem a outra família são identificados com clareza através de badge de estado neutro (`Família [Sobrenome]`). Ao serem selecionados, um diálogo explícito confirma a transferência sem perdas de histórico individual.
+
+### 9. Cabeçalhos de Seções e Formulários Mobile-First (`SectionLabel`)
+- **Problema resolvido:** Títulos de seções que colocavam instruções secundárias ou contadores na mesma linha (`flex items-center justify-between`) quebravam feio no celular (ex: telas de 360px a 390px), espremendo o texto em duas linhas assimétricas.
+- **Padrão Oficial:** Empilhamento vertical em coluna (`flex flex-col gap-0.5`).
+- **Componente Reutilizável:** `<SectionLabel title="Integrantes da Família (3)" subtitle="Selecione quem é o líder da família" />` em `components/design-system/forms/SectionLabel.tsx`.
+- **Regra:** O título permanece em `text-sm font-semibold text-on-surface` e o subtítulo/contador em `text-xs text-on-surface-variant font-medium`. Toda subseção de formulário ou lista em Bottom Sheets deve adotar este padrão.
+
+### 10. Rolagem Horizontal Invisível no Mobile (`no-scrollbar`)
+- **Problema resolvido:** Barras de rolagem cinzas nativas do Android/iOS poluindo seletores de abas e períodos com rolagem horizontal (ex: "Últimos 3 meses", "Últimos 6 meses", "Último ano").
+- **Padrão Oficial:** Aplicar sempre a classe utilitária `.no-scrollbar` (definida em `globals.css`) no container com `overflow-x-auto`.
+- **Benefício:** A rolagem por toque (touch gesture) permanece 100% fluida, porém a barra visual fica totalmente invisível, entregando acabamento idêntico ao de aplicativos nativos.
+
+### 11. Minimalismo Contextual em Listas e Históricos (Eliminação de Redundâncias)
+- **Problema resolvido:** Repetição excessiva de tags óbvias em cada item de listas cronológicas (ex: repetir a tag com o nome da unidade "Ala Barreiro" em cada linha de frequência de um membro que sempre pertenceu àquela unidade).
+- **Padrão Oficial:** Se o contexto da unidade já está estabelecido na tela/rota ativa, suprima badges redundantes. Mantenha o foco nos dados vitais: data, presença e ações diretas.
+
+### 12. Checklist de Diretrizes para Modernização de Outras Páginas
+
+Ao auditar e evoluir as próximas páginas (**Frequência**, **Indicadores/Dados**, **Início**, **Gestão da Estaca**), siga rigorosamente este checklist de conformidade:
+
+1. **Containers de Página:**
+   - Respeitar estritamente o wrapper global: `max-w-5xl mx-auto flex flex-col pb-8 gap-3.5`.
+   - **Zero padding lateral duplicado** no container raiz da página (o padding de 16px/24px já é suprido por `layout.tsx`).
+
+2. **Navegação de Submódulos:**
+   - Onde houver submódulos irmãos (ex: `Geral | Classes | Histórico`), adotar o **Segmented Pill Control** em container `bg-surface-container-low rounded-xl border border-outline-variant/30`.
+
+3. **Bottom Sheets e Modais:**
+   - Utilizar exclusivamente `<AppBottomSheet>`: fechamento por botão `[X]` no topo ou backdrop, sem `drag="y"`, com cabeçalho compacto e rodapé com `safe-area-inset-bottom`.
+   - Seções internas de formulário devem usar `<SectionLabel>` com empilhamento vertical.
+
+4. **Chips e Badges Semânticos:**
+   - Aplicar sempre tokens `*-container` para fundo (suave) e `*-deep` para fonte (forte).
+   - **Proibido inverter badges em dark mode** (`dark:bg-sky-950` / `dark:text-sky-100`). Badges de status mantêm fundo claro suave e tipografia nítida e legível em qualquer iluminação.
+
+5. **Listas Densas e Acordeões:**
+   - Usar `Grouped Inset List` para evitar cansaço visual de múltiplos cards soltos (*Card Fatigue*).
+   - Acordeões de dois níveis com ícones semânticos de 40×40px e badges com contagem de vagas/pendências.
+   - Touch targets de qualquer botão ou ação com no mínimo 44×44px de área de clique.
+
+6. **Terminologia Eclesiástica Oficial:**
+   - Na Igreja de Jesus Cristo dos Santos dos Últimos Dias, não se utiliza o termo "pastoral". Utilizar sempre **"ministração"**, **"acompanhamento"** ou descrições diretas e funcionais.
+
+

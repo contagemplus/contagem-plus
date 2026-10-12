@@ -5,26 +5,44 @@ import { theme } from './styles';
 const styles = StyleSheet.create({
   footer: {
     position: 'absolute',
-    bottom: 30,
-    left: 40,
-    right: 40,
+    bottom: 24,
+    left: 36,
+    right: 36,
     flexDirection: 'row',
     justifyContent: 'space-between',
-    borderTopWidth: 1,
+    alignItems: 'center',
+    borderTopWidth: 0.75,
     borderTopColor: theme.colors.border,
-    paddingTop: 8,
+    paddingTop: 6,
   },
   text: {
-    fontSize: 8,
+    fontSize: 6.5,
     color: theme.colors.textMuted,
+  },
+  confidential: {
+    fontSize: 6.5,
+    color: theme.colors.textLight,
+    fontStyle: 'italic',
+  },
+  pageNumber: {
+    fontSize: 6.5,
+    fontFamily: 'Helvetica-Bold',
+    color: theme.colors.textBody,
   }
 });
 
-export const PdfFooter = ({ title = "Relatório Analítico da Unidade • Contagem+" }: { title?: string }) => (
+interface PdfFooterProps {
+  title?: string;
+}
+
+export const PdfFooter = ({ title = "Contagem+ • Relatório Congregacional" }: PdfFooterProps) => (
   <View style={styles.footer} fixed>
     <Text style={styles.text}>{title}</Text>
-    <Text style={styles.text} render={({ pageNumber, totalPages }) => (
-      `Página ${pageNumber} de ${totalPages}`
-    )} />
+    <Text style={styles.confidential}>Documento confidencial para uso exclusivo da liderança</Text>
+    <Text 
+      style={styles.pageNumber} 
+      render={({ pageNumber, totalPages }) => `Página ${pageNumber} de ${totalPages}`} 
+    />
   </View>
 );
+

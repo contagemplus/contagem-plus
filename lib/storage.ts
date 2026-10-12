@@ -115,7 +115,13 @@ class LocalStorageDB {
   }
 
   private notifyListeners(): void {
-    this.listeners.forEach(listener => listener());
+    this.listeners.forEach(listener => {
+      try {
+        listener();
+      } catch (err) {
+        console.error('Erro no listener do DB:', err);
+      }
+    });
   }
 
   private get data(): DbData {

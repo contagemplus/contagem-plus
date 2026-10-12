@@ -23,6 +23,7 @@ import {
   MaterialSymbol,
   StatusChip,
   Select,
+  SubpageHeader,
 } from '@/components/design-system';
 import { SecondaryButton } from '@/components/design-system/buttons/SecondaryButton';
 import { isCompleted, isNoMeeting } from '@/lib/analytics/core';
@@ -367,107 +368,130 @@ export default function HistoricoMembroPage() {
 
   return (
     <div className="space-y-5 max-w-3xl mx-auto pb-16 px-3 sm:px-4">
-      {/* 1. Navegação de Topo */}
-      <div className="flex items-center gap-3 pt-1 min-w-0">
-        <Link
-          href="/unidade/membros"
-          className="inline-flex items-center justify-center w-10 h-10 -ml-1 rounded-xl text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0"
-          aria-label="Voltar para a lista de membros"
-        >
-          <MaterialSymbol name="arrow_back" size={24} />
-        </Link>
-        <h1 className="text-xl sm:text-2xl font-bold text-on-surface truncate">
-          {member.fullName}
-        </h1>
-        {activeAssignedGroup && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-semibold bg-surface-container-high text-on-surface border border-outline-variant/60 shrink-0">
-            <MaterialSymbol name="person" size={15} className="text-on-surface-variant" />
-            <span>{activeAssignedGroup.name.replace(/^Grupo\s+/i, '')}</span>
-          </span>
-        )}
-        {member.isFriendOfChurch && (
-          <StatusChip label="Amigo da Igreja" variant="friend" icon="favorite" className="shrink-0 text-xs sm:text-sm" />
-        )}
-        {isNewMember && (
-          <StatusChip label="Novo Membro" variant="new-member" icon="star" className="shrink-0 text-xs sm:text-sm" />
-        )}
-      </div>
+      {/* 1. Navegação de Topo Padronizada */}
+      <SubpageHeader
+        title={member.fullName}
+        subtitle="Histórico individual de frequência"
+        backHref="/unidade/membros"
+        backLabel="Voltar para a lista de membros"
+        badge={
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {activeAssignedGroup && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-surface-container-high text-on-surface border border-outline-variant/60 shrink-0">
+                <MaterialSymbol name="person" size={14} className="text-on-surface-variant" />
+                <span>{activeAssignedGroup.name.replace(/^Grupo\s+/i, '')}</span>
+              </span>
+            )}
+            {member.isFriendOfChurch && (
+              <StatusChip label="Amigo da Igreja" variant="friend" icon="favorite" className="shrink-0 text-xs" />
+            )}
+            {isNewMember && (
+              <StatusChip label="Novo Membro" variant="new-member" icon="star" className="shrink-0 text-xs" />
+            )}
+          </div>
+        }
+      />
 
-      {/* 2. Resumo do Ano */}
-      <div className="bg-surface rounded-2xl border border-surface-container p-5 shadow-xs space-y-2.5">
-        <div className="flex items-center gap-2.5 text-base sm:text-lg font-bold text-on-surface">
-          <MaterialSymbol name="calendar_month" size={22} className="text-primary" />
-          <span>Resumo de {annualSummary?.year}</span>
-        </div>
+      {/* 2 e 3. Resumo do Ano e Mês Anterior em Grade Harmoniosa */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        {/* Resumo do Ano */}
+        <div className="bg-surface rounded-2xl border border-surface-container p-4.5 sm:p-5 shadow-xs flex flex-col justify-between space-y-2.5">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-base font-bold text-on-surface">
+              <MaterialSymbol name="calendar_month" size={20} className="text-primary" />
+              <span>Resumo de {annualSummary?.year}</span>
+            </div>
 
-        <p className="text-base sm:text-lg text-on-surface leading-relaxed">
-          Esteve presente em{' '}
-          <strong className="font-extrabold text-on-surface">
-            {annualSummary?.presentCount || 0}{' '}
-            {annualSummary?.presentCount === 1 ? 'reunião sacramental' : 'reuniões sacramentais'}
-          </strong>{' '}
-          neste ano.
-        </p>
-
-        <p className="text-sm sm:text-base text-on-surface-variant font-medium">
-          {annualSummary?.presentCount || 0} de {annualSummary?.eligibleCount || 0} reuniões elegíveis
-        </p>
-
-        <div className="pt-2.5 border-t border-surface-container mt-2">
-          <span className="text-sm text-on-surface-variant font-medium">
-            {annualSummary?.sundaysPassed || 0} domingos transcorridos no ano.
-          </span>
-        </div>
-      </div>
-
-      {/* 3. Mês Anterior */}
-      <div className="bg-surface rounded-2xl border border-surface-container p-5 shadow-xs space-y-2.5">
-        <div className="flex items-center gap-2.5 text-base sm:text-lg font-bold text-on-surface">
-          <MaterialSymbol name="history" size={22} className="text-primary" />
-          <span>Mês anterior ({previousMonthSummary?.monthName})</span>
-        </div>
-
-        <p className="text-base sm:text-lg text-on-surface leading-relaxed">
-          {previousMonthSummary && previousMonthSummary.hasAttendedAtLeastOnce ? (
-            <>
+            <p className="text-base text-on-surface leading-snug">
               Esteve presente em{' '}
               <strong className="font-extrabold text-on-surface">
-                {previousMonthSummary.presentCount} de {previousMonthSummary.eligibleCount}{' '}
-                {previousMonthSummary.eligibleCount === 1 ? 'reunião' : 'reuniões'}
+                {annualSummary?.presentCount || 0}{' '}
+                {annualSummary?.presentCount === 1 ? 'reunião sacramental' : 'reuniões sacramentais'}
               </strong>{' '}
-              no mês ({previousMonthSummary.percentage}%).
-            </>
-          ) : previousMonthSummary && previousMonthSummary.eligibleCount > 0 ? (
-            'Não participou de reunião elegível no mês.'
-          ) : (
-            'Não houve reunião elegível no mês anterior.'
-          )}
-        </p>
+              neste ano.
+            </p>
+
+            <p className="text-sm text-on-surface-variant font-medium">
+              {annualSummary?.presentCount || 0} de {annualSummary?.eligibleCount || 0} reuniões elegíveis
+            </p>
+          </div>
+
+          <div className="pt-2 border-t border-surface-container mt-2">
+            <span className="text-xs sm:text-sm text-on-surface-variant font-medium">
+              {annualSummary?.sundaysPassed || 0} domingos transcorridos no ano.
+            </span>
+          </div>
+        </div>
+
+        {/* Mês Anterior */}
+        <div className="bg-surface rounded-2xl border border-surface-container p-4.5 sm:p-5 shadow-xs flex flex-col justify-between space-y-2.5">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-base font-bold text-on-surface">
+              <MaterialSymbol name="history" size={20} className="text-primary" />
+              <span>Mês anterior ({previousMonthSummary?.monthName})</span>
+            </div>
+
+            <p className="text-base text-on-surface leading-snug">
+              {previousMonthSummary && previousMonthSummary.hasAttendedAtLeastOnce ? (
+                <>
+                  Esteve presente em{' '}
+                  <strong className="font-extrabold text-on-surface">
+                    {previousMonthSummary.presentCount} de {previousMonthSummary.eligibleCount}{' '}
+                    {previousMonthSummary.eligibleCount === 1 ? 'reunião' : 'reuniões'}
+                  </strong>{' '}
+                  no mês ({previousMonthSummary.percentage}%).
+                </>
+              ) : previousMonthSummary && previousMonthSummary.eligibleCount > 0 ? (
+                'Não participou de reunião elegível no mês.'
+              ) : (
+                'Não houve reunião elegível no mês anterior.'
+              )}
+            </p>
+          </div>
+
+          <div className="pt-2 border-t border-surface-container mt-2">
+            <span className="text-xs sm:text-sm text-on-surface-variant font-medium">
+              {previousMonthSummary && previousMonthSummary.eligibleCount > 0
+                ? `${previousMonthSummary.eligibleCount} reuniões realizadas no período.`
+                : 'Sem base para o mês.'}
+            </span>
+          </div>
+        </div>
       </div>
 
       <div className="border-t border-surface-container pt-1" />
 
       {/* 4. Constância no Período */}
       <div className="space-y-3.5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <h2 className="text-base sm:text-lg font-bold text-on-surface">
             Constância no período
           </h2>
 
-          <Select
-            value={period}
-            onChange={(e: any) => {
-              setPeriod(e.target.value as Period);
-              setVisibleMonthsCount(6);
-            }}
-            className="w-auto text-sm sm:text-base font-semibold h-10 pl-3.5 pr-9 bg-surface border-surface-container shrink-0 cursor-pointer rounded-xl"
-          >
-            {PERIOD_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
+          {/* Seletor de Período em Chips / Segmented Control Nativo (sem barra aparente) */}
+          <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-xl border border-outline-variant/30 overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            {PERIOD_OPTIONS.map((opt) => {
+              const isSelected = period === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setPeriod(opt.id as Period);
+                    setVisibleMonthsCount(6);
+                  }}
+                  className={cn(
+                    "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all",
+                    isSelected
+                      ? "bg-surface text-primary shadow-xs font-bold"
+                      : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container/60"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3.5">
@@ -651,9 +675,6 @@ export default function HistoricoMembroPage() {
                                   {item.meetingName || 'Grupo'}
                                 </span>
                               )}
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-surface-container text-on-surface-variant">
-                                {item.unitName}
-                              </span>
                             </div>
                           </div>
                         );
@@ -754,11 +775,6 @@ export default function HistoricoMembroPage() {
                           {item.groupId && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs sm:text-sm font-semibold bg-surface-container text-on-surface">
                               {item.meetingName || 'Grupo'}
-                            </span>
-                          )}
-                          {item.unitName && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-surface-container text-on-surface-variant">
-                              {item.unitName}
                             </span>
                           )}
                         </div>

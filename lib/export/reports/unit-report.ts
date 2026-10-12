@@ -65,7 +65,7 @@ export function getUnitReportData(
   retentionParam?: any
 ): UnitReportData {
   
-  const totalMembers = allMembers.filter(m => !m.isFriendOfChurch).length;
+  const totalMembers = allMembers.filter(m => !m.isFriendOfChurch && m.participatesInAttendance !== false).length;
   const attentionMembers: MemberParticipationData[] = [];
   const highlightMembers: MemberParticipationData[] = [];
   
@@ -73,7 +73,9 @@ export function getUnitReportData(
   const organizations: OrganizationSummaryData[] = analytics.groupAttendance.orgAverages.map(group => {
     // Find members belonging to this group to calculate member participation
     const groupMembers = allMembers.filter(m => 
-      !m.isFriendOfChurch && getMemberAttendanceGroup(m) === group.originalName
+      !m.isFriendOfChurch && 
+      m.participatesInAttendance !== false && 
+      getMemberAttendanceGroup(m) === group.originalName
     );
     
     const uniqueGroupMembers = Array.from(new Map(groupMembers.map(m => [m.id, m])).values());
@@ -170,7 +172,9 @@ export function getUnitReportData(
   
   // Add Sem organização identificada
   const naoDefinidoMembers = allMembers.filter(m => 
-    !m.isFriendOfChurch && getMemberAttendanceGroup(m) === "Não definido"
+    !m.isFriendOfChurch && 
+    m.participatesInAttendance !== false && 
+    getMemberAttendanceGroup(m) === "Não definido"
   );
   
   const uniqueNaoDefinido = Array.from(new Map(naoDefinidoMembers.map(m => [m.id, m])).values());
@@ -376,7 +380,9 @@ export function getOrganizationReportData(
 
   // 2. Identify organization members
   const orgMembers = allMembers.filter(m => 
-    !m.isFriendOfChurch && getMemberAttendanceGroup(m) === organizationName
+    !m.isFriendOfChurch && 
+    m.participatesInAttendance !== false && 
+    getMemberAttendanceGroup(m) === organizationName
   );
   
   const uniqueOrgMembers = Array.from(new Map(orgMembers.map(m => [m.id, m])).values());

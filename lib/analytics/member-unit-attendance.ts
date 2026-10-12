@@ -389,13 +389,16 @@ export function getComprehensiveMemberAttendanceHistory(
   const allItems: MemberUnitAttendanceHistoryItem[] = [];
   const processedKeys = new Set<string>();
 
+  const hasExplicitUnitHistory = Array.isArray(member.unitHistory) && member.unitHistory.length > 0;
+
   for (const uid of unitIdsSet) {
     const matchingEntries = historyEntries.filter(e => e.unitId === uid);
 
     let unitStartDate = period?.startDate;
     let unitEndDate = period?.endDate;
 
-    if (matchingEntries.length > 0) {
+    // Se o membro possui histórico formal de transferências, respeitamos os períodos
+    if (hasExplicitUnitHistory && matchingEntries.length > 0) {
       const earliestStart = matchingEntries.reduce(
         (min, e) => (!min || e.startDate < min ? e.startDate : min),
         matchingEntries[0].startDate
@@ -408,8 +411,22 @@ export function getComprehensiveMemberAttendanceHistory(
             matchingEntries[0].endDate
           );
 
-      if (earliestStart && (!unitStartDate || earliestStart > unitStartDate)) {
-        unitStartDate = earliestStart;
+      // Se houver registros reais de presença nesta unidade anteriores ao início formal,
+      // a presença comprovada expande o início para não omitir o registro verídico
+      const memberSessionDates = memberRecords
+        .map(r => db.getSession(r.sessionId))
+        .filter((s): s is AttendanceSession => Boolean(s && s.unitId === uid))
+        .map(s => s.sessionDate);
+      const earliestRecordDate = memberSessionDates.length > 0
+        ? memberSessionDates.reduce((min, d) => (!min || d < min ? d : min), memberSessionDates[0])
+        : undefined;
+
+      const effectiveEarliest = earliestRecordDate && earliestRecordDate < earliestStart
+        ? earliestRecordDate
+        : earliestStart;
+
+      if (effectiveEarliest && (!unitStartDate || effectiveEarliest > unitStartDate)) {
+        unitStartDate = effectiveEarliest;
       }
       if (latestEnd && (!unitEndDate || latestEnd < unitEndDate)) {
         unitEndDate = latestEnd;

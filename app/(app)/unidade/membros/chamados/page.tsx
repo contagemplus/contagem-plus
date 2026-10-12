@@ -28,6 +28,7 @@ import {
   Card,
   toast
 } from '@/components/design-system';
+import { MemberSubnav } from '@/components/members/MemberSubnav';
 import { SkeletonPage } from '@/components/design-system/skeletons';
 import { cn } from '@/lib/utils';
 import { format, parseISO } from 'date-fns';
@@ -328,7 +329,7 @@ export default function ChamadosPage() {
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {calling.isCustom && (
-              <span className="text-[10px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1.5 py-0.5">
+              <span className="text-[10px] font-semibold text-primary dark:text-primary-soft bg-primary/10 border border-primary/20 rounded px-1.5 py-0.5">
                 Chamado Personalizado
               </span>
             )}
@@ -354,8 +355,8 @@ export default function ChamadosPage() {
               )}
             </div>
           ) : (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20">
-              <MaterialSymbol name="person_off" size={14} />
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-info-container text-info-deep px-2.5 py-1 rounded-full shadow-xs">
+              <MaterialSymbol name="person_off" size={14} className="text-info-deep" />
               <span>Em aberto</span>
             </span>
           )}
@@ -370,29 +371,27 @@ export default function ChamadosPage() {
   };
 
   return (
-    <div className="flex flex-col pb-16 gap-5 w-full max-w-4xl mx-auto px-2 sm:px-4">
-      {/* Navegação de retorno */}
-      <div className="flex items-center gap-1.5 -mb-2">
-        <Link 
-          href="/unidade/membros"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-on-surface-variant hover:text-primary transition-colors py-1"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar para Membros</span>
-        </Link>
-      </div>
-
-      {/* Cabeçalho da página */}
-      <PageHeader 
-        title="Chamados da Unidade"
-        description={`Organização oficial de chamados por tópicos e subtópicos para ${isRamo ? 'o Ramo' : 'a Ala'}.`}
-        action={
+    <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+      {/* Top Header App-First */}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">
+            Chamados
+          </h1>
+          <p className="text-xs sm:text-sm text-on-surface-variant mt-0.5">
+            Organização oficial de chamados e lideranças para {isRamo ? 'o Ramo' : 'a Ala'}.
+          </p>
+        </div>
+        <div className="shrink-0">
           <PrimaryButton iconLeft="add" onClick={handleOpenCreate}>
-            <span className="hidden sm:inline">Novo chamado</span>
+            <span className="hidden sm:inline">Novo Chamado</span>
             <span className="sm:hidden">Novo</span>
           </PrimaryButton>
-        }
-      />
+        </div>
+      </div>
+
+      {/* Segmented Control / Navegação de Subseções (App-First) */}
+      <MemberSubnav activeSection="chamados" />
 
       {/* Resumo e Barra de Busca */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 -mt-1">
@@ -428,7 +427,7 @@ export default function ChamadosPage() {
             {assignedCallings} preenchidos
           </span>
           {vacantCallings > 0 && (
-            <span className="bg-amber-500/10 text-amber-800 dark:text-amber-400 border border-amber-500/20 px-2.5 py-1.5 rounded-lg font-semibold">
+            <span className="bg-info-container text-info-deep px-2.5 py-1.5 rounded-lg font-semibold shadow-xs">
               {vacantCallings} em aberto
             </span>
           )}
@@ -482,7 +481,7 @@ export default function ChamadosPage() {
                           <span> · {group.subgroups.length} {group.subgroups.length === 1 ? 'subtópico' : 'subtópicos'}</span>
                         )}
                         {group.vacantCallings > 0 && (
-                          <span className="text-amber-800 dark:text-amber-400 font-medium ml-1.5">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-info-container text-info-deep px-2 py-0.5 rounded-md ml-1.5 shadow-xs">
                             · {group.vacantCallings} em aberto
                           </span>
                         )}
@@ -544,7 +543,7 @@ export default function ChamadosPage() {
                                     <span className="text-[11px] text-on-surface-variant">
                                       {sub.callings.length} {sub.callings.length === 1 ? 'chamado' : 'chamados'}
                                       {subVacant > 0 && (
-                                        <span className="text-amber-800 dark:text-amber-400 font-medium ml-1">
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-info-container text-info-deep px-1.5 py-0.5 rounded ml-1 shadow-xs">
                                           · {subVacant} em aberto
                                         </span>
                                       )}

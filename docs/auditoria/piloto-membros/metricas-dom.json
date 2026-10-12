@@ -1,0 +1,343 @@
+{
+  "360x800-compact": {
+    "scrollWidth": 360,
+    "innerWidth": 360,
+    "hasHorizontalScroll": false,
+    "headerHeight": 32,
+    "searchWidth": 275,
+    "memberCardsSample": [
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 326
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 326
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 326
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 88,
+        "width": 326
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 88,
+        "width": 326
+      }
+    ],
+    "smallButtons": [
+      {
+        "text": "Famílias",
+        "tag": "A",
+        "width": 71,
+        "height": 28,
+        "isUnder44px": true
+      },
+      {
+        "text": "Chamados",
+        "tag": "A",
+        "width": 85,
+        "height": 28,
+        "isUnder44px": true
+      },
+      {
+        "text": "tune",
+        "tag": "BUTTON",
+        "width": 45,
+        "height": 42,
+        "isUnder44px": true
+      }
+    ]
+  },
+  "390x844-standard": {
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "hasHorizontalScroll": false,
+    "headerHeight": 32,
+    "searchWidth": 305,
+    "memberCardsSample": [
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 356
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 356
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 356
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 88,
+        "width": 356
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 88,
+        "width": 356
+      }
+    ],
+    "smallButtons": [
+      {
+        "text": "Famílias",
+        "tag": "A",
+        "width": 71,
+        "height": 28,
+        "isUnder44px": true
+      },
+      {
+        "text": "Chamados",
+        "tag": "A",
+        "width": 85,
+        "height": 28,
+        "isUnder44px": true
+      },
+      {
+        "text": "tune",
+        "tag": "BUTTON",
+        "width": 45,
+        "height": 42,
+        "isUnder44px": true
+      }
+    ]
+  },
+  "430x932-promax": {
+    "scrollWidth": 430,
+    "innerWidth": 430,
+    "hasHorizontalScroll": false,
+    "headerHeight": 32,
+    "searchWidth": 345,
+    "memberCardsSample": [
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 396
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 396
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 88,
+        "width": 396
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 88,
+        "width": 396
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 88,
+        "width": 396
+      }
+    ],
+    "smallButtons": [
+      {
+        "text": "Famílias",
+        "tag": "A",
+        "width": 71,
+        "height": 28,
+        "isUnder44px": true
+      },
+      {
+        "text": "Chamados",
+        "tag": "A",
+        "width": 85,
+        "height": 28,
+        "isUnder44px": true
+      },
+      {
+        "text": "tune",
+        "tag": "BUTTON",
+        "width": 45,
+        "height": 42,
+        "isUnder44px": true
+      }
+    ]
+  },
+  "768x1024-tablet": {
+    "scrollWidth": 768,
+    "innerWidth": 768,
+    "hasHorizontalScroll": false,
+    "headerHeight": 36,
+    "searchWidth": 519,
+    "memberCardsSample": [
+      {
+        "text": "Amanda Alves",
+        "height": 92,
+        "width": 703
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 92,
+        "width": 703
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 92,
+        "width": 703
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 92,
+        "width": 703
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 92,
+        "width": 703
+      }
+    ],
+    "smallButtons": [
+      {
+        "text": "home\nInício",
+        "tag": "A",
+        "width": 90,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "calendar_month\nFrequência",
+        "tag": "A",
+        "width": 124,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "group\nMembros",
+        "tag": "A",
+        "width": 118,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "bar_chart\nIndicadores",
+        "tag": "A",
+        "width": 129,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "Famílias",
+        "tag": "A",
+        "width": 79,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "Chamados",
+        "tag": "A",
+        "width": 95,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "tune",
+        "tag": "BUTTON",
+        "width": 49,
+        "height": 42,
+        "isUnder44px": true
+      }
+    ]
+  },
+  "1440x900-desktop": {
+    "scrollWidth": 1440,
+    "innerWidth": 1440,
+    "hasHorizontalScroll": false,
+    "headerHeight": 36,
+    "searchWidth": 519,
+    "memberCardsSample": [
+      {
+        "text": "Amanda Alves",
+        "height": 92,
+        "width": 974
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 92,
+        "width": 974
+      },
+      {
+        "text": "Amanda Alves",
+        "height": 92,
+        "width": 974
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 92,
+        "width": 974
+      },
+      {
+        "text": "Amanda Ferreira",
+        "height": 92,
+        "width": 974
+      }
+    ],
+    "smallButtons": [
+      {
+        "text": "home\nInício",
+        "tag": "A",
+        "width": 90,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "calendar_month\nFrequência",
+        "tag": "A",
+        "width": 124,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "group\nMembros",
+        "tag": "A",
+        "width": 118,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "bar_chart\nIndicadores",
+        "tag": "A",
+        "width": 129,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "Famílias",
+        "tag": "A",
+        "width": 79,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "Chamados",
+        "tag": "A",
+        "width": 95,
+        "height": 32,
+        "isUnder44px": true
+      },
+      {
+        "text": "tune",
+        "tag": "BUTTON",
+        "width": 49,
+        "height": 42,
+        "isUnder44px": true
+      }
+    ]
+  }
+}

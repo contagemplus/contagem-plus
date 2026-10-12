@@ -56,11 +56,11 @@ export const MemberFilters = ({
         </div>
       }
     >
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4.5">
         
         {/* Tipo (Status da pessoa) */}
-        <div className="flex flex-col gap-3">
-          <label className="typography-label text-on-surface uppercase text-xs tracking-wider font-semibold">TIPO DE PESSOA</label>
+        <div className="flex flex-col gap-2.5">
+          <label className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">TIPO DE PESSOA</label>
           <div className="flex flex-wrap gap-2">
             <FilterChip 
               label="Todos" 
@@ -81,8 +81,8 @@ export const MemberFilters = ({
         </div>
 
         {/* Participação */}
-        <div className="flex flex-col gap-3">
-          <label className="typography-label text-on-surface uppercase text-xs tracking-wider font-semibold">LISTA DE FREQUÊNCIA</label>
+        <div className="flex flex-col gap-2.5">
+          <label className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">LISTA DE FREQUÊNCIA</label>
           <div className="flex flex-wrap gap-2">
             <FilterChip 
               label="Todos" 
@@ -103,8 +103,8 @@ export const MemberFilters = ({
         </div>
 
         {/* Tipo de acompanhamento */}
-        <div className="flex flex-col gap-3">
-          <label className="typography-label text-on-surface uppercase text-xs tracking-wider font-semibold">ACOMPANHAMENTO</label>
+        <div className="flex flex-col gap-2.5">
+          <label className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">ACOMPANHAMENTO</label>
           <div className="flex flex-wrap gap-2">
             <FilterChip 
               label="Todos" 
@@ -120,8 +120,8 @@ export const MemberFilters = ({
         </div>
 
         {/* Status de Presença */}
-        <div className="flex flex-col gap-3">
-          <label className="typography-label text-on-surface uppercase text-xs tracking-wider font-semibold">PRESENÇA</label>
+        <div className="flex flex-col gap-2.5">
+          <label className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">PRESENÇA</label>
           <div className="flex flex-wrap gap-2">
             <FilterChip 
               label="Todos" 
@@ -152,10 +152,8 @@ export const MemberFilters = ({
         </div>
 
         {/* Organização (Grupo de referência) */}
-        <div className="flex flex-col gap-3">
-          <div>
-            <label className="typography-label text-on-surface uppercase text-xs tracking-wider font-semibold">Organização</label>
-          </div>
+        <div className="flex flex-col gap-2.5">
+          <label className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">ORGANIZAÇÃO</label>
           <div className="flex flex-col gap-2">
             <Select
               value={pendingOrgFilter}

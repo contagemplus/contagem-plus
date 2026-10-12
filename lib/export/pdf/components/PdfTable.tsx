@@ -6,39 +6,61 @@ const styles = StyleSheet.create({
   table: {
     width: '100%',
     flexDirection: 'column',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 4,
+    marginBottom: 10,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.textDark,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.textDark,
+    paddingVertical: 5,
+    paddingHorizontal: 6,
+    backgroundColor: theme.colors.background,
   },
   row: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
     alignItems: 'center',
-    minHeight: 24,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
+    borderBottomWidth: 0.5,
+    borderBottomColor: theme.colors.borderHairline,
+    minHeight: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
   },
-  headerRow: {
-    backgroundColor: theme.colors.background,
-    borderBottomWidth: 2,
+  zebraRow: {
+    backgroundColor: '#FAFAFA',
   },
   lastRow: {
-    borderBottomWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.textDark,
   },
   headerCell: {
-    fontSize: 9,
+    fontSize: 7.5,
     fontFamily: 'Helvetica-Bold',
-    color: theme.colors.textMuted,
+    color: theme.colors.textDark,
     textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   cell: {
-    fontSize: 9,
-    color: theme.colors.textDark,
+    fontSize: 8,
+    color: theme.colors.textBody,
+  },
+  emptyRow: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 0.75,
+    borderBottomColor: theme.colors.border,
+  },
+  emptyText: {
+    fontSize: 7.5,
+    color: theme.colors.textMuted,
+    fontStyle: 'italic',
   }
 });
 
-interface ColumnDef {
+export interface ColumnDef {
   key: string;
   header: string;
   width?: string;
@@ -46,45 +68,58 @@ interface ColumnDef {
   render?: (row: any) => React.ReactNode;
 }
 
-interface PdfTableProps {
+export interface PdfTableProps {
   columns: ColumnDef[];
   data: any[];
+  fixedHeader?: boolean;
 }
 
-export const PdfTable = ({ columns, data }: PdfTableProps) => {
+export const PdfTable = ({ columns, data, fixedHeader = false }: PdfTableProps) => {
   return (
     <View style={styles.table}>
-      {/* Header */}
-      <View style={[styles.row, styles.headerRow]} wrap={false}>
+      {/* Header Estilo Booktabs */}
+      <View style={styles.headerRow} fixed={fixedHeader}>
         {columns.map((col, idx) => (
-          <View key={col.key || idx} style={{ width: col.width || `${100 / columns.length}%`, textAlign: col.align || 'left' }}>
-            <Text style={styles.headerCell}>{col.header}</Text>
+          <View key={col.key || idx} style={{ width: col.width || `${100 / columns.length}%` }}>
+            <Text style={[styles.headerCell, { textAlign: col.align || 'left' }]}>
+              {col.header}
+            </Text>
           </View>
         ))}
       </View>
       
-      {/* Body */}
-      {data.map((row, rowIdx) => (
-        <View key={row.id || rowIdx} style={[styles.row, rowIdx === data.length - 1 ? styles.lastRow : undefined]} wrap={false}>
-          {columns.map((col, colIdx) => (
-            <View key={col.key || colIdx} style={{ width: col.width || `${100 / columns.length}%`, textAlign: col.align || 'left' }}>
-              {col.render ? (
-                col.render(row)
-              ) : (
-                <Text style={styles.cell}>{row[col.key] !== undefined && row[col.key] !== null ? String(row[col.key]) : '-'}</Text>
-              )}
-            </View>
-          ))}
-        </View>
-      ))}
+      {/* Linhas de Dados */}
+      {data.map((row, rowIdx) => {
+        const isLast = rowIdx === data.length - 1;
+        const isZebra = rowIdx % 2 === 1;
+
+        return (
+          <View 
+            key={row.id || rowIdx} 
+            style={[styles.row, isZebra ? styles.zebraRow : undefined, isLast ? styles.lastRow : undefined]} 
+            wrap={false}
+          >
+            {columns.map((col, colIdx) => (
+              <View key={col.key || colIdx} style={{ width: col.width || `${100 / columns.length}%` }}>
+                {col.render ? (
+                  col.render(row)
+                ) : (
+                  <Text style={[styles.cell, { textAlign: col.align || 'left' }]}>
+                    {row[col.key] !== undefined && row[col.key] !== null ? String(row[col.key]) : '-'}
+                  </Text>
+                )}
+              </View>
+            ))}
+          </View>
+        );
+      })}
       
       {data.length === 0 && (
-        <View style={[styles.row, styles.lastRow]} wrap={false}>
-          <View style={{ width: '100%', textAlign: 'center', padding: 10 }}>
-            <Text style={styles.cell}>Nenhum registro encontrado.</Text>
-          </View>
+        <View style={styles.emptyRow} wrap={false}>
+          <Text style={styles.emptyText}>Nenhum registro encontrado no período.</Text>
         </View>
       )}
     </View>
   );
 };
+

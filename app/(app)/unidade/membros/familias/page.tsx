@@ -22,6 +22,7 @@ import {
 import { EmptyState } from '@/components/design-system/EmptyState';
 import { SkeletonPage } from '@/components/design-system/skeletons';
 import { FamilyCard } from '@/components/members/FamilyCard';
+import { MemberSubnav } from '@/components/members/MemberSubnav';
 
 const FamilyEditSheet = dynamic(
   () => import('@/components/members/FamilyEditSheet').then(m => m.FamilyEditSheet),
@@ -142,29 +143,27 @@ export default function FamiliasPage() {
   }
 
   return (
-    <div className="flex flex-col pb-16 gap-5 w-full max-w-4xl mx-auto px-2 sm:px-4">
-      {/* Navegação de retorno */}
-      <div className="flex items-center gap-1.5 -mb-2">
-        <Link
-          href="/unidade/membros"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-on-surface-variant hover:text-primary transition-colors py-1"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar para Membros</span>
-        </Link>
-      </div>
-
-      {/* Cabeçalho da página */}
-      <PageHeader
-        title="Famílias"
-        description="Agrupamento de pessoas que moram na mesma residência para cuidado e acompanhamento."
-        action={
+    <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+      {/* Top Header App-First */}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">
+            Famílias
+          </h1>
+          <p className="text-xs sm:text-sm text-on-surface-variant mt-0.5">
+            Agrupamento residencial para cuidado e acompanhamento.
+          </p>
+        </div>
+        <div className="shrink-0">
           <PrimaryButton iconLeft="group_add" onClick={handleOpenCreate}>
-            <span className="hidden sm:inline">Organizar nova família</span>
+            <span className="hidden sm:inline">Organizar Família</span>
             <span className="sm:hidden">Nova família</span>
           </PrimaryButton>
-        }
-      />
+        </div>
+      </div>
+
+      {/* Segmented Control / Navegação de Subseções (App-First) */}
+      <MemberSubnav activeSection="familias" />
 
       {/* Resumo e Barra de Busca */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 -mt-1">

@@ -32,16 +32,17 @@ export function getParticipationSummary(
     const avg = count > 0 ? Math.round(totalPartSum / count) : 0;
 
     let avgDiff: number | null = null;
+    let prevAvg: number | null = null;
     if (prevResults && prevResults.length > 0) {
       const prevCount = prevResults.length;
       const prevPartSum = prevResults.reduce((acc, r) => acc + r.totalParticipation, 0);
-      const prevAvg = prevCount > 0 ? Math.round(prevPartSum / prevCount) : 0;
+      prevAvg = prevCount > 0 ? Math.round(prevPartSum / prevCount) : 0;
       if (prevAvg > 0) {
         avgDiff = Math.round(((avg - prevAvg) / prevAvg) * 100);
       }
     }
 
-    return { avg, unique, count, avgDiff };
+    return { avg, unique, count, avgDiff, prevAvg };
   }
 
   const currentCompleted = getCompletedSessions(currentSessions);
@@ -52,17 +53,18 @@ export function getParticipationSummary(
   const count = currentCompleted.length;
   
   let avgDiff: number | null = null;
+  let prevAvg: number | null = null;
   
   if (prevSessions) {
     const prevCompleted = getCompletedSessions(prevSessions);
     const prevRecords = prevCompleted.flatMap(s => getRecordsForSession(s.id));
-    const prevAvg = Math.round(calculateAverageParticipation(prevCompleted, prevRecords, members));
+    prevAvg = Math.round(calculateAverageParticipation(prevCompleted, prevRecords, members));
     if (prevAvg > 0) {
       avgDiff = Math.round(((avg - prevAvg) / prevAvg) * 100);
     }
   }
   
-  return { avg, unique, count, avgDiff };
+  return { avg, unique, count, avgDiff, prevAvg };
 }
 
 export function getRetentionSummary(
@@ -776,6 +778,19 @@ export function getPeriodInsights(
   return { mantiveram, sumiram, novos, retornaram, retentionPercent };
 }
 
+export interface SundayStatusItem {
+  date: string;
+  status: 'completed' | 'no_meeting' | 'not_recorded';
+}
+
+export interface UnitQualityStats {
+  completed: number;
+  noMeeting: number;
+  notRecorded: number;
+  avgDifference: string;
+  sundaysDetail?: SundayStatusItem[];
+}
+
 export function getQualityStats(
   unitId: string | undefined,
   filteredSessions: AttendanceSession[],
@@ -785,8 +800,8 @@ export function getQualityStats(
   getRecordsForSession: (sessionId: string) => AttendanceRecord[],
   members: Member[],
   periodResults?: ConsolidatedDateResult[]
-) {
-  let qualityStats = { completed: 0, noMeeting: 0, notRecorded: 0, avgDifference: '0.0' };
+): UnitQualityStats {
+  let qualityStats: UnitQualityStats = { completed: 0, noMeeting: 0, notRecorded: 0, avgDifference: '0.0', sundaysDetail: [] };
   if (!unitId || allSessions.length === 0) return qualityStats;
   
   const sorted = [...allSessions].sort((a,b) => a.sessionDate.localeCompare(b.sessionDate));
@@ -798,14 +813,18 @@ export function getQualityStats(
   let notRecordedCount = 0;
   let diffSum = 0;
   let diffCount = 0;
+  const sundaysDetail: Array<{ date: string; status: 'completed' | 'no_meeting' | 'not_recorded' }> = [];
   
   for (const sun of expectedSundays) {
     const sunSessions = allSessions.filter((s) => s.sessionDate === sun);
     if (sunSessions.length === 0) {
       notRecordedCount++;
+      sundaysDetail.push({ date: sun, status: 'not_recorded' });
     } else if (sunSessions.every((s) => isNoMeeting(s))) {
       noMeetingCount++;
+      sundaysDetail.push({ date: sun, status: 'no_meeting' });
     } else {
+      sundaysDetail.push({ date: sun, status: 'completed' });
       for (const sess of sunSessions) {
         if (sess.numericCount && sess.numericCount > 0) {
           const recs = getRecordsForSession(sess.id);
@@ -824,7 +843,8 @@ export function getQualityStats(
       completed: completedCount,
       noMeeting: noMeetingCount,
       notRecorded: notRecordedCount,
-      avgDifference: diffCount > 0 ? (diffSum / diffCount).toFixed(1) : '0.0'
+      avgDifference: diffCount > 0 ? (diffSum / diffCount).toFixed(1) : '0.0',
+      sundaysDetail
   };
 }
 

@@ -102,14 +102,9 @@ export function MemberAttendanceEvolutionCard({
     >
       {/* Cabeçalho do Card */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <MaterialSymbol name="monitoring" size={18} />
-          </span>
-          <h3 className="text-sm font-bold text-on-surface tracking-tight">
-            Evolução de acompanhamento
-          </h3>
-        </div>
+        <h3 className="text-sm font-bold text-on-surface tracking-tight">
+          Evolução de acompanhamento
+        </h3>
 
         <span
           className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${status.bgBadge}`}
@@ -138,61 +133,53 @@ export function MemberAttendanceEvolutionCard({
         </p>
       </div>
 
-      {/* Grid de 3 Métricas Detalhadas */}
+      {/* Grid de 3 Métricas Detalhadas - Sem cortes de texto */}
       <div className="grid grid-cols-3 gap-2">
         {/* Presença */}
-        <div className="flex flex-col justify-between p-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant/20">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/20">
           <div className="flex items-center gap-1 text-on-surface-variant mb-1">
             <MaterialSymbol name="check_circle" size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span className="text-[11px] font-semibold uppercase tracking-wider truncate">Presenças</span>
+            <span className="text-xs font-semibold text-on-surface">Presenças</span>
           </div>
-          <span className="text-lg font-bold text-on-surface">
+          <span className="text-xl font-bold text-on-surface">
             {computedPresent}
           </span>
-          <span className="text-[10px] text-on-surface-variant mt-0.5 truncate">
+          <span className="text-[11px] text-on-surface-variant font-medium mt-0.5 leading-tight">
             {computedTotal > 0 ? `${computedRate}% do total` : 'Sem registros'}
           </span>
         </div>
 
         {/* Sequência Atual */}
-        <div className="flex flex-col justify-between p-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant/20">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/20">
           <div className="flex items-center gap-1 text-on-surface-variant mb-1">
             <MaterialSymbol
               name={currentStreak > 0 ? 'local_fire_department' : 'sync'}
               size={14}
               className={currentStreak > 0 ? 'text-amber-500 shrink-0' : 'text-on-surface-variant shrink-0'}
             />
-            <span className="text-[11px] font-semibold uppercase tracking-wider truncate">Sequência</span>
+            <span className="text-xs font-semibold text-on-surface">Sequência</span>
           </div>
-          <span className="text-lg font-bold text-on-surface">
+          <span className="text-xl font-bold text-on-surface">
             {currentStreak}
           </span>
-          <span className="text-[10px] text-on-surface-variant mt-0.5 truncate">
-            {currentStreak > 0 ? 'Seguidas ativas' : 'Interrompida'}
+          <span className="text-[11px] text-on-surface-variant font-medium mt-0.5 leading-tight">
+            {currentStreak > 0 ? `${currentStreak} seguidas` : 'Interrompida'}
           </span>
         </div>
 
         {/* Faltas no Período */}
-        <div className="flex flex-col justify-between p-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant/20">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/20">
           <div className="flex items-center gap-1 text-on-surface-variant mb-1">
             <MaterialSymbol name="event_busy" size={14} className="text-rose-500 shrink-0" />
-            <span className="text-[11px] font-semibold uppercase tracking-wider truncate">Faltas</span>
+            <span className="text-xs font-semibold text-on-surface">Faltas</span>
           </div>
-          <span className="text-lg font-bold text-on-surface">
+          <span className="text-xl font-bold text-on-surface">
             {computedAbsent}
           </span>
-          <span className="text-[10px] text-on-surface-variant mt-0.5 truncate" title={
-            meetingsSinceLastPresence === 0
-              ? 'Presente no último domingo'
-              : meetingsSinceLastPresence !== null
-              ? `Ausente há ${meetingsSinceLastPresence} ${meetingsSinceLastPresence === 1 ? 'reunião' : 'reuniões'}`
-              : 'Sem registros'
-          }>
-            {meetingsSinceLastPresence === 0
-              ? 'Presente recente'
-              : meetingsSinceLastPresence !== null
-              ? `Ausente há ${meetingsSinceLastPresence} sem.`
-              : 'Sem presenças'}
+          <span className="text-[11px] text-on-surface-variant font-medium mt-0.5 leading-tight truncate">
+            {computedTotal > 0
+              ? `${computedAbsent} no período`
+              : 'Sem registros'}
           </span>
         </div>
       </div>

@@ -85,9 +85,9 @@ export function FamilyCard({ familyDetails, onEdit }: FamilyCardProps) {
                       {member.fullName}
                     </span>
                     {isLeader && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
-                        <MaterialSymbol name="star" size={12} className="fill-current text-amber-700 dark:text-amber-400" />
-                        Líder
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-info-container text-info-deep shadow-xs">
+                        <MaterialSymbol name="star" size={13} className="fill-current text-info-deep" />
+                        <span>Líder</span>
                       </span>
                     )}
                   </div>

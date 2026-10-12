@@ -554,16 +554,6 @@ export function MemberProfileSheet({ member, onClose, user, onUpdate, summaryDat
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-start gap-3">
-                    <MaterialSymbol name="analytics" size={20} className="text-on-surface-variant mt-0.5 shrink-0" />
-                    <div>
-                      <p className="typography-caption text-on-surface-variant uppercase tracking-wider font-bold">Resumo Histórico</p>
-                      <p className="typography-body text-on-surface font-medium mt-0.5">
-                        {presentCount} de {timeline.length} {timeline.length === 1 ? 'reunião elegível' : 'reuniões elegíveis'}
-                      </p>
-                    </div>
-                  </div>
-                  
 
                   <MemberAttendanceEvolutionCard
                     presenceRate={part.hasAnyPresence ? Math.round((presentCount / Math.max(part.eligibleMeetingsCount, 1)) * 100) : 0}

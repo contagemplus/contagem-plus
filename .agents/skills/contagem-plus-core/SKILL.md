@@ -68,4 +68,7 @@ A permissão é estruturada separadamente da interface e das regras de negócio,
 ## 4. Diretrizes Diárias
 - **Não** crie bases de dados paralelas, tente reaproveitar entidades.
 - Em tarefas de Interface/UI (React, Design System), combine esta skill com as de UI/UX, mantendo a identidade visual estabelecida e respeitando componentes de `components/design-system/`.
+- **Layout de Páginas:** O `layout.tsx` pai já fornece `p-4 md:p-6 pb-28 md:pb-8 max-w-5xl mx-auto`. NUNCA adicione `px-2` ou `px-4` na tag raiz de novas páginas ou submódulos; mantenha estritamente `<div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">`.
+- **Contraste WCAG AA para Alertas/Âmbar:** NUNCA use texto âmbar sobre fundo translúcido claro (`bg-amber-500/10 text-amber-800`). Use sempre `bg-amber-100 text-amber-950 border-amber-300` (Light) e `dark:bg-amber-950/70 dark:text-amber-200` (Dark).
+- **Bottom Sheets:** Todo `AppBottomSheet` fecha automaticamente via botão Voltar físico/gestual do dispositivo (popstate); não substitua ou quebre esse comportamento.
 - Preserve funcionalidades que não estejam no escopo do ticket/tarefa atual.

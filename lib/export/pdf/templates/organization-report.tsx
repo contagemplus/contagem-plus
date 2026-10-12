@@ -11,46 +11,50 @@ const styles = StyleSheet.create({
   cardRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: 12,
   },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 10.5,
     fontFamily: 'Helvetica-Bold',
     color: theme.colors.textDark,
-    marginBottom: 12,
-    marginTop: 20,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: theme.colors.border,
-    marginVertical: 15,
+    marginBottom: 8,
+    marginTop: 10,
+    borderBottomWidth: 0.75,
+    borderBottomColor: theme.colors.border,
+    paddingBottom: 3,
   },
   constancyGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
+    marginBottom: 8,
   },
   constancyCard: {
-    width: '48%',
+    width: '48.5%',
     backgroundColor: theme.colors.background,
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 10,
-    borderLeftWidth: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: 4,
+    marginBottom: 6,
+    borderLeftWidth: 3,
+    borderWidth: 0.75,
+    borderColor: theme.colors.borderLight,
   },
   constancyLabel: {
-    fontSize: 10,
+    fontSize: 7,
     fontFamily: 'Helvetica-Bold',
     color: theme.colors.textMuted,
-    marginBottom: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 3,
   },
   constancyValue: {
-    fontSize: 16,
+    fontSize: 15,
     fontFamily: 'Helvetica-Bold',
     color: theme.colors.textDark,
   },
   constancySub: {
-    fontSize: 9,
+    fontSize: 6.5,
     color: theme.colors.textMuted,
     marginTop: 2,
   },
@@ -70,11 +74,11 @@ interface Props {
 export const OrganizationReportPdf: React.FC<Props> = ({ data, generationDate }) => {
   // Page 2 - members table
   const membersColumns = [
-    { header: 'Nome', key: 'name', width: '35%' },
-    { header: 'Idade', key: 'ageText', width: '15%' },
-    { header: 'Reuniões', key: 'meetings', width: '15%' },
-    { header: '%', key: 'percentage', width: '10%' },
-    { header: 'Classificação', key: 'context', width: '25%' }
+    { header: 'Nome', key: 'name', width: '38%', align: 'left' as const },
+    { header: 'Idade', key: 'ageText', width: '12%', align: 'center' as const },
+    { header: 'Reuniões', key: 'meetings', width: '16%', align: 'right' as const },
+    { header: '%', key: 'percentage', width: '12%', align: 'right' as const },
+    { header: 'Classificação', key: 'context', width: '22%', align: 'left' as const }
   ];
 
   // Sort by need of attention (categories, then percentage asc)
@@ -96,11 +100,11 @@ export const OrganizationReportPdf: React.FC<Props> = ({ data, generationDate })
     context: m.context || '-'
   }));
   
-  // Page 3 - Attention table
+  // Attention table
   const attentionColumns = [
-    { header: 'Nome', key: 'name', width: '40%' },
-    { header: 'Participação', key: 'participation', width: '30%' },
-    { header: 'Status', key: 'status', width: '30%' }
+    { header: 'Nome', key: 'name', width: '45%', align: 'left' as const },
+    { header: 'Participação', key: 'participation', width: '25%', align: 'right' as const },
+    { header: 'Status', key: 'status', width: '30%', align: 'left' as const }
   ];
   
   const attentionRows = data.attentionMembers.map(m => ({
@@ -109,10 +113,10 @@ export const OrganizationReportPdf: React.FC<Props> = ({ data, generationDate })
     status: m.context || '-'
   }));
 
-  // Page 3 - Highlight table
+  // Highlight table
   const highlightColumns = [
-    { header: 'Nome', key: 'name', width: '50%' },
-    { header: 'Participação', key: 'participation', width: '50%' }
+    { header: 'Nome', key: 'name', width: '60%', align: 'left' as const },
+    { header: 'Participação', key: 'participation', width: '40%', align: 'right' as const }
   ];
   
   const highlightRows = data.highlightMembers.map(m => ({
@@ -120,8 +124,6 @@ export const OrganizationReportPdf: React.FC<Props> = ({ data, generationDate })
     participation: `${m.percentage}% (${m.presentMeetings}/${m.eligibleMeetings})`
   }));
 
-  const classifiedMembers = data.constancyDistribution.high.count + data.constancyDistribution.medium.count + data.constancyDistribution.low.count + data.constancyDistribution.zero.count;
-  const unclassifiedCount = data.totalMembers - classifiedMembers;
   return (
     <Document>
       <Page size="A4" style={globalStyles.page} wrap>
@@ -129,6 +131,7 @@ export const OrganizationReportPdf: React.FC<Props> = ({ data, generationDate })
           unitName={data.organizationName} 
           periodLabel={`Período: ${data.periodLabel}`} 
           generationDate={generationDate}
+          reportType="Relatório de Organização"
           fixed
         />
         
@@ -138,48 +141,50 @@ export const OrganizationReportPdf: React.FC<Props> = ({ data, generationDate })
           <View style={styles.cardRow}>
             <PdfMetricCard 
               label="Membros analisados" 
-              value={`${data.totalMembers} pessoas`} 
+              value={data.totalMembers} 
+              subtext="Total da organização" 
             />
             <PdfMetricCard 
-              label="Média de Participação" 
-              value={`${data.averageAttendance.toFixed(1)} pessoas`} 
+              label="Média de presença" 
+              value={data.averageAttendance.toFixed(1)} 
+              subtext="Por reunião" 
+              highlight
             />
             <PdfMetricCard 
-              label="Maior Participação" 
-              value={data.maxAttendance ? `${data.maxAttendance.value} pessoas` : "0 pessoas"} 
-              subtext={data.maxAttendance ? `em ${data.maxAttendance.date}` : ""}
+              label="Maior participação" 
+              value={data.maxAttendance?.value ?? 0} 
+              subtext={data.maxAttendance?.date ? `em ${data.maxAttendance.date}` : "Pico de presença"} 
             />
             <PdfMetricCard 
-              label="Reuniões Analisadas" 
-              value={`${data.totalEligibleMeetings} realizadas`} 
-              isLast={true}
+              label="Reuniões no período" 
+              value={data.totalEligibleMeetings} 
+              subtext="Realizadas" 
+              isLast={true} 
             />
           </View>
-          
-          <View style={styles.divider} />
           
           <Text style={styles.sectionTitle}>Distribuição de Constância</Text>
           
           <View style={styles.constancyGrid}>
-            <View style={[styles.constancyCard, styles.borderHigh]}>
-              <Text style={styles.constancyLabel}>Alta constância (≥ 75%)</Text>
+            <View style={[styles.constancyCard, styles.borderHigh]} wrap={false}>
+              <Text style={styles.constancyLabel}>Alta constância ({'>='} 75%)</Text>
               <Text style={styles.constancyValue}>{data.constancyDistribution.high.count}</Text>
               <Text style={styles.constancySub}>{data.constancyDistribution.high.percentage.toFixed(1)}% dos membros</Text>
             </View>
             
-            <View style={[styles.constancyCard, styles.borderMedium]}>
+            <View style={[styles.constancyCard, styles.borderMedium]} wrap={false}>
               <Text style={styles.constancyLabel}>Constância variável (40% a 74%)</Text>
               <Text style={styles.constancyValue}>{data.constancyDistribution.medium.count}</Text>
               <Text style={styles.constancySub}>{data.constancyDistribution.medium.percentage.toFixed(1)}% dos membros</Text>
             </View>
             
-            <View style={[styles.constancyCard, styles.borderLow]}>
+            <View style={[styles.constancyCard, styles.borderLow]} wrap={false}>
               <Text style={styles.constancyLabel}>Baixa constância ({'>'} 0% a 39%)</Text>
               <Text style={styles.constancyValue}>{data.constancyDistribution.low.count}</Text>
               <Text style={styles.constancySub}>{data.constancyDistribution.low.percentage.toFixed(1)}% dos membros</Text>
             </View>
             
-            <View style={[styles.constancyCard, styles.borderZero]}>
+            <View style={[styles.constancyCard, styles.borderZero]} wrap={false}>
               <Text style={styles.constancyLabel}>Sem participação recente (0%)</Text>
               <Text style={styles.constancyValue}>{data.constancyDistribution.zero.count}</Text>
               <Text style={styles.constancySub}>{data.constancyDistribution.zero.percentage.toFixed(1)}% dos membros</Text>
@@ -192,36 +197,29 @@ export const OrganizationReportPdf: React.FC<Props> = ({ data, generationDate })
           {membersRows.length > 0 ? (
             <PdfTable columns={membersColumns} data={membersRows} />
           ) : (
-            <Text style={{ fontSize: 10, color: theme.colors.textMuted }}>
+            <Text style={{ fontSize: 8, color: theme.colors.textMuted, fontStyle: 'italic' }}>
               Nenhum membro listado.
             </Text>
           )}
         </View>
 
-        <View style={globalStyles.section}>
-          <Text style={styles.sectionTitle}>Pontos de Acompanhamento</Text>
-          {attentionRows.length > 0 ? (
+        {attentionRows.length > 0 && (
+          <View style={globalStyles.section}>
+            <Text style={styles.sectionTitle}>Pontos de Acompanhamento</Text>
             <PdfTable columns={attentionColumns} data={attentionRows} />
-          ) : (
-            <Text style={{ fontSize: 10, color: theme.colors.textMuted }}>
-              Nenhum membro necessitando de acompanhamento no momento.
-            </Text>
-          )}
-        </View>
+          </View>
+        )}
 
-        <View style={globalStyles.section}>
-          <Text style={styles.sectionTitle}>Destaques Positivos</Text>
-          {highlightRows.length > 0 ? (
+        {highlightRows.length > 0 && (
+          <View style={globalStyles.section}>
+            <Text style={styles.sectionTitle}>Destaques Positivos</Text>
             <PdfTable columns={highlightColumns} data={highlightRows} />
-          ) : (
-            <Text style={{ fontSize: 10, color: theme.colors.textMuted }}>
-              Nenhum destaque positivo no momento.
-            </Text>
-          )}
-        </View>
+          </View>
+        )}
 
         <PdfFooter title="Relatório da Organização • Contagem+" />
       </Page>
     </Document>
   );
 };
+

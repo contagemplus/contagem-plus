@@ -5,3 +5,4 @@ export * from './Checkbox';
 export * from './TextArea';
 export * from './DateInput';
 export * from './FormActionBar';
+export * from './SectionLabel';

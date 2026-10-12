@@ -3,11 +3,15 @@ import { describe, it } from 'node:test';
 import {
   buildMemberUnitAttendanceTimeline,
   buildMemberUnitAttendanceHistory,
+  getComprehensiveMemberAttendanceTimeline,
+  getComprehensiveMemberAttendanceHistory,
+  getMemberAttendanceSummary,
   MemberUnitAttendanceDataSource,
   summarizeMemberUnitAttendanceTimeline,
 } from '../member-unit-attendance';
 import { AttendanceRecord, AttendanceSession, Member, UnitGroup } from '../../types';
 import { getUnitQuickSummary } from '../unit-metrics';
+import { db } from '../../storage';
 
 const UNIT_ID = 'u-barreiro';
 const DATE = '2026-09-20';
@@ -234,4 +238,28 @@ describe('presença individual consolidada da unidade', () => {
     assert.strictEqual(summary.presentSundays, 8);
     assert.strictEqual(summary.attendancePercentage, 80);
   });
+
+  it('cenário 6: membros sem unitHistory explícito mantêm todas as sessões passadas da unidade no histórico', () => {
+    db.resetDemoData();
+    const members = db.getMembers('u1');
+    assert.ok(members.length > 0, 'Deve haver membros na unidade u1');
+
+    const sample = members[0];
+    const unitSessions = db.getAllSessionsForUnit('u1');
+    assert.ok(unitSessions.length > 0, 'Deve haver sessões registradas na unidade u1');
+
+    const summary = getMemberAttendanceSummary('u1', sample.id);
+    const timeline = getComprehensiveMemberAttendanceTimeline(sample);
+    const history = getComprehensiveMemberAttendanceHistory(sample);
+
+    // O resumo e a timeline completa devem ter exatamente a mesma quantidade de reuniões elegíveis
+    assert.strictEqual(timeline.length, summary.eligibleSundays, 'A timeline deve conter todas as reuniões elegíveis do resumo');
+    assert.strictEqual(
+      timeline.filter((t) => t.present).length,
+      summary.presentSundays,
+      'A quantidade de presenças da timeline deve bater exatamente com o resumo'
+    );
+    assert.ok(history.length >= timeline.length, 'O histórico deve contemplar todas as sessões registradas');
+  });
 });
+

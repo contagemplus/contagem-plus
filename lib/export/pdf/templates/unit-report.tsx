@@ -12,100 +12,102 @@ const styles = StyleSheet.create({
   cardRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: 12,
   },
   alertCard: {
     backgroundColor: theme.colors.background,
-    padding: 12,
-    borderRadius: 8,
-    borderLeftWidth: 4,
-    marginBottom: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 4,
+    borderLeftWidth: 3,
+    marginBottom: 6,
   },
   alertTitle: {
-    fontSize: 10,
+    fontSize: 8,
     fontFamily: 'Helvetica-Bold',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   alertText: {
-    fontSize: 9,
-    color: theme.colors.textMuted,
+    fontSize: 7.5,
+    color: theme.colors.textBody,
   },
   warningCard: {
     borderLeftColor: theme.colors.warning,
+    backgroundColor: theme.colors.warningBg,
   },
   errorCard: {
     borderLeftColor: theme.colors.error,
+    backgroundColor: theme.colors.errorBg,
   },
   successCard: {
     borderLeftColor: theme.colors.success,
+    backgroundColor: theme.colors.successBg,
   },
   infoCard: {
     borderLeftColor: theme.colors.primary,
+    backgroundColor: theme.colors.primarySoft,
   },
   retentionPanoramaCard: {
-    backgroundColor: theme.colors.background,
-    padding: 10,
-    borderRadius: 8,
-    borderLeftWidth: 4,
+    backgroundColor: theme.colors.primarySoft,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 4,
+    borderLeftWidth: 3,
     borderLeftColor: theme.colors.primary,
-    borderTopWidth: 1,
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
-    borderTopColor: theme.colors.border,
-    borderRightColor: theme.colors.border,
-    borderBottomColor: theme.colors.border,
+    borderWidth: 0.75,
+    borderColor: theme.colors.primaryBorder,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: -8,
+    marginTop: -4,
     marginBottom: 8,
   },
   retentionPanoramaLabel: {
-    fontSize: 9,
+    fontSize: 7.5,
     fontFamily: 'Helvetica-Bold',
-    color: theme.colors.primary,
+    color: theme.colors.primaryDark,
     textTransform: 'uppercase',
-    marginBottom: 3,
+    marginBottom: 2,
   },
   retentionPanoramaSubtext: {
-    fontSize: 9,
-    color: theme.colors.textDark,
+    fontSize: 7.5,
+    color: theme.colors.textBody,
   },
   retentionPanoramaRight: {
     alignItems: 'flex-end',
   },
   retentionPanoramaRate: {
-    fontSize: 18,
+    fontSize: 15,
     fontFamily: 'Helvetica-Bold',
-    color: theme.colors.primary,
+    color: theme.colors.primaryDark,
   },
   retentionPanoramaRatio: {
-    fontSize: 8.5,
+    fontSize: 6.5,
     fontFamily: 'Helvetica-Bold',
     color: theme.colors.textMuted,
-    marginTop: 2,
+    marginTop: 1,
   },
   retentionInfoBox: {
     backgroundColor: theme.colors.background,
-    padding: 10,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    marginBottom: 10,
+    padding: 8,
+    borderRadius: 4,
+    borderWidth: 0.75,
+    borderColor: theme.colors.borderLight,
+    marginBottom: 8,
   },
   retentionInfoRow: {
     flexDirection: 'row',
     marginBottom: 3,
   },
   retentionInfoLabel: {
-    fontSize: 9,
+    fontSize: 7.5,
     fontFamily: 'Helvetica-Bold',
     color: theme.colors.textDark,
-    width: 150,
+    width: 140,
   },
   retentionInfoValue: {
-    fontSize: 9,
-    color: theme.colors.textMuted,
+    fontSize: 7.5,
+    color: theme.colors.textBody,
     flex: 1,
   }
 });
@@ -129,6 +131,7 @@ export const UnitReportPdf = ({ data, generationDate }: UnitReportPdfProps) => {
           unitName={data.unitName} 
           periodLabel={data.periodLabel} 
           generationDate={generationDate} 
+          reportType="Relatório Analítico Completo"
           fixed
         />
 
@@ -137,23 +140,24 @@ export const UnitReportPdf = ({ data, generationDate }: UnitReportPdfProps) => {
           <View style={styles.cardRow}>
             <PdfMetricCard 
               label="Membros analisados" 
-              value={`${data.totalMembers} pessoas`} 
-              subtext="Total de membros elegíveis" 
+              value={data.totalMembers} 
+              subtext="Total da unidade" 
             />
             <PdfMetricCard 
-              label="Média" 
-              value={`${data.averageAttendance} pessoas`} 
-              subtext="Média por reunião" 
+              label="Média por reunião" 
+              value={typeof data.averageAttendance === 'number' ? data.averageAttendance.toFixed(1) : data.averageAttendance} 
+              subtext="Frequência média" 
+              highlight
             />
             <PdfMetricCard 
-              label="Reuniões" 
-              value={`${data.totalEligibleMeetings} realizadas`} 
-              subtext="No período analisado" 
+              label="Reuniões no período" 
+              value={data.totalEligibleMeetings} 
+              subtext="Concluídas" 
             />
             <PdfMetricCard 
               label="Maior participação" 
-              value={`${maxAttendance} pessoas`} 
-              subtext={maxAttendanceDate}
+              value={maxAttendance} 
+              subtext={maxAttendanceDate || 'Pico de presença'}
               isLast 
             />
           </View>
@@ -187,23 +191,23 @@ export const UnitReportPdf = ({ data, generationDate }: UnitReportPdfProps) => {
         <View style={globalStyles.section}>
           <Text style={globalStyles.sectionTitle}>Destaques de constância</Text>
           
-          <View style={[styles.alertCard, styles.errorCard]}>
+          <View style={[styles.alertCard, styles.errorCard]} wrap={false}>
             <Text style={[styles.alertTitle, { color: theme.colors.error }]}>Sem participação recente</Text>
             <Text style={styles.alertText}>{data.constancyDistribution.zero.count} pessoas sem presença (0%)</Text>
           </View>
           
-          <View style={[styles.alertCard, styles.warningCard]}>
-            <Text style={[styles.alertTitle, { color: theme.colors.warning }]}>Baixa constância</Text>
+          <View style={[styles.alertCard, styles.warningCard]} wrap={false}>
+            <Text style={[styles.alertTitle, { color: theme.colors.warningText }]}>Baixa constância</Text>
             <Text style={styles.alertText}>{data.constancyDistribution.low.count} pessoas participam de forma irregular (1% a 39%)</Text>
           </View>
 
-          <View style={[styles.alertCard, styles.infoCard]}>
-            <Text style={[styles.alertTitle, { color: theme.colors.primary }]}>Constância variável</Text>
+          <View style={[styles.alertCard, styles.infoCard]} wrap={false}>
+            <Text style={[styles.alertTitle, { color: theme.colors.primaryDark }]}>Constância variável</Text>
             <Text style={styles.alertText}>{data.constancyDistribution.medium.count} pessoas participam com frequência média (40% a 74%)</Text>
           </View>
           
-          <View style={[styles.alertCard, styles.successCard]}>
-            <Text style={[styles.alertTitle, { color: theme.colors.success }]}>Alta constância</Text>
+          <View style={[styles.alertCard, styles.successCard]} wrap={false}>
+            <Text style={[styles.alertTitle, { color: theme.colors.primaryDark }]}>Alta constância</Text>
             <Text style={styles.alertText}>{data.constancyDistribution.high.count} pessoas participam ativamente (mais de 75%)</Text>
           </View>
         </View>
@@ -213,12 +217,12 @@ export const UnitReportPdf = ({ data, generationDate }: UnitReportPdfProps) => {
           <PdfTable 
             columns={[
               { key: 'category', header: 'Categoria', width: '40%' },
-              { key: 'count', header: 'Pessoas', width: '30%', align: 'center' },
-              { key: 'percentage', header: 'Proporção', width: '30%', align: 'center' },
+              { key: 'count', header: 'Pessoas', width: '30%', align: 'right' },
+              { key: 'percentage', header: 'Proporção', width: '30%', align: 'right' },
             ]}
             data={[
               { 
-                category: 'Alta constância (≥ 75%)', 
+                category: 'Alta constância (>= 75%)', 
                 count: data.constancyDistribution.high.count, 
                 percentage: `${data.constancyDistribution.high.percentage.toFixed(1)}%` 
               },
@@ -240,7 +244,7 @@ export const UnitReportPdf = ({ data, generationDate }: UnitReportPdfProps) => {
             ]}
           />
           {unclassifiedCount > 0 && (
-            <Text style={{ fontSize: 9, color: theme.colors.textMuted, marginTop: 4 }}>{unclassifiedCount} membros sem histórico suficiente para classificação neste período.</Text>
+            <Text style={{ fontSize: 7, color: theme.colors.textMuted, marginTop: 3 }}>{unclassifiedCount} membros sem histórico suficiente para classificação neste período.</Text>
           )}
         </View>
 
@@ -321,11 +325,11 @@ export const UnitReportPdf = ({ data, generationDate }: UnitReportPdfProps) => {
           <Text style={globalStyles.sectionTitle}>Participação por organização</Text>
           <PdfTable 
             columns={[
-              { key: 'organizationName', header: 'Organização', width: '35%' },
-              { key: 'totalMembers', header: 'Membros', width: '15%', align: 'center' },
-              { key: 'averageAttendance', header: 'Média', width: '15%', align: 'center' },
-              { key: 'averagePercentage', header: 'Partic. média', width: '15%', align: 'center' },
-              { key: 'cadastralStatus', header: 'Status cadastral', width: '20%', align: 'center' },
+              { key: 'organizationName', header: 'Organização', width: '38%' },
+              { key: 'totalMembers', header: 'Membros', width: '15%', align: 'right' },
+              { key: 'averageAttendance', header: 'Média', width: '15%', align: 'right' },
+              { key: 'averagePercentage', header: 'Partic. média', width: '16%', align: 'right' },
+              { key: 'cadastralStatus', header: 'Status', width: '16%', align: 'center' },
             ]}
             data={data.organizations.map(org => {
               if (org.organizationName === "Sem organização identificada") {
@@ -336,11 +340,13 @@ export const UnitReportPdf = ({ data, generationDate }: UnitReportPdfProps) => {
                   cadastralStatus: org.totalMembers > 0 ? 'Revisar cadastro' : 'Nenhuma pendência'
                 };
               }
+              const isOverflow = typeof org.averageAttendance === 'number' && org.totalMembers > 0 && org.averageAttendance > org.totalMembers;
+              const calcPct = org.totalMembers > 0 ? Math.min(100, Math.round(((org.averageAttendance as number) / org.totalMembers) * 100)) : 0;
               return {
                 ...org,
                 averageAttendance: typeof org.averageAttendance === 'number' ? org.averageAttendance.toFixed(1) : org.averageAttendance,
-                averagePercentage: org.totalMembers > 0 ? `${Math.round(((org.averageAttendance as number) / org.totalMembers) * 100)}%` : '0%',
-                cadastralStatus: 'OK'
+                averagePercentage: org.totalMembers > 0 ? `${calcPct}%` : '0%',
+                cadastralStatus: isOverflow ? 'Revisar base' : 'OK'
               };
             })}
           />

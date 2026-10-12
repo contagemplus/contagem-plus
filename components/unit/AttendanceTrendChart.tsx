@@ -9,6 +9,7 @@ import {
   YAxis,
   Tooltip,
   Line,
+  ReferenceLine,
 } from "recharts";
 import { cn } from "@/lib/utils";
 
@@ -45,13 +46,19 @@ export default function AttendanceTrendChart({
   statsCount,
   formatFullDate,
 }: AttendanceTrendChartProps) {
+  const seriesValues = chartData.map((d) => Number(d[activeSeries]) || 0);
+  const averageVal =
+    seriesValues.length > 0
+      ? Math.round(seriesValues.reduce((a, b) => a + b, 0) / seriesValues.length)
+      : 0;
+
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={chartData} style={{ outline: "none" }}>
         <CartesianGrid
           strokeDasharray="3 3"
           vertical={false}
-          stroke="#e2e8f0"
+          stroke="rgba(203, 213, 225, 0.4)"
         />
         <XAxis
           dataKey="dateStr"
@@ -165,30 +172,46 @@ export default function AttendanceTrendChart({
             return null;
           }}
         />
+        {averageVal > 0 && statsCount > 1 && (
+          <ReferenceLine
+            y={averageVal}
+            stroke="#94a3b8"
+            strokeDasharray="4 4"
+            strokeWidth={1.5}
+            label={{
+              value: `Média: ${averageVal}`,
+              position: "insideTopRight",
+              fill: "#64748b",
+              fontSize: 11,
+              fontWeight: 600,
+            }}
+          />
+        )}
         <Line
           type="monotone"
           dataKey={activeSeries}
-          stroke="#0ea5e9"
+          stroke="#00677f"
+          strokeWidth={2.5}
           dot={
             statsCount === 1
               ? {
                   r: 6,
-                  fill: "#0ea5e9",
+                  fill: "#00677f",
                   strokeWidth: 2,
                   stroke: "#fff",
                 }
               : {
-                  r: 4,
+                  r: 4.5,
                   strokeWidth: 2,
                   fill: "#fff",
-                  stroke: "#0ea5e9",
+                  stroke: "#00677f",
                 }
           }
           activeDot={{
-            r: 6,
-            fill: "#0ea5e9",
+            r: 6.5,
+            fill: "#00677f",
             stroke: "#fff",
-            strokeWidth: 2,
+            strokeWidth: 2.5,
           }}
         />
       </LineChart>

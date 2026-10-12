@@ -252,7 +252,29 @@ describe('Famílias — Busca e Sugestão de Candidatos', () => {
     assert.ok(pereiraCand?.existingFamily);
     assert.equal(pereiraCand?.existingFamily?.name, 'Pereira');
   });
+
+  it('retorna todos os membros elegíveis da unidade sem limite e isola membros de outras unidades', () => {
+    const mixedMembers: Member[] = [
+      ...members,
+      { id: 'm_outra_unidade', unitId: 'u2', fullName: 'Carlos Lopes de Outra Ala', gender: 'M', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+    ];
+
+    const candidates = getFamilyMemberCandidates(mixedMembers, '', new Set(['m3']), existingFamilies, 'u1');
+
+    // m3 já está selecionado na família, portanto não deve constar na lista de candidatos
+    assert.equal(candidates.some(c => c.member.id === 'm3'), false);
+
+    // m_outra_unidade é de u2, portanto NUNCA deve aparecer em u1
+    assert.equal(candidates.some(c => c.member.id === 'm_outra_unidade'), false);
+
+    // Todos os outros membros da unidade u1 devem estar presentes
+    assert.equal(candidates.length, 3);
+    assert.ok(candidates.some(c => c.member.id === 'm1'));
+    assert.ok(candidates.some(c => c.member.id === 'm2'));
+    assert.ok(candidates.some(c => c.member.id === 'm4'));
+  });
 });
+
 
 describe('Famílias — Busca de Famílias por Sobrenome e por Integrante', () => {
   const membersMap = new Map<string, Member>([

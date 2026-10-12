@@ -25,6 +25,8 @@ export interface ExcelAttendanceHistoryData {
   dates: { [date: string]: string };
   total: string;
   percentage: number;
+  attendedCount?: number;
+  eligibleCount?: number;
 }
 
 export interface ExcelConstancyData {
@@ -38,8 +40,8 @@ export interface ExcelConstancyData {
 export interface ExcelOrganizationData {
   organization: string;
   membersCount: number;
-  averageAttendance: number | string;
-  averagePercentage: string;
+  averageAttendance: number | string | null;
+  averagePercentage: number | string | null;
   cadastralStatus: string;
 }
 

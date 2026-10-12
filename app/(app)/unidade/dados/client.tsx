@@ -32,6 +32,7 @@ import {
   SecondaryButton,
   TextButton,
   MemberListItem,
+  SheetMemberRow,
   AppBottomSheet,
   AppDialog,
   StatusChip,
@@ -72,12 +73,23 @@ const AttendanceTrendChart = dynamic(
   }
 );
 
+const MemberProfileSheet = dynamic(
+  () => import("@/components/MemberProfileSheet").then((m) => m.MemberProfileSheet),
+  { ssr: false }
+);
+
 import { getUnitAnalytics } from "@/lib/analytics/unit-metrics";
 import {
   getUnitNewMemberRetention,
   getMemberBaptismDate,
 } from "@/lib/analytics/new-member-retention";
-import type { Member, UnitCalling } from "@/lib/types";
+import type { Member, UnitCalling, UnitFamily } from "@/lib/types";
+import {
+  calculateFamilyAttendanceSummary,
+  formatFamilyRole,
+  type FamilyAttendanceStatus,
+} from "@/lib/analytics/family-attendance";
+import type { SundayStatusItem } from "@/lib/analytics/unit-metrics";
 
 const QUARTERS = [
   { value: 1, label: "1º Trimestre", desc: "Jan a Mar" },
@@ -246,6 +258,7 @@ export default function DadosUnidadeClient() {
   const [orgSheetTab, setOrgSheetTab] = useState<"reducao" | "constancia">(
     "reducao",
   );
+  const [selectedMemberForProfile, setSelectedMemberForProfile] = useState<Member | null>(null);
 
   const unitId = user?.unitId;
 
@@ -275,6 +288,10 @@ export default function DadosUnidadeClient() {
   // Chamados da Unidade
   const [isCallingsSheetOpen, setIsCallingsSheetOpen] = useState(false);
   const [callingsSheetFilter, setCallingsSheetFilter] = useState<"all" | "without_calling" | "with_calling" | "multiple">("all");
+
+  // Presença por Núcleos Familiares
+  const [isFamilySheetOpen, setIsFamilySheetOpen] = useState(false);
+  const [selectedFamilyCategory, setSelectedFamilyCategory] = useState<FamilyAttendanceStatus | "all">("all");
 
   // Distribuição de presença - expandir faixas
   const [isPresencesExpanded, setIsPresencesExpanded] = useState(false);
@@ -393,15 +410,15 @@ export default function DadosUnidadeClient() {
 
     setInfoModalData({
       title: "Retenção de membros novos",
-      description: `• Batizados nos últimos 12 meses: Acompanhamento de membros novos com batismo realizado no período analisado (${selectedRetentionOption?.subtitle || "Últimos 12 meses"}).\n\n• Período analisado: ${startFormatted} a ${endFormatted}\n\n• Critério utilizado: Membro é considerado ativo se possui pelo menos 1 presença registrada nas reuniões sacramentais recentes realizadas após a data do seu batismo.\n\n• Quantidade de reuniões consideradas: ${retentionData.consideredMeetings.count} ${retentionData.consideredMeetings.count === 1 ? "reunião sacramental" : "reuniões sacramentais"} recentes da unidade.\n\n• Definição do critério: Este critério de retenção e acompanhamento é definido pela liderança da Estaca.`,
+      description: `Acompanha a participação sacramental de membros batizados nos últimos 12 meses:\n\n• Ativos: Membro novo com pelo menos 1 presença registrada nas reuniões recentes realizadas após o batismo.\n• Inativos: Membro novo sem presença registrada nas reuniões recentes pós-batismo.\n\nPeríodo analisado: ${startFormatted} a ${endFormatted} (${retentionData.consideredMeetings.count} ${retentionData.consideredMeetings.count === 1 ? "reunião considerada" : "reuniões consideradas"}).`,
     });
   };
 
   const openAaronicInfo = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setInfoModalData({
-      title: "Sacerdócio membros novos",
-      description: `Acompanha o recebimento e ordenação ao Sacerdócio Aarônico dos homens recém-conversos da unidade no período de 1 ano.\n\n• Quem é considerado: Homens batizados no período de 1 ano (últimos 12 meses) na unidade.\n• Atualização cadastral: Esses dados são atualizados diretamente de acordo com o que foi preenchido e salvo no cadastro individual do membro (aba Membros).\n• Importância do cadastro: Mantenha sempre os cadastros completos e atualizados para que os líderes tenham visibilidade em tempo real do avanço dos novos conversos no sacerdócio e de quem ainda necessita de ordenação.`,
+      title: "Sacerdócio de membros novos",
+      description: `Acompanha o avanço no Sacerdócio Aarônico dos homens recém-conversos batizados no último ano:\n\n• Com sacerdócio: Homens ordenados ao Sacerdócio Aarônico.\n• Aguardando sacerdócio: Homens que ainda necessitam receber a ordenação ao sacerdócio.\n\nAtualizado diretamente no cadastro individual do membro (aba Membros).`,
     });
   };
 
@@ -409,7 +426,15 @@ export default function DadosUnidadeClient() {
     if (e) e.stopPropagation();
     setInfoModalData({
       title: "Indicadores de Chamados",
-      description: `Apresenta o panorama geral e a ocupação dos chamados da unidade em relação à participação dos membros no período selecionado.\n\n• Taxa de Ocupação: Proporção entre chamados ocupados e o total de chamados cadastrados na unidade.\n• Ocupados vs. Disponíveis: Quantidade de posições preenchidas e chamados atualmente em aberto que necessitam de designação.\n• Membros com Chamado vs. Presentes: Compara quantos membros exercem chamados na unidade em relação ao total de membros diferentes que frequentaram as reuniões sacramentais no período selecionado.\n• Presentes sem Chamado: Lista membros da unidade que frequentaram reuniões no período selecionado e que atualmente não possuem nenhum chamado designado.\n• Pessoas com Múltiplos Chamados: Membros que acumulam mais de uma designação de liderança ou serviço na unidade.\n\nCritério de Ordenação do Modal:\nAs listas nominais são apresentadas em ordem decrescente de frequência (membros mais assíduos no período aparecem primeiro) e, em caso de empate, em ordem alfabética com a respectiva organização abaixo do nome. Para manter a visualização limpa e focada no serviço, a contagem numérica de domingos não é exibida abaixo do nome.`,
+      description: `Apresenta o panorama geral e a ocupação dos chamados em relação à participação dos membros no período:\n\n• Taxa de Ocupação: Proporção entre chamados preenchidos e o total de chamados da unidade.\n• Presentes sem chamado: Membros participantes na sacramental que não possuem nenhum chamado designado.\n• Mais de 1 chamado: Membros que acumulam duas ou mais designações ativas na unidade.\n\nA lista é ordenada por frequência e organização para apoiar as decisões do bispado.`,
+    });
+  };
+
+  const openFamilyInfo = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setInfoModalData({
+      title: "Presença por grupos familiares",
+      description: `Acompanha a frequência na sacramental dos grupos familiares cadastrados na unidade:\n\n• Plenas (100%): Todos os integrantes da família participaram de reuniões no período.\n• Parciais: Apenas parte da família compareceu — foco prioritário para ministração da liderança.\n• Ausentes (0%): Nenhum integrante do lar esteve presente nas reuniões do período.\n\nConsidera os núcleos configurados na aba Famílias com 2 ou mais integrantes.`,
     });
   };
 
@@ -453,6 +478,11 @@ export default function DadosUnidadeClient() {
       allMembers: members,
     };
   }, [unitId, year, periodType, quarter, month]);
+
+  const unitFamilies = useMemo(() => {
+    if (!unitId) return [];
+    return db.getVisibleFamilies(unitId);
+  }, [unitId]);
 
   const analytics = useMemo(() => {
     if (!unitId) return null;
@@ -580,11 +610,30 @@ export default function DadosUnidadeClient() {
     noMeeting: 0,
     notRecorded: 0,
     avgDifference: "0.0",
+    sundaysDetail: [],
   };
 
   const returnedMembers = analytics?.alerts.returnedMembers || [];
   const absent4PlusMembers = analytics?.alerts.absent4PlusMembers || [];
   const dropMembers = analytics?.alerts.dropMembers || [];
+
+  const familySummary = useMemo(() => {
+    if (!unitFamilies.length || !filteredSessions.length) return null;
+    const memberStats = analytics?.retention.memberStats || {};
+    return calculateFamilyAttendanceSummary(unitFamilies, memberStats, allMembers);
+  }, [unitFamilies, analytics?.retention.memberStats, allMembers, filteredSessions.length]);
+
+  const totalMembersInFamilies = useMemo(() => {
+    return familySummary
+      ? familySummary.families.reduce((acc, f) => acc + f.totalFamilyMembers, 0)
+      : 0;
+  }, [familySummary]);
+
+  const filteredFamiliesList = useMemo(() => {
+    if (!familySummary) return [];
+    if (selectedFamilyCategory === "all") return familySummary.families;
+    return familySummary.families.filter((f) => f.status === selectedFamilyCategory);
+  }, [familySummary, selectedFamilyCategory]);
 
   // reset pair index to the latest possible pair when period changes
   useEffect(() => {
@@ -1040,21 +1089,20 @@ export default function DadosUnidadeClient() {
   const transitionKey = `${year}-${periodType}-${quarter}-${month}`;
 
   return (
-    <div className="space-y-2.5 pb-8 bg-surface-container-lowest/50 px-2 sm:px-4 pt-1 sm:pt-2 rounded-xl">
+    <div className="flex flex-col pb-8 gap-3.5 max-w-5xl mx-auto w-full">
       <PageHeader
         title="Indicadores da Unidade"
         description="Métricas e indicadores para acompanhar a participação na reunião sacramental da unidade."
         className="py-0"
       />
 
-      {/* Filtros em 2 linhas organizadas */}
-      <div className="space-y-2 pt-0.5">
-        {/* Linha 1: Ano, Tipo de Período e Botão Exportar alinhados */}
-        <div className="flex items-center gap-2">
+      {/* Barra de Filtros Unificada */}
+      <div className="bg-surface rounded-xl border border-surface-container p-3 sm:p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
           <Select
             value={year}
             onChange={(e: any) => setYear(parseInt(e.target.value))}
-            className="w-auto text-sm font-semibold h-10 pl-3.5 pr-9 bg-surface border-surface-container shrink-0 cursor-pointer"
+            className="w-auto text-sm font-semibold h-10 pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
           >
             {availableYears.map((y) => (
               <option key={y} value={y}>
@@ -1066,63 +1114,58 @@ export default function DadosUnidadeClient() {
           <Select
             value={periodType}
             onChange={(e: any) => setPeriodType(e.target.value as PeriodType)}
-            className="w-auto text-sm font-semibold h-10 pl-3.5 pr-9 bg-surface border-surface-container shrink-0 cursor-pointer"
+            className="w-auto text-sm font-semibold h-10 pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
           >
             <option value="year">Ano Inteiro</option>
             <option value="quarter">Trimestre</option>
             <option value="month">Mês</option>
           </Select>
 
-          <SecondaryButton
-            iconLeft="download"
-            onClick={() => setIsExportMenuOpen(true)}
-            className="text-xs sm:text-sm h-10 min-h-0 px-3.5 font-medium shrink-0"
-          >
-            Exportar
-          </SecondaryButton>
-        </div>
-
-        {/* Linha 2: Seleção específica (Trimestre ou Mês) */}
-        {(periodType === "quarter" || periodType === "month") && (
-          <div className="flex items-center gap-1.5 min-w-0">
-            {periodType === "quarter" && (
-              <>
-                <Select
-                  value={quarter}
-                  onChange={(e: any) => setQuarter(parseInt(e.target.value))}
-                  className="w-auto text-sm font-semibold h-10 pl-3.5 pr-9 bg-surface border-surface-container shrink-0 cursor-pointer"
-                >
-                  {QUARTERS.map((q) => (
-                    <option key={q.value} value={q.value}>
-                      {q.label}
-                    </option>
-                  ))}
-                </Select>
-                <IconButton
-                  icon="info"
-                  onClick={() => setShowQuarterInfo(true)}
-                  aria-label="Informações dos trimestres"
-                  title="Informações dos trimestres"
-                  className="h-10 w-10 shrink-0"
-                />
-              </>
-            )}
-
-            {periodType === "month" && (
+          {periodType === "quarter" && (
+            <div className="flex items-center gap-1 shrink-0">
               <Select
-                value={month}
-                onChange={(e: any) => setMonth(parseInt(e.target.value))}
-                className="w-auto text-sm font-semibold h-10 pl-3.5 pr-9 bg-surface border-surface-container shrink-0 cursor-pointer"
+                value={quarter}
+                onChange={(e: any) => setQuarter(parseInt(e.target.value))}
+                className="w-auto text-sm font-semibold h-10 pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
               >
-                {MONTHS.map((m, i) => (
-                  <option key={i} value={i}>
-                    {m}
+                {QUARTERS.map((q) => (
+                  <option key={q.value} value={q.value}>
+                    {q.label}
                   </option>
                 ))}
               </Select>
-            )}
-          </div>
-        )}
+              <IconButton
+                icon="info"
+                onClick={() => setShowQuarterInfo(true)}
+                aria-label="Informações dos trimestres"
+                title="Informações dos trimestres"
+                className="h-10 w-10 shrink-0"
+              />
+            </div>
+          )}
+
+          {periodType === "month" && (
+            <Select
+              value={month}
+              onChange={(e: any) => setMonth(parseInt(e.target.value))}
+              className="w-auto text-sm font-semibold h-10 pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
+            >
+              {MONTHS.map((m, i) => (
+                <option key={i} value={i}>
+                  {m}
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
+
+        <SecondaryButton
+          iconLeft="download"
+          onClick={() => setIsExportMenuOpen(true)}
+          className="text-xs sm:text-sm h-10 min-h-0 px-3.5 font-medium shrink-0"
+        >
+          Exportar
+        </SecondaryButton>
       </div>
 
       <AnimatePresence mode="wait">
@@ -1132,15 +1175,15 @@ export default function DadosUnidadeClient() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.25 }}
-          className="space-y-4"
+          className="space-y-3.5"
         >
           {/* Summary Card */}
-          <div className="space-y-3">
-            <div className="mb-3">
+          <div>
+            <div className="bg-surface rounded-xl border border-surface-container p-4 sm:p-5 shadow-sm">
               <h3 className="text-base font-bold text-on-surface mb-3">
                 Resumo do período
               </h3>
-              <div className="bg-surface rounded-xl border border-surface-container py-3.5 px-2 sm:px-4 shadow-sm grid grid-cols-3 divide-x divide-outline-variant/30 text-center">
+              <div className="grid grid-cols-3 divide-x divide-outline-variant/30 text-center py-1">
                 {/* Coluna 1: Média */}
                 <div className="flex flex-col items-center justify-center text-center px-1 sm:px-2">
                   <span className="text-[11px] sm:text-xs font-semibold text-on-surface-variant uppercase tracking-wider block text-center">
@@ -1152,7 +1195,7 @@ export default function DadosUnidadeClient() {
                   <span className="text-[11px] sm:text-xs text-on-surface-variant font-medium block text-center leading-tight">
                     {stats.avg === 1 ? "participante" : "participantes"}
                   </span>
-                  {stats.avgDiff !== null && (
+                  {stats.count > 0 && stats.avgDiff !== null && (
                     <div className="mt-1 flex items-center justify-center gap-0.5">
                       <MaterialSymbol
                         name={
@@ -1184,14 +1227,19 @@ export default function DadosUnidadeClient() {
                         {stats.avgDiff > 0 ? "+" : ""}
                         {stats.avgDiff}%
                       </span>
+                      {stats.prevAvg != null && stats.prevAvg > 0 && (
+                        <span className="text-[10px] text-on-surface-variant/80 ml-0.5 font-normal">
+                          (ant. {stats.prevAvg})
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Coluna 2: Nominais */}
+                {/* Coluna 2: Distintos */}
                 <div className="flex flex-col items-center justify-center text-center px-1 sm:px-2">
                   <span className="text-[11px] sm:text-xs font-semibold text-on-surface-variant uppercase tracking-wider block text-center">
-                    Nominais
+                    Distintos
                   </span>
                   <span className="text-xl sm:text-2xl font-bold text-on-surface my-0.5 block text-center">
                     <AnimatedNumber value={stats.unique} />
@@ -1217,72 +1265,75 @@ export default function DadosUnidadeClient() {
             </div>
           </div>
 
-            {/* Detalhamento por reunião (quando a unidade possuir grupos vinculados) */}
-            {hasMeetingBreakdown && (
-              <div className="space-y-3">
+          {/* Detalhamento por reunião (quando a unidade possuir grupos vinculados) */}
+          {hasMeetingBreakdown && (
+            <div className="bg-surface rounded-xl border border-surface-container p-4 sm:p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-on-surface">
-                  Distribuição por reunião
+                  Locais de reunião
                 </h3>
+                <span className="text-xs text-on-surface-variant font-medium">
+                  Sede e grupos vinculados
+                </span>
+              </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {meetingBreakdown.map((item) => (
-                    <div
-                      key={item.id}
-                      className="bg-surface rounded-xl border border-surface-container p-4 shadow-sm flex flex-col justify-between"
-                    >
-                      <div className="flex items-start justify-between gap-2 mb-3">
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-sm font-bold text-on-surface truncate">
-                            {item.name}
-                          </span>
-                          <span className="text-[11px] font-medium text-on-surface-variant">
-                            {item.isMainMeeting ? "Sede da Unidade" : "Grupo Vinculado"}
-                          </span>
-                        </div>
-                        <span
-                          className={cn(
-                            "px-2 py-0.5 text-[10px] font-semibold rounded-full shrink-0",
-                            item.isMainMeeting
-                              ? "bg-primary/10 text-primary"
-                              : "bg-tertiary/10 text-tertiary"
-                          )}
-                        >
-                          {item.meetingsCount}{" "}
-                          {item.meetingsCount === 1 ? "reunião" : "reuniões"}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {meetingBreakdown.map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-surface-container-low/40 rounded-xl border border-surface-container p-3.5 shadow-sm flex flex-col justify-between"
+                  >
+                    <div className="flex items-start justify-between gap-2 mb-3">
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-sm font-bold text-on-surface truncate">
+                          {item.name}
+                        </span>
+                        <span className="text-[11px] font-medium text-on-surface-variant">
+                          {item.isMainMeeting ? "Sede da Unidade" : "Grupo Vinculado"}
                         </span>
                       </div>
+                      <span
+                        className={cn(
+                          "px-2 py-0.5 text-[10px] font-semibold rounded-full shrink-0",
+                          item.isMainMeeting
+                            ? "bg-primary/10 text-primary"
+                            : "bg-tertiary/10 text-tertiary"
+                        )}
+                      >
+                        {item.meetingsCount}{" "}
+                        {item.meetingsCount === 1 ? "reunião" : "reuniões"}
+                      </span>
+                    </div>
 
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-outline-variant/20">
-                        <div>
-                          <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
-                            Média
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-outline-variant/20">
+                      <div>
+                        <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
+                          Média
+                        </span>
+                        <span className="text-lg font-bold text-on-surface">
+                          {item.averageAttendance}
+                          <span className="text-xs font-normal text-on-surface-variant ml-1">
+                            part.
                           </span>
-                          <span className="text-lg font-bold text-on-surface">
-                            {item.averageAttendance}
-                            <span className="text-xs font-normal text-on-surface-variant ml-1">
-                              part.
-                            </span>
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
+                          Distintos
+                        </span>
+                        <span className="text-lg font-bold text-on-surface">
+                          {item.uniqueParticipants}
+                          <span className="text-xs font-normal text-on-surface-variant ml-1">
+                            {item.uniqueParticipants === 1 ? "membro" : "membros"}
                           </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
-                            Nominais
-                          </span>
-                          <span className="text-lg font-bold text-on-surface">
-                            {item.uniqueParticipants}
-                            <span className="text-xs font-normal text-on-surface-variant ml-1">
-                              {item.uniqueParticipants === 1 ? "membro" : "membros"}
-                            </span>
-                          </span>
-                        </div>
+                        </span>
                       </div>
                     </div>
-                  ))}
-                </div>
-
-
+                  </div>
+                ))}
               </div>
-            )}
+            </div>
+          )}
 
 
 
@@ -1290,10 +1341,14 @@ export default function DadosUnidadeClient() {
             {(absent4PlusMembers.length > 0 ||
               dropMembers.length > 0 ||
               returnedMembers.length > 0) && (
-              <div className="pt-2">
-                <SectionHeader title="Para acompanhar agora" />
+              <div className="bg-surface rounded-xl border border-surface-container p-4 sm:p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-bold text-on-surface">
+                    Para acompanhar agora
+                  </h3>
+                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <InsightCard
                     icon="person_off"
                     title="Sem presença recente"
@@ -1305,7 +1360,7 @@ export default function DadosUnidadeClient() {
                   />
                   <InsightCard
                     icon="trending_down"
-                    title="Redução recente"
+                    title="Queda recente de presença"
                     description={`${dropMembers.length} ${dropMembers.length === 1 ? "membro" : "membros"}`}
                     intent="info"
                     isClickable={true}
@@ -1314,7 +1369,7 @@ export default function DadosUnidadeClient() {
                   />
                   <InsightCard
                     icon="waving_hand"
-                    title="Retornos observados"
+                    title="Membros que retornaram"
                     description={`${returnedMembers.length} ${returnedMembers.length === 1 ? "membro" : "membros"}`}
                     intent="success"
                     isClickable={true}
@@ -1326,246 +1381,269 @@ export default function DadosUnidadeClient() {
             )}
 
             {/* Evolution Chart */}
-            <div className="flex flex-col bg-surface border border-surface-container shadow-sm rounded-xl p-4">
-              <div className="flex flex-col gap-2 mb-4">
+            <div className="flex flex-col bg-surface border border-surface-container shadow-sm rounded-xl p-4 sm:p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
                 <h3 className="text-base font-bold text-on-surface">
                   Evolução no período
                 </h3>
-                <div className="flex flex-wrap gap-2">
-                  {(
-                    [
-                      "Total",
-                      "Membros",
-                      "Visitantes",
-                      "Transmissão",
-                    ] as ChartSeries[]
-                  ).map((series) => (
-                    <button
-                      key={series}
-                      onClick={() => setActiveSeries(series)}
-                      className={cn(
-                        "px-3 py-1 text-[11px] sm:text-xs font-semibold rounded-full transition-colors border",
-                        activeSeries === series
-                          ? "bg-primary-container text-primary-hover border-primary-container"
-                          : "bg-surface text-on-surface-variant border-outline-variant/50 hover:bg-surface-container-low hover:text-on-surface",
-                      )}
-                    >
-                      {series}
-                    </button>
-                  ))}
-                </div>
+                {stats.count > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        "Total",
+                        "Membros",
+                        "Visitantes",
+                        "Transmissão",
+                      ] as ChartSeries[]
+                    ).map((series) => (
+                      <button
+                        key={series}
+                        onClick={() => setActiveSeries(series)}
+                        className={cn(
+                          "px-3 py-1 text-[11px] sm:text-xs font-semibold rounded-full transition-colors border cursor-pointer",
+                          activeSeries === series
+                            ? "bg-primary text-on-primary border-primary shadow-sm"
+                            : "bg-surface-container-low text-on-surface-variant border-surface-container hover:bg-surface-container hover:text-on-surface",
+                        )}
+                      >
+                        {series}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="pb-2">
-                <div className="h-64 sm:h-72 w-full focus:outline-none outline-none select-none [&_*]:focus:outline-none [&_*]:focus-visible:outline-none">
-                  {stats.count === 0 ? (
-                    <div className="h-full w-full flex items-center justify-center">
-                      <EmptyState
-                        icon="analytics"
-                        title="Nenhuma frequência registrada"
-                        description="Não há dados para o período selecionado."
-                        action={
-                          <Link href="/unidade/frequencia">
-                            <PrimaryButton iconLeft="add">Registrar Frequência</PrimaryButton>
-                          </Link>
-                        }
-                      />
-                    </div>
-                  ) : (
+              {stats.count === 0 ? (
+                <div className="py-7 px-4 flex flex-col items-center justify-center text-center rounded-xl bg-surface-container-low/40 border border-surface-container/60">
+                  <div className="w-12 h-12 rounded-full bg-surface-container-high flex items-center justify-center mb-3">
+                    <MaterialSymbol name="analytics" size={26} className="text-on-surface-variant" />
+                  </div>
+                  <h4 className="text-sm sm:text-base font-bold text-on-surface mb-1">
+                    Nenhuma frequência registrada
+                  </h4>
+                  <p className="text-xs sm:text-sm text-on-surface-variant max-w-sm mb-4 leading-relaxed">
+                    Não há registros sacramentais lançados para o período selecionado.
+                  </p>
+                  <Link href="/unidade/frequencia">
+                    <PrimaryButton iconLeft="add">Registrar Frequência</PrimaryButton>
+                  </Link>
+                </div>
+              ) : (
+                <div className="pb-1">
+                  <div className="h-64 sm:h-72 w-full focus:outline-none outline-none select-none [&_*]:focus:outline-none [&_*]:focus-visible:outline-none">
                     <AttendanceTrendChart
                       chartData={chartData}
                       activeSeries={activeSeries}
                       statsCount={stats.count}
                       formatFullDate={formatFullDate}
                     />
-                  )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
               {/* Fluxo entre reuniões */}
               {continuityPairs.length > 0 && (
-                <div className="bg-surface border border-surface-container shadow-sm p-4 rounded-xl">
-                  <h3 className="text-base font-bold text-on-surface mb-2">
-                    Fluxo entre reuniões
-                  </h3>
-                  <div className="flex justify-center mb-4">
-                    <div className="inline-flex items-center gap-2">
-                      <button
-                        onClick={() =>
-                          setCurrentPairIndex((i) => Math.max(0, i - 1))
-                        }
-                        disabled={currentPairIndex === 0}
-                        className="w-10 h-10 rounded-full bg-surface-container border border-surface-container hover:bg-surface-container-high transition-colors text-on-surface flex items-center justify-center disabled:opacity-30 disabled:hover:bg-surface-container shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-                        aria-label="Reunião anterior"
-                      >
-                        <MaterialSymbol name="arrow_back" size={20} />
-                      </button>
-
-                      <div className="flex items-center justify-center bg-surface-container-low border border-surface-container rounded-full px-5 h-10 shadow-sm">
-                        <span className="font-semibold text-[13px] sm:text-sm text-on-surface whitespace-nowrap">
-                          {activePair
-                            ? `${formatDate(activePair.sessionA.sessionDate)} → ${formatDate(activePair.sessionB.sessionDate)}`
-                            : ""}
-                        </span>
-                      </div>
-
-                      <button
-                        onClick={() =>
-                          setCurrentPairIndex((i) =>
-                            Math.min(continuityPairs.length - 1, i + 1),
-                          )
-                        }
-                        disabled={
-                          currentPairIndex === continuityPairs.length - 1
-                        }
-                        className="w-10 h-10 rounded-full bg-surface-container border border-surface-container hover:bg-surface-container-high transition-colors text-on-surface flex items-center justify-center disabled:opacity-30 disabled:hover:bg-surface-container shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-                        aria-label="Próxima reunião"
-                      >
-                        <MaterialSymbol name="arrow_forward" size={20} />
-                      </button>
+                <div className="bg-surface border border-surface-container shadow-sm p-4 sm:p-5 rounded-xl flex flex-col justify-between">
+                  <div>
+                    <div className="flex flex-col mb-3">
+                      <h3 className="text-base font-bold text-on-surface">
+                        Fluxo entre reuniões
+                      </h3>
+                      <p className="text-xs text-on-surface-variant mt-0.5">
+                        Compare a permanência e rotatividade entre dois domingos consecutivos.
+                      </p>
                     </div>
-                  </div>
 
-                  {activePair && (
-                    <div className="flex flex-col gap-2 mt-2">
-                      <MetricCard
-                        label="Participantes nas duas reuniões"
-                        isClickable={true}
-                        value={
-                          <AnimatedNumber
-                            value={activePair.both.length}
-                            suffix={
-                              activePair.both.length === 1
-                                ? " pessoa"
-                                : " pessoas"
-                            }
-                          />
-                        }
-                        description="Presentes nas duas datas"
-                        onClick={() =>
-                          setSheetData({
-                            title: "Participantes nas duas reuniões",
-                            memberIds: activePair.both,
-                          })
-                        }
-                        className="cursor-pointer hover:bg-surface-container-low transition-colors"
-                      />
-                      <div className="grid grid-cols-2 gap-3">
-                        <MetricCard
-                          label="Somente na 1ª reunião"
-                          isClickable={true}
-                          value={
-                            <AnimatedNumber
-                              value={activePair.onlyA.length}
-                              suffix={
-                                activePair.onlyA.length === 1
-                                    ? " pessoa"
-                                  : " pessoas"
-                              }
-                            />
-                          }
-                          description="Presentes só na 1ª data"
+                    <div className="flex justify-center mb-3">
+                      <div className="inline-flex items-center gap-2">
+                        <button
                           onClick={() =>
-                            setSheetData({
-                              title: `Somente na primeira (${formatDate(activePair.sessionA.sessionDate)})`,
-                              memberIds: activePair.onlyA,
-                            })
+                            setCurrentPairIndex((i) => Math.max(0, i - 1))
                           }
-                          className="cursor-pointer hover:bg-surface-container-low transition-colors"
-                        />
+                          disabled={currentPairIndex === 0}
+                          className="w-9 h-9 rounded-full bg-surface-container border border-surface-container hover:bg-surface-container-high transition-colors text-on-surface flex items-center justify-center disabled:opacity-30 disabled:hover:bg-surface-container shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:cursor-not-allowed"
+                          aria-label="Reunião anterior"
+                        >
+                          <MaterialSymbol name="arrow_back" size={18} />
+                        </button>
+
+                        <div className="flex items-center justify-center bg-surface-container-low border border-surface-container rounded-full px-4 h-9 shadow-sm">
+                          <span className="font-semibold text-xs sm:text-[13px] text-on-surface whitespace-nowrap">
+                            {activePair
+                              ? `${formatDate(activePair.sessionA.sessionDate)} → ${formatDate(activePair.sessionB.sessionDate)}`
+                              : ""}
+                          </span>
+                        </div>
+
+                        <button
+                          onClick={() =>
+                            setCurrentPairIndex((i) =>
+                              Math.min(continuityPairs.length - 1, i + 1),
+                            )
+                          }
+                          disabled={
+                            currentPairIndex === continuityPairs.length - 1
+                          }
+                          className="w-9 h-9 rounded-full bg-surface-container border border-surface-container hover:bg-surface-container-high transition-colors text-on-surface flex items-center justify-center disabled:opacity-30 disabled:hover:bg-surface-container shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:cursor-not-allowed"
+                          aria-label="Próxima reunião"
+                        >
+                          <MaterialSymbol name="arrow_forward" size={18} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {activePair && (
+                      <div className="flex flex-col gap-2 mt-1">
                         <MetricCard
-                          label="Somente na 2ª reunião"
+                          label="Participantes nas duas reuniões"
                           isClickable={true}
                           value={
                             <AnimatedNumber
-                              value={activePair.onlyB.length}
+                              value={activePair.both.length}
                               suffix={
-                                activePair.onlyB.length === 1
+                                activePair.both.length === 1
                                   ? " pessoa"
                                   : " pessoas"
                               }
                             />
                           }
-                          description="Presentes só na 2ª data"
+                          description="Presentes nas duas datas consecutivas"
                           onClick={() =>
                             setSheetData({
-                              title: `Somente na segunda (${formatDate(activePair.sessionB.sessionDate)})`,
-                              memberIds: activePair.onlyB,
+                              title: "Participantes nas duas reuniões",
+                              memberIds: activePair.both,
                             })
                           }
                           className="cursor-pointer hover:bg-surface-container-low transition-colors"
                         />
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <MetricCard
+                            label={activePair ? `Apenas em ${formatDate(activePair.sessionA.sessionDate)}` : "Somente na 1ª"}
+                            isClickable={true}
+                            value={
+                              <AnimatedNumber
+                                value={activePair.onlyA.length}
+                                suffix={
+                                  activePair.onlyA.length === 1
+                                      ? " pessoa"
+                                    : " pessoas"
+                                }
+                              />
+                            }
+                            description="Presentes só na 1ª data"
+                            onClick={() =>
+                              setSheetData({
+                                title: `Somente na primeira (${formatDate(activePair.sessionA.sessionDate)})`,
+                                memberIds: activePair.onlyA,
+                              })
+                            }
+                            className="cursor-pointer hover:bg-surface-container-low transition-colors"
+                          />
+                          <MetricCard
+                            label={activePair ? `Apenas em ${formatDate(activePair.sessionB.sessionDate)}` : "Somente na 2ª"}
+                            isClickable={true}
+                            value={
+                              <AnimatedNumber
+                                value={activePair.onlyB.length}
+                                suffix={
+                                  activePair.onlyB.length === 1
+                                    ? " pessoa"
+                                    : " pessoas"
+                                }
+                              />
+                            }
+                            description="Presentes só na 2ª data"
+                            onClick={() =>
+                              setSheetData({
+                                title: `Somente na segunda (${formatDate(activePair.sessionB.sessionDate)})`,
+                                memberIds: activePair.onlyB,
+                              })
+                            }
+                            className="cursor-pointer hover:bg-surface-container-low transition-colors"
+                          />
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
               {/* Participação no Período */}
-              <div className="bg-surface border border-surface-container shadow-sm p-4 rounded-xl">
-                <div className="flex justify-between items-start mb-2">
-                  <h3 className="text-base font-bold text-on-surface">
-                    Constância no período
-                  </h3>
-                  <IconButton
-                    icon="info"
-                    onClick={() =>
-                      setInfoModalData({
-                        title: "Constância no período",
-                        description: `Classifica a constância dos membros considerando os registros do período selecionado em:\n\n• Alta constância (≥ 75% das reuniões)\n• Constância variável (40% a 74% das reuniões)\n• Baixa constância (1% a 39% das reuniões)\n• Sem participação recente (Membros com presenças anteriores na unidade que não compareceram no período)`,
-                      })
-                    }
-                    aria-label="Mais informações"
-                    title="Mais informações"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    {
-                      label: "Alta constância",
-                      desc: "Presença em 75%+ das reuniões",
-                      memberIds: participationStats["Alta constância"],
-                      count: participationStats["Alta constância"].length,
-                    },
-                    {
-                      label: "Constância variável",
-                      desc: "Presença em 40% a 74%",
-                      memberIds: participationStats["Constância variável"],
-                      count: participationStats["Constância variável"].length,
-                    },
-                    {
-                      label: "Baixa constância",
-                      desc: "Presença em 1% a 39%",
-                      memberIds: participationStats["Baixa constância"],
-                      count: participationStats["Baixa constância"].length,
-                    },
-                    {
-                      label: "Sem participação recente",
-                      desc: "Sem presença no período",
-                      memberIds: participationStats["Sem participação recente"],
-                      count:
-                        participationStats["Sem participação recente"].length,
-                    },
-                  ].map((item) => (
-                    <MetricCard
-                      key={item.label}
-                      label={item.label}
-                      isClickable={true}
-                      value={`${item.count} ${item.count === 1 ? "pessoa" : "pessoas"}`}
-                      description={item.desc}
+              <div className="bg-surface border border-surface-container shadow-sm p-4 sm:p-5 rounded-xl flex flex-col justify-between">
+                <div>
+                  <div className="flex justify-between items-start mb-3">
+                    <div>
+                      <h3 className="text-base font-bold text-on-surface">
+                        Constância no período
+                      </h3>
+                      <p className="text-xs text-on-surface-variant mt-0.5">
+                        Regularidade de presença nas reuniões registradas
+                      </p>
+                    </div>
+                    <IconButton
+                      icon="info"
                       onClick={() =>
-                        setSheetData({
-                          title: item.label,
-                          memberIds: item.memberIds,
+                        setInfoModalData({
+                          title: "Constância no período",
+                          description: `Classifica a regularidade de frequência dos membros nas reuniões registradas do período:\n\n• Alta constância: Presença em 75% ou mais das reuniões.\n• Constância variável: Presença entre 40% e 74% das reuniões.\n• Baixa constância: Presença entre 1% e 39% das reuniões.\n• Sem presença recente: Membros da unidade sem registros no período.`,
                         })
                       }
-                      className="cursor-pointer hover:bg-surface-container-low transition-colors h-full"
+                      aria-label="Mais informações"
+                      title="Mais informações"
                     />
-                  ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[
+                      {
+                        label: "Alta constância",
+                        desc: "Presença em 75%+ das reuniões",
+                        accentClass: "border-t-2 border-t-success",
+                        memberIds: participationStats["Alta constância"],
+                        count: participationStats["Alta constância"].length,
+                      },
+                      {
+                        label: "Constância variável",
+                        desc: "Presença em 40% a 74%",
+                        accentClass: "border-t-2 border-t-primary",
+                        memberIds: participationStats["Constância variável"],
+                        count: participationStats["Constância variável"].length,
+                      },
+                      {
+                        label: "Baixa constância",
+                        desc: "Presença em 1% a 39%",
+                        accentClass: "border-t-2 border-t-warning",
+                        memberIds: participationStats["Baixa constância"],
+                        count: participationStats["Baixa constância"].length,
+                      },
+                      {
+                        label: "Sem participação recente",
+                        desc: "Sem presença no período",
+                        accentClass: "border-t-2 border-t-error/60",
+                        memberIds: participationStats["Sem participação recente"],
+                        count:
+                          participationStats["Sem participação recente"].length,
+                      },
+                    ].map((item) => (
+                      <MetricCard
+                        key={item.label}
+                        label={item.label}
+                        isClickable={true}
+                        value={`${item.count} ${item.count === 1 ? "pessoa" : "pessoas"}`}
+                        description={item.desc}
+                        onClick={() =>
+                          setSheetData({
+                            title: item.label,
+                            memberIds: item.memberIds,
+                          })
+                        }
+                        className={cn("cursor-pointer hover:bg-surface-container-low transition-colors h-full", item.accentClass)}
+                      />
+                    ))}
+                  </div>
                 </div>
                 {membersWithoutBase > 0 && (
-                  <p className="text-xs text-on-surface-variant text-center mt-3">
+                  <p className="text-xs text-on-surface-variant text-center mt-3 pt-2 border-t border-outline-variant/20">
                     {membersWithoutBase}{" "}
                     {membersWithoutBase === 1 ? "membro" : "membros"} sem base
                     neste período.
@@ -1580,7 +1658,7 @@ export default function DadosUnidadeClient() {
               className="bg-surface border border-surface-container shadow-sm rounded-xl p-4 sm:p-5 cursor-pointer hover:border-primary/40 hover:bg-surface-container-lowest transition-all group"
               onClick={() => setIsRetentionSheetOpen(true)}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <h3 className="text-base font-bold text-on-surface group-hover:text-primary transition-colors truncate">
                     Retenção de membros novos
@@ -1623,8 +1701,10 @@ export default function DadosUnidadeClient() {
               <div className="space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-xl font-bold text-on-surface tracking-tight">
-                      {retentionData ? `${retentionData.retentionRate}%` : "0%"}
+                    <span className="text-2xl font-bold text-on-surface tracking-tight">
+                      {retentionData && retentionData.totalBaptized > 0
+                        ? `${retentionData.retentionRate}%`
+                        : "—"}
                     </span>
                     <span className="text-xs sm:text-sm text-on-surface-variant font-medium">
                       taxa de retenção
@@ -1638,12 +1718,12 @@ export default function DadosUnidadeClient() {
                             ? "permanece ativo"
                             : "permanecem ativos"
                         }`
-                      : "Nenhum membro batizado no período"}
+                      : "Nenhum novo membro batizado no período"}
                   </p>
                 </div>
 
-                {/* Barra horizontal de retenção (fina, entre 4 e 6px) */}
-                <div className="h-[5px] w-full bg-surface-container-highest rounded-full overflow-hidden">
+                {/* Barra horizontal de retenção unificada (h-2 / 8px) */}
+                <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden">
                   <div
                     className={cn(
                       "h-full rounded-full transition-all duration-700",
@@ -1690,16 +1770,16 @@ export default function DadosUnidadeClient() {
               </div>
             </div>
 
-            {/* Membros novos com Sacerdócio */}
+            {/* Sacerdócio de novos membros */}
             <div
               id="aaronic-priesthood-card"
               className="bg-surface border border-surface-container shadow-sm rounded-xl p-4 sm:p-5 cursor-pointer hover:border-primary/40 hover:bg-surface-container-lowest transition-all group"
               onClick={() => setIsAaronicSheetOpen(true)}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <h3 className="text-base font-bold text-on-surface group-hover:text-primary transition-colors truncate">
-                    Sacerdócio membros novos
+                    Sacerdócio de novos membros
                   </h3>
                   <MaterialSymbol
                     name="open_in_new"
@@ -1724,8 +1804,10 @@ export default function DadosUnidadeClient() {
               <div className="space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-xl font-bold text-on-surface tracking-tight">
-                      {aaronicPriesthoodData.percentage}%
+                    <span className="text-2xl font-bold text-on-surface tracking-tight">
+                      {aaronicPriesthoodData.totalMen > 0
+                        ? `${aaronicPriesthoodData.percentage}%`
+                        : "—"}
                     </span>
                     <span className="text-xs sm:text-sm text-on-surface-variant font-medium">
                       com Sacerdócio Aarônico
@@ -1739,12 +1821,12 @@ export default function DadosUnidadeClient() {
                             ? "homem recebeu o sacerdócio"
                             : "homens receberam o sacerdócio"
                         }`
-                      : "Nenhum homem batizado no período"}
+                      : "Nenhum homem novo membro batizado no período"}
                   </p>
                 </div>
 
-                {/* Barra horizontal de ordenação */}
-                <div className="h-[5px] w-full bg-surface-container-highest rounded-full overflow-hidden">
+                {/* Barra horizontal de ordenação unificada (h-2 / 8px) */}
+                <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden">
                   <div
                     className={cn(
                       "h-full rounded-full transition-all duration-700",
@@ -1791,12 +1873,195 @@ export default function DadosUnidadeClient() {
               </div>
             </div>
 
+            {/* Presença por núcleos familiares */}
+            <div
+              id="family-attendance-card"
+              className="bg-surface border border-surface-container shadow-sm rounded-xl p-4 sm:p-5 cursor-pointer hover:border-primary/40 hover:bg-surface-container-lowest transition-all group"
+              onClick={() => {
+                if (unitFamilies.length > 0) {
+                  setSelectedFamilyCategory("all");
+                  setIsFamilySheetOpen(true);
+                }
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-base font-bold text-on-surface group-hover:text-primary transition-colors truncate">
+                    Presença por grupos familiares
+                  </h3>
+                  {unitFamilies.length > 0 && (
+                    <MaterialSymbol
+                      name="open_in_new"
+                      size={16}
+                      className="text-on-surface-variant opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                    />
+                  )}
+                </div>
+
+                <div
+                  className="flex items-center gap-1.5 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <IconButton
+                    icon="info"
+                    onClick={openFamilyInfo}
+                    aria-label="Informações sobre presença por grupos familiares"
+                    title="Informações sobre presença por grupos familiares"
+                  />
+                </div>
+              </div>
+
+              {unitFamilies.length === 0 ? (
+                <div className="py-5 px-4 text-center rounded-xl bg-surface-container-low/40 border border-surface-container flex flex-col items-center">
+                  <MaterialSymbol name="family_restroom" size={28} className="text-on-surface-variant/60 mb-1.5" />
+                  <p className="text-sm font-semibold text-on-surface">
+                    Nenhum grupo familiar cadastrado na unidade
+                  </p>
+                  <p className="text-xs text-on-surface-variant mt-1 max-w-sm">
+                    Cadastre e organize as famílias na aba Famílias para acompanhar a frequência em conjunto dos lares.
+                  </p>
+                  <Link
+                    href="/unidade/familias"
+                    onClick={(e) => e.stopPropagation()}
+                    className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                  >
+                    <span>Ir para Gestão de Famílias</span>
+                    <MaterialSymbol name="arrow_forward" size={14} />
+                  </Link>
+                </div>
+              ) : !familySummary || familySummary.totalFamilies === 0 ? (
+                <div className="py-5 px-4 text-center rounded-xl bg-surface-container-low/40 border border-surface-container">
+                  <MaterialSymbol name="event_busy" size={28} className="mx-auto text-on-surface-variant/60 mb-1.5" />
+                  <p className="text-sm font-semibold text-on-surface">
+                    Sem registros de reuniões no período
+                  </p>
+                  <p className="text-xs text-on-surface-variant mt-0.5">
+                    A presença das famílias será calculada assim que reuniões forem registradas.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-2xl font-bold text-on-surface tracking-tight">
+                        {familySummary.plenasPercentage}%
+                      </span>
+                      <span className="text-xs sm:text-sm text-on-surface-variant font-medium">
+                        de lares com presença plena
+                      </span>
+                    </div>
+
+                    <p className="text-xs sm:text-sm font-semibold text-on-surface">
+                      {familySummary.totalFamilies}{" "}
+                      {familySummary.totalFamilies === 1 ? "família cadastrada" : "famílias cadastradas"} ({totalMembersInFamilies} pessoas)
+                    </p>
+                  </div>
+
+                  {/* Barra horizontal proporcional segmentada */}
+                  <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden flex">
+                    {familySummary.plenasCount > 0 && (
+                      <div
+                        className="h-full bg-success transition-all duration-700"
+                        style={{
+                          width: `${(familySummary.plenasCount / familySummary.totalFamilies) * 100}%`,
+                        }}
+                        title={`Plenas: ${familySummary.plenasCount}`}
+                      />
+                    )}
+                    {familySummary.parciaisCount > 0 && (
+                      <div
+                        className="h-full bg-primary transition-all duration-700"
+                        style={{
+                          width: `${(familySummary.parciaisCount / familySummary.totalFamilies) * 100}%`,
+                        }}
+                        title={`Parciais: ${familySummary.parciaisCount}`}
+                      />
+                    )}
+                    {familySummary.ausentesCount > 0 && (
+                      <div
+                        className="h-full bg-warning transition-all duration-700"
+                        style={{
+                          width: `${(familySummary.ausentesCount / familySummary.totalFamilies) * 100}%`,
+                        }}
+                        title={`Ausentes: ${familySummary.ausentesCount}`}
+                      />
+                    )}
+                  </div>
+
+                  {/* Grid de 3 categorias clicáveis com foco pastoral */}
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedFamilyCategory("plena");
+                        setIsFamilySheetOpen(true);
+                      }}
+                      className="p-2.5 rounded-lg border border-surface-container bg-surface-container-low/40 hover:bg-surface-container-low transition-colors text-center cursor-pointer border-t-2 border-t-success"
+                    >
+                      <span className="text-[10px] sm:text-[11px] font-semibold text-on-surface-variant block uppercase tracking-wider truncate">
+                        Plenas (100%)
+                      </span>
+                      <span className="text-base sm:text-lg font-bold text-on-surface block mt-0.5">
+                        {familySummary.plenasCount}
+                      </span>
+                      <span className="text-[10px] text-on-surface-variant truncate block">
+                        {familySummary.plenasCount === 1 ? "família" : "famílias"}
+                      </span>
+                    </div>
+
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedFamilyCategory("parcial");
+                        setIsFamilySheetOpen(true);
+                      }}
+                      className="p-2.5 rounded-lg border border-surface-container bg-surface-container-low/40 hover:bg-surface-container-low transition-colors text-center cursor-pointer border-t-2 border-t-primary"
+                    >
+                      <span className="text-[10px] sm:text-[11px] font-semibold text-on-surface-variant block uppercase tracking-wider truncate">
+                        Parciais
+                      </span>
+                      <span className="text-base sm:text-lg font-bold text-on-surface block mt-0.5">
+                        {familySummary.parciaisCount}
+                      </span>
+                      <span className="text-[10px] text-on-surface-variant truncate block">
+                        {familySummary.parciaisCount === 1 ? "família" : "famílias"}
+                      </span>
+                    </div>
+
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedFamilyCategory("ausente");
+                        setIsFamilySheetOpen(true);
+                      }}
+                      className="p-2.5 rounded-lg border border-surface-container bg-surface-container-low/40 hover:bg-surface-container-low transition-colors text-center cursor-pointer border-t-2 border-t-warning"
+                    >
+                      <span className="text-[10px] sm:text-[11px] font-semibold text-on-surface-variant block uppercase tracking-wider truncate">
+                        Ausentes (0%)
+                      </span>
+                      <span className="text-base sm:text-lg font-bold text-on-surface block mt-0.5">
+                        {familySummary.ausentesCount}
+                      </span>
+                      <span className="text-[10px] text-on-surface-variant truncate block">
+                        {familySummary.ausentesCount === 1 ? "família" : "famílias"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Quantidade de Presenças */}
-            <div className="bg-surface border border-surface-container shadow-sm p-4 rounded-xl">
+            <div className="bg-surface border border-surface-container shadow-sm p-4 sm:p-5 rounded-xl">
               <div className="flex justify-between items-start mb-3">
-                <h3 className="text-base font-bold text-on-surface">
-                  Distribuição de presença
-                </h3>
+                <div>
+                  <h3 className="text-base font-bold text-on-surface">
+                    Distribuição de presença
+                  </h3>
+                  <p className="text-xs text-on-surface-variant mt-0.5">
+                    Quantidade de reuniões frequentadas por membro
+                  </p>
+                </div>
                 <IconButton
                   icon="info"
                   onClick={() =>
@@ -1811,9 +2076,15 @@ export default function DadosUnidadeClient() {
               </div>
               <div className="flex flex-col gap-2.5">
                 {presencesCountArr.length === 0 ? (
-                  <p className="text-sm text-on-surface-variant">
-                    Nenhum dado para o período.
-                  </p>
+                  <div className="py-6 px-4 text-center rounded-xl bg-surface-container-low/40 border border-surface-container">
+                    <MaterialSymbol name="event_busy" size={28} className="mx-auto text-on-surface-variant/60 mb-1.5" />
+                    <p className="text-sm font-medium text-on-surface">
+                      Nenhum registro de presença para o período
+                    </p>
+                    <p className="text-xs text-on-surface-variant mt-0.5">
+                      Os dados aparecerão assim que as frequências forem registradas.
+                    </p>
+                  </div>
                 ) : (
                   (isPresencesExpanded ? presencesCountArr : presencesCountArr.slice(0, 4)).map((item) => (
                     <div key={item.count}>
@@ -1842,7 +2113,7 @@ export default function DadosUnidadeClient() {
                   <button
                     type="button"
                     onClick={() => setIsPresencesExpanded(!isPresencesExpanded)}
-                    className="mt-1 flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold text-primary hover:bg-primary/5 rounded-lg transition-colors w-full border border-dashed border-outline-variant/50"
+                    className="mt-1 flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold text-primary hover:bg-primary/5 rounded-lg transition-colors w-full border border-dashed border-outline-variant/50 cursor-pointer"
                   >
                     <span>
                       {isPresencesExpanded
@@ -1857,8 +2128,9 @@ export default function DadosUnidadeClient() {
                 )}
               </div>
             </div>
+
             {/* Participação por Organização (Barras) */}
-            <div className="bg-surface border border-surface-container shadow-sm p-4 rounded-xl">
+            <div className="bg-surface border border-surface-container shadow-sm p-4 sm:p-5 rounded-xl">
               <div className="flex justify-between items-start mb-2">
                 <div className="flex flex-col">
                   <h3 className="text-base font-bold text-on-surface">
@@ -1877,15 +2149,19 @@ export default function DadosUnidadeClient() {
                   title="Mais informações"
                 />
               </div>
-              <div className="flex flex-col gap-3 mt-4">
+              <div className="flex flex-col gap-3 mt-3">
                 {orgAverages.filter((o) => o.hasBase).length === 0 ? (
-                  <EmptyState
-                    icon="analytics"
-                    title="Nenhum dado para o período"
-                    description="Não há dados registrados para os grupos no período selecionado."
-                  />
+                  <div className="py-6 px-4 text-center rounded-xl bg-surface-container-low/40 border border-surface-container">
+                    <MaterialSymbol name="analytics" size={26} className="mx-auto text-on-surface-variant/70 mb-1.5" />
+                    <p className="text-sm font-semibold text-on-surface">
+                      Nenhum dado para o período
+                    </p>
+                    <p className="text-xs text-on-surface-variant mt-0.5">
+                      Não há dados registrados para os grupos no período selecionado.
+                    </p>
+                  </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                     {orgAverages
                       .filter((o) => o.hasBase)
                       .sort(
@@ -1905,7 +2181,7 @@ export default function DadosUnidadeClient() {
                           <div
                             key={idx}
                             onClick={() => handleOrgClick(org)}
-                            className="flex flex-col gap-2 p-4 rounded-xl border border-surface-container bg-surface hover:bg-surface-container-low transition-colors cursor-pointer"
+                            className="flex flex-col gap-2 p-3.5 sm:p-4 rounded-xl border border-surface-container bg-surface-container-low/30 hover:bg-surface-container-low transition-colors cursor-pointer"
                           >
                             <div className="flex items-center justify-between">
                               <span className="font-semibold text-sm text-on-surface line-clamp-1">
@@ -1917,14 +2193,14 @@ export default function DadosUnidadeClient() {
                               </span>
                             </div>
 
-                            <div className="h-1.5 w-full bg-surface-container-highest rounded-full overflow-hidden">
+                            <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden">
                               <div
                                 className="h-full bg-primary rounded-full transition-all duration-500"
                                 style={{ width: `${percent}%` }}
                               />
                             </div>
 
-                            <p className="text-xs text-on-surface-variant font-medium mt-1">
+                            <p className="text-xs text-on-surface-variant font-medium mt-0.5">
                               {Math.round(avg)} de {totalMembers}{" "}
                               {totalMembers === 1
                                 ? "membro participou"
@@ -1936,13 +2212,16 @@ export default function DadosUnidadeClient() {
                   </div>
                 )}
                 {naoDefinidoCount > 0 && (
-                  <p className="text-xs text-on-surface-variant text-center mt-2">
-                    {naoDefinidoCount}{" "}
-                    {naoDefinidoCount === 1
-                      ? "presença não pôde ser classificada"
-                      : "presenças não puderam ser classificadas"}{" "}
-                    por falta de idade ou gênero no cadastro.
-                  </p>
+                  <div className="flex items-center justify-center gap-1.5 text-xs text-on-surface-variant text-center mt-2 bg-surface-container-low/40 py-2 px-3 rounded-lg border border-surface-container/60">
+                    <MaterialSymbol name="info" size={14} className="text-on-surface-variant/80 shrink-0" />
+                    <span>
+                      {naoDefinidoCount}{" "}
+                      {naoDefinidoCount === 1
+                        ? "presença não pôde ser classificada"
+                        : "presenças não puderam ser classificadas"}{" "}
+                      por falta de idade ou gênero no cadastro.
+                    </span>
+                  </div>
                 )}
               </div>
             </div>
@@ -1982,7 +2261,7 @@ export default function DadosUnidadeClient() {
               <div className="space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-xl font-bold text-on-surface tracking-tight">
+                    <span className="text-2xl font-bold text-on-surface tracking-tight">
                       {callingsAnalytics.occupancyRate}%
                     </span>
                     <span className="text-xs sm:text-sm text-on-surface-variant font-medium">
@@ -1997,8 +2276,8 @@ export default function DadosUnidadeClient() {
                   </p>
                 </div>
 
-                {/* Barra horizontal de ocupação */}
-                <div className="h-[5px] w-full bg-surface-container-highest rounded-full overflow-hidden">
+                {/* Barra horizontal de ocupação unificada (h-2 / 8px) */}
+                <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden">
                   <div
                     className={cn(
                       "h-full rounded-full transition-all duration-700",
@@ -2017,7 +2296,7 @@ export default function DadosUnidadeClient() {
                 </div>
 
                 {/* Submétricas detalhadas com comparativo de presentes */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-outline-variant/20 mt-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-outline-variant/20 mt-3">
                   <div>
                     <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
                       Presentes no Período
@@ -2029,7 +2308,7 @@ export default function DadosUnidadeClient() {
                       </span>
                     </span>
                     {callingsAnalytics.presentWithoutCallingCount > 0 && (
-                      <span className="text-[11px] font-semibold text-warning-deep block mt-0.5">
+                      <span className="text-[11px] font-semibold text-warning-deep dark:text-warning block mt-0.5">
                         {callingsAnalytics.presentWithoutCallingCount} sem chamado
                       </span>
                     )}
@@ -2077,16 +2356,13 @@ export default function DadosUnidadeClient() {
             {/* Qualidade dos Registros */}
             <div
               id="qualidade-registros"
-              className="bg-surface border border-surface-container shadow-sm p-4 rounded-xl"
+              className="bg-surface border border-surface-container shadow-sm p-4 sm:p-5 rounded-xl"
             >
               <div className="flex justify-between items-start mb-2">
                 <div className="flex flex-col">
                   <h3 className="text-base font-bold text-on-surface">
                     Qualidade dos registros
                   </h3>
-                  <p className="text-xs text-on-surface-variant mt-0.5">
-                    Informações para manter os dados da unidade em dia.
-                  </p>
                 </div>
                 <IconButton
                   icon="info"
@@ -2095,7 +2371,7 @@ export default function DadosUnidadeClient() {
                   title="Mais informações"
                 />
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-2">
                 <MetricCard
                   label="Registradas"
                   value={`${qualityStats.completed} ${qualityStats.completed === 1 ? "reunião" : "reuniões"}`}
@@ -2109,17 +2385,82 @@ export default function DadosUnidadeClient() {
                 <MetricCard
                   label="Não registradas"
                   value={`${qualityStats.notRecorded} ${qualityStats.notRecorded === 1 ? "domingo" : "domingos"}`}
-                  valueClassName="text-sm sm:text-base font-semibold"
+                  valueClassName={cn(
+                    "text-sm sm:text-base font-semibold",
+                    qualityStats.notRecorded > 0 ? "text-warning-deep dark:text-warning" : "text-on-surface"
+                  )}
                 />
                 <MetricCard
                   label="Diferença na contagem"
                   value={
-                    qualityStats.avgDifference?.replace(".", ",") || "-"
+                    qualityStats.avgDifference && qualityStats.avgDifference !== "0.0"
+                      ? qualityStats.avgDifference.replace(".", ",")
+                      : "0"
                   }
-                  description="pessoas"
+                  description="pessoas por reunião"
                   valueClassName="text-sm sm:text-base font-semibold"
                 />
               </div>
+
+              {/* Mini Calendar Strip de Domingos */}
+              {qualityStats.sundaysDetail && qualityStats.sundaysDetail.length > 0 && (
+                <div className="mt-3.5 pt-3 border-t border-outline-variant/20">
+                  <div className="mb-2">
+                    <span className="text-xs font-semibold text-on-surface">
+                      Calendário de domingos no período
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+                    {qualityStats.sundaysDetail.map((sun: SundayStatusItem) => {
+                      const isComplete = sun.status === "completed";
+                      const isNoMeet = sun.status === "no_meeting";
+                      const isMissing = sun.status === "not_recorded";
+
+                      return (
+                        <div
+                          key={sun.date}
+                          className={cn(
+                            "flex flex-col items-center justify-center min-w-[56px] px-2 py-1.5 rounded-lg border text-center shrink-0 transition-all",
+                            isComplete && "bg-success/5 border-success/30 text-success",
+                            isNoMeet && "bg-surface-container-low border-surface-container text-on-surface-variant",
+                            isMissing && "bg-warning/10 border-warning/40 text-warning-deep dark:text-warning"
+                          )}
+                          title={
+                            isComplete
+                              ? `Domingo ${formatDate(sun.date)}: Frequência registrada`
+                              : isNoMeet
+                                ? `Domingo ${formatDate(sun.date)}: Sem reunião`
+                                : `Domingo ${formatDate(sun.date)}: Frequência não registrada`
+                          }
+                        >
+                          <span className="text-[11px] font-bold block">
+                            {formatDate(sun.date)}
+                          </span>
+                          <span className="text-[9px] font-medium block truncate max-w-[52px]">
+                            {isComplete ? "Registrada" : isNoMeet ? "Sem reunião" : "Pendente"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 mt-2 text-[10px] text-on-surface-variant">
+                    <div className="flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                      <span>Registrada</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-surface-container-highest shrink-0" />
+                      <span>Sem reunião</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-warning shrink-0" />
+                      <span>Pendente</span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </motion.div>
         </AnimatePresence>
@@ -2194,41 +2535,41 @@ export default function DadosUnidadeClient() {
             isOpen={!!orgSheetData}
             onClose={() => setOrgSheetData(null)}
           >
-          <div className="flex flex-col h-full max-h-[85vh]">
-            <div className="mb-6 shrink-0">
-              <p className="text-sm text-on-surface-variant font-medium">
-                {orgSheetData?.totalMembers}{" "}
-                {orgSheetData?.totalMembers === 1 ? "membro" : "membros"}{" "}
-                &middot; Média de {Math.round(orgSheetData?.avg || 0)}{" "}
-                {Math.round(orgSheetData?.avg || 0) === 1 ? "participante" : "participantes"} por reunião
-              </p>
-            </div>
-            <div className="flex-1 overflow-y-auto space-y-6 pr-1 pb-8">
+            <div className="space-y-4">
+              <div className="pb-3 border-b border-surface-container/60">
+                <p className="text-sm text-on-surface-variant font-medium">
+                  {orgSheetData?.totalMembers}{" "}
+                  {orgSheetData?.totalMembers === 1 ? "membro" : "membros"}{" "}
+                  &middot; Média de {Math.round(orgSheetData?.avg || 0)}{" "}
+                  {Math.round(orgSheetData?.avg || 0) === 1 ? "participante" : "participantes"} por reunião
+                </p>
+              </div>
+
               {orgSheetData && orgSheetData.absentIds.length > 0 && (
-                <div className="bg-error-container/20 border border-error-container/50 p-4 rounded-xl flex items-start gap-3">
+                <div className="bg-error-container/20 border border-error-container/50 p-3.5 rounded-xl flex items-start gap-3">
                   <MaterialSymbol
                     name="error"
-                    className=" text-red-500 mt-0.5"
+                    className="text-error mt-0.5 shrink-0"
+                    size={20}
                   />
                   <div>
-                    <h4 className="text-sm font-bold text-red-800 dark:text-red-300">
+                    <h4 className="text-sm font-bold text-on-error-container">
                       Sem presença recente
                     </h4>
-                    <p className="text-xs text-red-700 dark:text-red-400 mt-1">
+                    <p className="text-xs text-on-error-container/90 mt-0.5 leading-relaxed">
                       {orgSheetData.absentIds.length}{" "}
                       {orgSheetData.absentIds.length === 1
                         ? "membro"
                         : "membros"}{" "}
                       desta organização{" "}
                       {orgSheetData.absentIds.length === 1 ? "está" : "estão"}{" "}
-                      sem presença registrada nas reuniões sacramentais mais
-                      recentes.
+                      sem presença registrada nas reuniões sacramentais mais recentes.
                     </p>
                   </div>
                 </div>
               )}
 
-              <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-2 mb-2">
+              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                 <FilterChip
                   label="Redução recente"
                   isSelected={orgSheetTab === "reducao"}
@@ -2242,125 +2583,100 @@ export default function DadosUnidadeClient() {
               </div>
 
               {orgSheetTab === "reducao" && (
-                <div className="flex flex-col gap-3">
+                <div>
                   {orgSheetData?.attentionIds.length === 0 ? (
-                    <p className="text-sm text-on-surface-variant italic">
+                    <p className="text-sm text-on-surface-variant italic py-6 text-center">
                       Nenhum membro nesta situação no momento.
                     </p>
                   ) : (
-                    orgSheetData?.attentionIds.map((id) => {
-                      const m = allMembers.find((mem) => mem.id === id);
-                      if (!m) return null;
-                      let statusText = "Atenção necessária";
-                      let statusColor = "text-orange-500";
-                      if (dropMembers.some((mem) => mem.id === id)) {
-                        statusText = "↓ Redução recente";
-                        statusColor = "text-orange-500";
-                      } else if (
-                        participationStats[
-                          "Sem participação recente"
-                        ]?.includes(id) ||
-                        absent4PlusMembers.some((mem) => mem.id === id)
-                      ) {
-                        statusText = "Sem participação recente";
-                        statusColor = "text-red-500";
-                      } else if (
-                        participationStats["Baixa constância"]?.includes(id)
-                      ) {
-                        statusText = "Baixa constância";
-                        statusColor = "text-orange-400";
-                      } else if (
-                        participationStats["Constância variável"]?.includes(id)
-                      ) {
-                        statusText = "Constância variável";
-                        statusColor = "text-yellow-500";
-                      }
-                      
-                      const stats = analytics?.retention.memberStats?.[m.id];
-                      const presencesStr = stats
-                        ? `${stats.presentCount} de ${stats.totalEligible} domingos`
-                        : null;
+                    <div className="divide-y divide-surface-container/40">
+                      {orgSheetData?.attentionIds.map((id) => {
+                        const m = allMembers.find((mem) => mem.id === id);
+                        if (!m) return null;
+                        let statusText = "Atenção necessária";
+                        let statusColor = "text-warning-deep";
+                        if (dropMembers.some((mem) => mem.id === id)) {
+                          statusText = "↓ Redução recente";
+                          statusColor = "text-warning-deep";
+                        } else if (
+                          participationStats[
+                            "Sem participação recente"
+                          ]?.includes(id) ||
+                          absent4PlusMembers.some((mem) => mem.id === id)
+                        ) {
+                          statusText = "Sem participação recente";
+                          statusColor = "text-error";
+                        } else if (
+                          participationStats["Baixa constância"]?.includes(id)
+                        ) {
+                          statusText = "Baixa constância";
+                          statusColor = "text-warning-deep";
+                        } else if (
+                          participationStats["Constância variável"]?.includes(id)
+                        ) {
+                          statusText = "Constância variável";
+                          statusColor = "text-primary";
+                        }
+                        
+                        const stats = analytics?.retention.memberStats?.[m.id];
+                        const presencesStr = stats
+                          ? `${stats.presentCount} de ${stats.totalEligible} domingos`
+                          : null;
 
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between p-3 bg-surface border border-surface-container rounded-xl"
-                        >
-                          <div
-                            className="flex-1 min-w-0 pr-3 cursor-pointer"
-                            onClick={() =>
-                              router.push(`/unidade/membros/${m.id}/historico`)
-                            }
-                          >
-                            <p className="font-semibold text-on-surface truncate">
-                              {m.fullName}
-                            </p>
-                            <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                              {getMemberAttendanceGroup(m)}
-                            </p>
-                            <p
-                              className={`text-[13px] mt-1 font-medium truncate leading-tight ${statusColor}`}
-                            >
-                              {statusText}
-                            </p>
-                            {presencesStr && (
-                              <p className="text-[13px] text-on-surface-variant mt-1 truncate leading-tight">
-                                {presencesStr}
-                              </p>
-                            )}
-                          </div>
-                          {m.phone && <ContactActionButton phone={m.phone} />}
-                        </div>
-                      );
-                    })
+                        const metricSummary = presencesStr
+                          ? `${statusText} · ${presencesStr}`
+                          : statusText;
+
+                        return (
+                          <SheetMemberRow
+                            key={m.id}
+                            name={m.fullName}
+                            subtitle={getMemberAttendanceGroup(m)}
+                            metricText={metricSummary}
+                            metricColor={statusColor}
+                            phone={m.phone}
+                            onClick={() => setSelectedMemberForProfile(m)}
+                          />
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               )}
+
               {orgSheetTab === "constancia" && (
-                <div className="flex flex-col gap-3">
+                <div>
                   {orgSheetData?.frequentIds.length === 0 ? (
-                    <p className="text-sm text-on-surface-variant italic">
+                    <p className="text-sm text-on-surface-variant italic py-6 text-center">
                       Nenhum membro classificado nesta categoria.
                     </p>
                   ) : (
-                    orgSheetData?.frequentIds.map((id) => {
-                      const m = allMembers.find((mem) => mem.id === id);
-                      if (!m) return null;
-                      const stats = analytics?.retention.memberStats?.[m.id];
-                      const presencesStr = stats
-                        ? `${stats.presentCount} de ${stats.totalEligible} domingos`
-                        : "Alta constância no período";
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between p-3 bg-surface border border-surface-container rounded-xl"
-                        >
-                          <div
-                            className="flex-1 min-w-0 pr-3 cursor-pointer"
-                            onClick={() =>
-                              router.push(`/unidade/membros/${m.id}/historico`)
-                            }
-                          >
-                            <p className="font-semibold text-on-surface truncate">
-                              {m.fullName}
-                            </p>
-                            <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                              {getMemberAttendanceGroup(m)}
-                            </p>
-                            <p className="text-[13px] text-success mt-1 font-medium truncate leading-tight">
-                              {presencesStr}
-                            </p>
-                          </div>
-                          {m.phone && <ContactActionButton phone={m.phone} />}
-                        </div>
-                      );
-                    })
+                    <div className="divide-y divide-surface-container/40">
+                      {orgSheetData?.frequentIds.map((id) => {
+                        const m = allMembers.find((mem) => mem.id === id);
+                        if (!m) return null;
+                        const stats = analytics?.retention.memberStats?.[m.id];
+                        const presencesStr = stats
+                          ? `${stats.presentCount} de ${stats.totalEligible} domingos`
+                          : "Alta constância no período";
+                        return (
+                          <SheetMemberRow
+                            key={m.id}
+                            name={m.fullName}
+                            subtitle={getMemberAttendanceGroup(m)}
+                            metricText={presencesStr}
+                            metricColor="text-success"
+                            phone={m.phone}
+                            onClick={() => setSelectedMemberForProfile(m)}
+                          />
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               )}
             </div>
-          </div>
-        </AppBottomSheet>
+          </AppBottomSheet>
         )}
 
         {!!sheetData && (
@@ -2369,88 +2685,70 @@ export default function DadosUnidadeClient() {
             isOpen={!!sheetData}
             onClose={() => setSheetData(null)}
           >
-          <div className="mb-4">
-            {sheetData?.infoDescription && (
-              <IconButton
-                icon="info"
-                onClick={() =>
-                  setInfoModalData({
-                    title: sheetData.title,
-                    description: sheetData.infoDescription!,
-                  })
-                }
-                aria-label="Regras e informações"
-                title="Regras e informações"
-              />
-            )}
-          </div>
-
-          <div className="divide-y divide-surface-border max-h-[60vh] overflow-y-auto pb-6 px-1">
-            {(!sheetData?.memberIds || sheetData.memberIds.length === 0) ? (
-              <p className="text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
-                Nenhum membro nesta lista.
-              </p>
-            ) : (
-              sheetData.memberIds.map((id) => {
-                const member = allMembers.find((m) => m.id === id);
-                if (!member) return null;
-                const subtitle = sheetData?.subtitleMap?.[id];
-                return (
-                  <div
-                    key={id}
-                    className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
+            <div className="space-y-3">
+              <div className="flex items-center justify-between pb-2.5 border-b border-surface-container/60">
+                <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
+                  {sheetData?.memberIds?.length || 0}{" "}
+                  {sheetData?.memberIds?.length === 1 ? "membro" : "membros"}
+                </p>
+                {sheetData?.infoDescription && (
+                  <button
+                    type="button"
                     onClick={() =>
-                      router.push(`/unidade/membros/${id}/historico`)
+                      setInfoModalData({
+                        title: sheetData.title,
+                        description: sheetData.infoDescription!,
+                      })
                     }
+                    className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
                   >
-                    <div className="flex-1 min-w-0 pr-4">
-                      <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                        {member.fullName}
-                      </p>
-                      <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                        {getMemberAttendanceGroup(member)}
-                      </p>
-                      {(() => {
-                        let statsText = subtitle?.text;
-                        let statsColor = subtitle?.isGreen ? "text-success" : "text-error";
+                    <MaterialSymbol name="info" size={15} />
+                    Regras e critérios
+                  </button>
+                )}
+              </div>
 
-                        if (sheetData?.title && ["Alta constância", "Constância variável", "Baixa constância", "Sem participação recente"].includes(sheetData.title)) {
-                           const stats = analytics?.retention.memberStats?.[member.id];
-                           if (stats) {
-                             statsText = `${stats.presentCount} de ${stats.totalEligible} domingos`;
-                             if (sheetData.title === "Alta constância") statsColor = "text-success";
-                             else if (sheetData.title === "Constância variável") statsColor = "text-primary-hover dark:text-blue-400";
-                             else if (sheetData.title === "Baixa constância") statsColor = "text-orange-500 dark:text-orange-400";
-                             else if (sheetData.title === "Sem participação recente") statsColor = "text-error dark:text-red-400";
-                           }
-                        }
+              <div className="divide-y divide-surface-container/40">
+                {(!sheetData?.memberIds || sheetData.memberIds.length === 0) ? (
+                  <p className="text-on-surface-variant text-center py-8">
+                    Nenhum membro nesta lista.
+                  </p>
+                ) : (
+                  sheetData.memberIds.map((id) => {
+                    const member = allMembers.find((m) => m.id === id);
+                    if (!member) return null;
+                    const subtitle = sheetData?.subtitleMap?.[id];
+                    
+                    let statsText = subtitle?.text;
+                    let statsColor = subtitle?.isGreen ? "text-success" : "text-error";
 
-                        if (!statsText) return null;
-                        
-                        return (
-                          <p className={cn("text-[13px] font-medium mt-1 truncate leading-tight", statsColor)}>
-                            {statsText}
-                          </p>
-                        );
-                      })()}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {member.phone && (
-                        <div onClick={(e) => e.stopPropagation()}>
-                          <ContactActionButton phone={member.phone} />
-                        </div>
-                      )}
-                      <MaterialSymbol
-                        name="chevron_right"
-                        className="text-on-surface-variant text-xl opacity-60"
+                    if (sheetData?.title && ["Alta constância", "Constância variável", "Baixa constância", "Sem participação recente"].includes(sheetData.title)) {
+                      const stats = analytics?.retention.memberStats?.[member.id];
+                      if (stats) {
+                        statsText = `${stats.presentCount} de ${stats.totalEligible} domingos`;
+                        if (sheetData.title === "Alta constância") statsColor = "text-success";
+                        else if (sheetData.title === "Constância variável") statsColor = "text-primary";
+                        else if (sheetData.title === "Baixa constância") statsColor = "text-warning-deep";
+                        else if (sheetData.title === "Sem participação recente") statsColor = "text-error";
+                      }
+                    }
+
+                    return (
+                      <SheetMemberRow
+                        key={id}
+                        name={member.fullName}
+                        subtitle={getMemberAttendanceGroup(member)}
+                        metricText={statsText}
+                        metricColor={statsColor}
+                        phone={member.phone}
+                        onClick={() => setSelectedMemberForProfile(member)}
                       />
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </AppBottomSheet>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </AppBottomSheet>
         )}
 
         {/* Modal Para acompanhar agora */}
@@ -2468,147 +2766,77 @@ export default function DadosUnidadeClient() {
             isOpen={attentionCategory !== null}
             onClose={() => setAttentionCategory(null)}
           >
-          <div className="flex-1 overflow-y-auto pr-1 pb-8">
-            {/* Sem presença recente */}
-            {attentionCategory === "contact_recent" && (
-              <div>
-                <div className="divide-y divide-surface-border">
+            <div>
+              {/* Sem presença recente */}
+              {attentionCategory === "contact_recent" && (
+                <div className="divide-y divide-surface-container/40">
                   {absent4PlusMembers.length === 0 ? (
-                    <p className="text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
+                    <p className="text-on-surface-variant text-center py-8">
                       Nenhum membro nesta categoria.
                     </p>
                   ) : (
                     absent4PlusMembers.map((m) => (
-                      <div
+                      <SheetMemberRow
                         key={m.id}
-                        className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
-                        onClick={() =>
-                          router.push(`/unidade/membros/${m.id}/historico`)
-                        }
-                      >
-                        <div className="flex-1 min-w-0 pr-4">
-                          <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                            {m.fullName}
-                          </p>
-                          <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                            {getMemberAttendanceGroup(m)}
-                          </p>
-                          <p className="text-[13px] text-error font-medium mt-1 truncate leading-tight">
-                            {m.consecutiveAbsences} reuniões sem presença
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {m.phone && (
-                            <div onClick={(e) => e.stopPropagation()}>
-                              <ContactActionButton phone={m.phone} />
-                            </div>
-                          )}
-                          <MaterialSymbol
-                            name="chevron_right"
-                            className="text-on-surface-variant text-xl opacity-60"
-                          />
-                        </div>
-                      </div>
+                        name={m.fullName}
+                        subtitle={getMemberAttendanceGroup(m)}
+                        metricText={`${m.consecutiveAbsences} reuniões sem presença`}
+                        metricColor="text-error"
+                        phone={m.phone}
+                        onClick={() => setSelectedMemberForProfile(m)}
+                      />
                     ))
                   )}
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Sinal de queda recente */}
-            {attentionCategory === "drop" && (
-              <div>
-                <div className="divide-y divide-surface-border">
+              {/* Sinal de queda recente */}
+              {attentionCategory === "drop" && (
+                <div className="divide-y divide-surface-container/40">
                   {dropMembers.length === 0 ? (
-                    <p className="text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
+                    <p className="text-on-surface-variant text-center py-8">
                       Nenhum membro nesta categoria.
                     </p>
                   ) : (
                     dropMembers.map((m) => (
-                      <div
+                      <SheetMemberRow
                         key={m.id}
-                        className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
-                        onClick={() =>
-                          router.push(`/unidade/membros/${m.id}/historico`)
-                        }
-                      >
-                        <div className="flex-1 min-w-0 pr-4">
-                          <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                            {m.fullName}
-                          </p>
-                          <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                            {getMemberAttendanceGroup(m)}
-                          </p>
-                          <p className="text-[13px] text-warning-deep font-medium mt-1 truncate leading-tight">
-                            Antes: {m.antesPresentes} presenças → Agora:{" "}
-                            {m.agoraFaltas} ausências
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {m.phone && (
-                            <div onClick={(e) => e.stopPropagation()}>
-                              <ContactActionButton phone={m.phone} />
-                            </div>
-                          )}
-                          <MaterialSymbol
-                            name="chevron_right"
-                            className="text-on-surface-variant text-xl opacity-60"
-                          />
-                        </div>
-                      </div>
+                        name={m.fullName}
+                        subtitle={getMemberAttendanceGroup(m)}
+                        metricText={`Antes: ${m.antesPresentes} presenças → Agora: ${m.agoraFaltas} ausências`}
+                        metricColor="text-warning-deep"
+                        phone={m.phone}
+                        onClick={() => setSelectedMemberForProfile(m)}
+                      />
                     ))
                   )}
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Retornaram recentemente */}
-            {attentionCategory === "returned" && (
-              <div>
-                <div className="divide-y divide-surface-border">
+              {/* Retornaram recentemente */}
+              {attentionCategory === "returned" && (
+                <div className="divide-y divide-surface-container/40">
                   {returnedMembers.length === 0 ? (
-                    <p className="text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
+                    <p className="text-on-surface-variant text-center py-8">
                       Nenhum membro nesta categoria.
                     </p>
                   ) : (
                     returnedMembers.map((m) => (
-                      <div
+                      <SheetMemberRow
                         key={m.id}
-                        className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
-                        onClick={() =>
-                          router.push(`/unidade/membros/${m.id}/historico`)
-                        }
-                      >
-                        <div className="flex-1 min-w-0 pr-4">
-                          <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                            {m.fullName}
-                          </p>
-                          <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                            {getMemberAttendanceGroup(m)}
-                          </p>
-                          <p className="text-[13px] text-success font-medium mt-1 truncate leading-tight">
-                            Retornou após {m.priorAbsences} ausências
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {m.phone && (
-                            <div onClick={(e) => e.stopPropagation()}>
-                              <ContactActionButton phone={m.phone} />
-                            </div>
-                          )}
-                          <MaterialSymbol
-                            name="chevron_right"
-                            className="text-on-surface-variant text-xl opacity-60"
-                          />
-                        </div>
-                      </div>
+                        name={m.fullName}
+                        subtitle={getMemberAttendanceGroup(m)}
+                        metricText={`Retornou após ${m.priorAbsences} ausências`}
+                        metricColor="text-success"
+                        phone={m.phone}
+                        onClick={() => setSelectedMemberForProfile(m)}
+                      />
                     ))
                   )}
                 </div>
-              </div>
-            )}
-          </div>
-        </AppBottomSheet>
+              )}
+            </div>
+          </AppBottomSheet>
         )}
 
         {/* Bottom Sheet de Retenção de Membros Novos */}
@@ -2618,129 +2846,98 @@ export default function DadosUnidadeClient() {
             isOpen={isRetentionSheetOpen}
             onClose={() => setIsRetentionSheetOpen(false)}
           >
-          <div className="flex flex-col h-full max-h-[85vh]">
-            <div className="mb-4 shrink-0 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-                  {retentionData?.totalBaptized || 0}{" "}
-                  {retentionData?.totalBaptized === 1
-                    ? "membro batizado"
-                    : "membros batizados"}{" "}
-                  &middot; {retentionData?.activeCount || 0} ativos (
-                  {retentionData?.retentionRate || 0}%)
-                </p>
-                <button
-                  type="button"
-                  onClick={openRetentionInfo}
-                  className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
-                >
-                  <MaterialSymbol name="info" size={15} />
-                  Critério da Estaca
-                </button>
+            <div className="space-y-3">
+              <div className="space-y-2.5 pb-2.5 border-b border-surface-container/60">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
+                    {retentionData?.totalBaptized || 0}{" "}
+                    {retentionData?.totalBaptized === 1
+                      ? "membro batizado"
+                      : "membros batizados"}{" "}
+                    &middot; {retentionData?.activeCount || 0} ativos (
+                    {retentionData?.retentionRate || 0}%)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openRetentionInfo}
+                    className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
+                  >
+                    <MaterialSymbol name="info" size={15} />
+                    Critério da Estaca
+                  </button>
+                </div>
+
+                {retentionData && retentionData.totalBaptized > 0 && (
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                    <FilterChip
+                      label={`Todos (${retentionData.totalBaptized})`}
+                      isSelected={retentionStatusFilter === "all"}
+                      onClick={() => setRetentionStatusFilter("all")}
+                    />
+                    <FilterChip
+                      label={`Ativos (${retentionData.activeCount})`}
+                      isSelected={retentionStatusFilter === "active"}
+                      onClick={() => setRetentionStatusFilter("active")}
+                    />
+                    <FilterChip
+                      label={`Inativos (${retentionData.inactiveCount})`}
+                      isSelected={retentionStatusFilter === "inactive"}
+                      onClick={() => setRetentionStatusFilter("inactive")}
+                    />
+                  </div>
+                )}
               </div>
 
-              {retentionData && retentionData.totalBaptized > 0 && (
-                <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
-                  <FilterChip
-                    label={`Todos (${retentionData.totalBaptized})`}
-                    isSelected={retentionStatusFilter === "all"}
-                    onClick={() => setRetentionStatusFilter("all")}
-                  />
-                  <FilterChip
-                    label={`Ativos (${retentionData.activeCount})`}
-                    isSelected={retentionStatusFilter === "active"}
-                    onClick={() => setRetentionStatusFilter("active")}
-                  />
-                  <FilterChip
-                    label={`Inativos (${retentionData.inactiveCount})`}
-                    isSelected={retentionStatusFilter === "inactive"}
-                    onClick={() => setRetentionStatusFilter("inactive")}
-                  />
-                </div>
-              )}
+              <div className="divide-y divide-surface-container/40">
+                {filteredRetentionList.length === 0 ? (
+                  <div className="py-10 text-center text-on-surface-variant">
+                    <MaterialSymbol
+                      name="person_search"
+                      size={40}
+                      className="mx-auto text-outline-variant mb-2"
+                    />
+                    <p className="font-semibold text-sm text-on-surface">
+                      Nenhum membro encontrado
+                    </p>
+                    <p className="text-xs text-on-surface-variant mt-1">
+                      Não há membros novos{" "}
+                      {retentionStatusFilter !== "all"
+                        ? "nesta categoria "
+                        : ""}
+                      no período analisado.
+                    </p>
+                  </div>
+                ) : (
+                  filteredRetentionList.map((item) => {
+                    const baptismFormatted = formatFullDate(item.baptismDate);
+                    const lastPresenceFormatted = item.lastPresenceDate
+                      ? formatFullDate(item.lastPresenceDate)
+                      : "Sem presença registrada";
+                    const mem = allMembers.find((m) => m.id === item.memberId) || item.member;
+                    const memPhone = mem?.phone;
+
+                    return (
+                      <SheetMemberRow
+                        key={item.memberId}
+                        name={item.fullName}
+                        subtitle={`Batismo: ${baptismFormatted} • Última presença: ${lastPresenceFormatted}`}
+                        badge={
+                          <StatusChip
+                            label={item.isActive ? "Ativo" : "Inativo"}
+                            variant={item.isActive ? "success" : "neutral"}
+                          />
+                        }
+                        phone={memPhone}
+                        onClick={() => {
+                          if (mem) setSelectedMemberForProfile(mem);
+                        }}
+                      />
+                    );
+                  })
+                )}
+              </div>
             </div>
-
-            <div className="flex-1 overflow-y-auto space-y-2 pr-1 pb-8 divide-y divide-surface-border">
-              {filteredRetentionList.length === 0 ? (
-                <div className="py-12 text-center text-on-surface-variant">
-                  <MaterialSymbol
-                    name="person_search"
-                    size={40}
-                    className="mx-auto text-outline-variant mb-2"
-                  />
-                  <p className="font-semibold text-sm text-on-surface">
-                    Nenhum membro encontrado
-                  </p>
-                  <p className="text-xs text-on-surface-variant mt-1">
-                    Não há membros novos{" "}
-                    {retentionStatusFilter !== "all"
-                      ? "nesta categoria "
-                      : ""}
-                    no período analisado.
-                  </p>
-                </div>
-              ) : (
-                filteredRetentionList.map((item) => {
-                  const baptismFormatted = formatFullDate(item.baptismDate);
-                  const lastPresenceFormatted = item.lastPresenceDate
-                    ? formatFullDate(item.lastPresenceDate)
-                    : "Sem presença registrada";
-                  const memPhone = item.member?.phone || allMembers.find((m) => m.id === item.memberId)?.phone;
-
-                  return (
-                    <div
-                      key={item.memberId}
-                      id={`retention-member-${item.memberId}`}
-                      className="flex items-center justify-between py-3 px-2 rounded-xl cursor-pointer hover:bg-surface-container-low active:bg-surface-container transition-colors"
-                      onClick={() => {
-                        setIsRetentionSheetOpen(false);
-                        router.push(
-                          `/unidade/membros/${item.memberId}/historico`
-                        );
-                      }}
-                    >
-                      <div className="flex-1 min-w-0 pr-3">
-                        <div className="flex items-center gap-2">
-                          <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                            {item.fullName}
-                          </p>
-                          <span
-                            className={cn(
-                              "text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 tracking-wide uppercase",
-                              item.isActive
-                                ? "bg-success/15 text-success border border-success/30"
-                                : "bg-error/15 text-error border border-error/30"
-                            )}
-                          >
-                            {item.isActive ? "Ativo" : "Inativo"}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-xs text-on-surface-variant">
-                          <span>Batismo: {baptismFormatted}</span>
-                          <span className="opacity-40">&bull;</span>
-                          <span>Última presença: {lastPresenceFormatted}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        {memPhone && (
-                          <div onClick={(e) => e.stopPropagation()}>
-                            <ContactActionButton phone={memPhone} />
-                          </div>
-                        )}
-                        <MaterialSymbol
-                          name="chevron_right"
-                          className="text-on-surface-variant text-xl opacity-60 shrink-0"
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </AppBottomSheet>
+          </AppBottomSheet>
         )}
 
         {/* Bottom Sheet de Membros Novos com Sacerdócio */}
@@ -2750,9 +2947,8 @@ export default function DadosUnidadeClient() {
             isOpen={isAaronicSheetOpen}
             onClose={() => setIsAaronicSheetOpen(false)}
           >
-          <div className="flex flex-col h-full max-h-[85vh]">
-            <div className="mb-4 shrink-0 space-y-2.5">
-              <div className="flex items-center justify-between">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between pb-2.5 border-b border-surface-container/60">
                 <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
                   {aaronicPriesthoodData.totalMen}{" "}
                   {aaronicPriesthoodData.totalMen === 1 ? "homem batizado" : "homens batizados"}{" "}
@@ -2768,126 +2964,86 @@ export default function DadosUnidadeClient() {
                   Orientações
                 </button>
               </div>
-            </div>
 
-            <div className="flex-1 overflow-y-auto pr-1 pb-8 space-y-6">
-              {/* Seção 1: Não receberam o sacerdócio */}
-              <div>
-                <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container">
-                  <MaterialSymbol name="schedule" size={18} className="text-warning-deep" />
-                  <h4 className="text-sm font-bold text-on-surface">
-                    Aguardando Sacerdócio Aarônico ({aaronicPriesthoodData.withoutPriesthoodCount})
-                  </h4>
+              <div className="space-y-5">
+                {/* Seção 1: Não receberam o sacerdócio */}
+                <div>
+                  <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container/60">
+                    <MaterialSymbol name="schedule" size={18} className="text-warning-deep" />
+                    <h4 className="text-sm font-bold text-on-surface">
+                      Aguardando Sacerdócio Aarônico ({aaronicPriesthoodData.withoutPriesthoodCount})
+                    </h4>
+                  </div>
+
+                  {aaronicPriesthoodData.withoutPriesthoodList.length === 0 ? (
+                    <p className="text-xs text-on-surface-variant italic py-3 text-center">
+                      Nenhum homem novo membro aguardando ordenação no período.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-surface-container/40">
+                      {aaronicPriesthoodData.withoutPriesthoodList.map((m) => {
+                        const bDate = getMemberBaptismDate(m);
+                        const formattedBDate = bDate ? formatDisplayDate(bDate) : "Data não informada";
+                        return (
+                          <SheetMemberRow
+                            key={m.id}
+                            name={m.fullName}
+                            subtitle={getMemberAttendanceGroup(m)}
+                            metricText={`Batizado em ${formattedBDate}`}
+                            metricColor="text-warning-deep"
+                            phone={m.phone}
+                            onClick={() => setSelectedMemberForProfile(m)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
-                {aaronicPriesthoodData.withoutPriesthoodList.length === 0 ? (
-                  <p className="text-xs text-on-surface-variant italic py-3">
-                    Nenhum homem novo membro aguardando ordenação no período.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-surface-border">
-                    {aaronicPriesthoodData.withoutPriesthoodList.map((m) => {
-                      const bDate = getMemberBaptismDate(m);
-                      const formattedBDate = bDate ? formatDisplayDate(bDate) : "Data não informada";
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
-                        >
-                          <div
-                            className="flex-1 min-w-0 pr-3"
-                            onClick={() => {
-                              setIsAaronicSheetOpen(false);
-                              router.push(`/unidade/membros/${m.id}/historico`);
-                            }}
-                          >
-                            <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                              {m.fullName}
-                            </p>
-                            <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                              {getMemberAttendanceGroup(m)}
-                            </p>
-                            <p className="text-[13px] text-warning-deep font-medium mt-1 truncate leading-tight flex items-center gap-1">
-                              <MaterialSymbol name="water_drop" size={14} />
-                              Batizado em {formattedBDate}
-                            </p>
-                          </div>
-                          {m.phone && <ContactActionButton phone={m.phone} />}
-                        </div>
-                      );
-                    })}
+                {/* Seção 2: Receberam o sacerdócio */}
+                <div>
+                  <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container/60">
+                    <MaterialSymbol name="military_tech" size={18} className="text-success" />
+                    <h4 className="text-sm font-bold text-on-surface">
+                      Receberam o Sacerdócio Aarônico ({aaronicPriesthoodData.withPriesthoodCount})
+                    </h4>
                   </div>
-                )}
-              </div>
 
-              {/* Seção 2: Receberam o sacerdócio */}
-              <div>
-                <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container">
-                  <MaterialSymbol name="military_tech" size={18} className="text-success" />
-                  <h4 className="text-sm font-bold text-on-surface">
-                    Receberam o Sacerdócio Aarônico ({aaronicPriesthoodData.withPriesthoodCount})
-                  </h4>
+                  {aaronicPriesthoodData.withPriesthoodList.length === 0 ? (
+                    <p className="text-xs text-on-surface-variant italic py-3 text-center">
+                      Nenhum homem novo membro com ordenação registrada no período.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-surface-container/40">
+                      {aaronicPriesthoodData.withPriesthoodList.map((m) => {
+                        const bDate = getMemberBaptismDate(m);
+                        const formattedBDate = bDate ? formatDisplayDate(bDate) : null;
+                        const formattedOrdDate = m.aaronicPriesthoodDate
+                          ? formatDisplayDate(m.aaronicPriesthoodDate)
+                          : null;
+                        
+                        const ordText = formattedOrdDate
+                          ? `Ordenado em ${formattedOrdDate}${formattedBDate ? ` • Batismo: ${formattedBDate}` : ''}`
+                          : `Sacerdócio Aarônico recebido${formattedBDate ? ` • Batismo: ${formattedBDate}` : ''}`;
+
+                        return (
+                          <SheetMemberRow
+                            key={m.id}
+                            name={m.fullName}
+                            subtitle={getMemberAttendanceGroup(m)}
+                            metricText={ordText}
+                            metricColor="text-success"
+                            phone={m.phone}
+                            onClick={() => setSelectedMemberForProfile(m)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-
-                {aaronicPriesthoodData.withPriesthoodList.length === 0 ? (
-                  <p className="text-xs text-on-surface-variant italic py-3">
-                    Nenhum homem novo membro com ordenação registrada no período.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-surface-border">
-                    {aaronicPriesthoodData.withPriesthoodList.map((m) => {
-                      const bDate = getMemberBaptismDate(m);
-                      const formattedBDate = bDate ? formatDisplayDate(bDate) : null;
-                      const formattedOrdDate = m.aaronicPriesthoodDate
-                        ? formatDisplayDate(m.aaronicPriesthoodDate)
-                        : null;
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
-                        >
-                          <div
-                            className="flex-1 min-w-0 pr-3"
-                            onClick={() => {
-                              setIsAaronicSheetOpen(false);
-                              router.push(`/unidade/membros/${m.id}/historico`);
-                            }}
-                          >
-                            <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                              {m.fullName}
-                            </p>
-                            <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                              {getMemberAttendanceGroup(m)}
-                            </p>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px]">
-                              {formattedOrdDate ? (
-                                <p className="text-success font-medium flex items-center gap-1">
-                                  <MaterialSymbol name="verified" size={14} />
-                                  Ordenado em {formattedOrdDate}
-                                </p>
-                              ) : (
-                                <p className="text-success font-medium flex items-center gap-1">
-                                  <MaterialSymbol name="verified" size={14} />
-                                  Sacerdócio Aarônico recebido
-                                </p>
-                              )}
-                              {formattedBDate && (
-                                <p className="text-on-surface-variant flex items-center gap-1">
-                                  &bull; Batizado em {formattedBDate}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                          {m.phone && <ContactActionButton phone={m.phone} />}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </div>
-          </div>
-        </AppBottomSheet>
+          </AppBottomSheet>
         )}
 
         {/* Bottom Sheet de Chamados da Unidade */}
@@ -2897,240 +3053,297 @@ export default function DadosUnidadeClient() {
             isOpen={isCallingsSheetOpen}
             onClose={() => setIsCallingsSheetOpen(false)}
           >
-          <div className="flex flex-col h-full max-h-[85vh]">
-            <div className="mb-4 shrink-0 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-                  {callingsAnalytics.membersWithCallingCount}{" "}
-                  {callingsAnalytics.membersWithCallingCount === 1 ? "membro com chamado" : "membros com chamado"}{" "}
-                  &middot; {callingsAnalytics.occupancyRate}% de ocupação
-                </p>
-                <button
-                  type="button"
-                  onClick={openCallingsInfo}
-                  className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
-                >
-                  <MaterialSymbol name="info" size={15} />
-                  Critérios e ordenação
-                </button>
+            <div className="space-y-4">
+              <div className="space-y-2.5 pb-2.5 border-b border-surface-container/60">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
+                    {callingsAnalytics.membersWithCallingCount}{" "}
+                    {callingsAnalytics.membersWithCallingCount === 1 ? "membro com chamado" : "membros com chamado"}{" "}
+                    &middot; {callingsAnalytics.occupancyRate}% de ocupação
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openCallingsInfo}
+                    className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
+                  >
+                    <MaterialSymbol name="info" size={15} />
+                    Critérios e ordenação
+                  </button>
+                </div>
+
+                {/* Filtro em pílulas */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1.5 pt-0.5 no-scrollbar flex-nowrap">
+                  <FilterChip
+                    label="Todos"
+                    isSelected={callingsSheetFilter === "all"}
+                    onClick={() => setCallingsSheetFilter("all")}
+                  />
+                  <FilterChip
+                    label={`Sem chamado (${callingsAnalytics.presentWithoutCallingCount})`}
+                    isSelected={callingsSheetFilter === "without_calling"}
+                    onClick={() => setCallingsSheetFilter("without_calling")}
+                  />
+                  <FilterChip
+                    label={`Com chamado (${callingsAnalytics.membersWithCallingList.length})`}
+                    isSelected={callingsSheetFilter === "with_calling"}
+                    onClick={() => setCallingsSheetFilter("with_calling")}
+                  />
+                  <FilterChip
+                    label={`Mais de 1 chamado (${callingsAnalytics.membersWithMultipleCallingsList.length})`}
+                    isSelected={callingsSheetFilter === "multiple"}
+                    onClick={() => setCallingsSheetFilter("multiple")}
+                  />
+                </div>
               </div>
 
-              {/* Filtro em pílulas */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-1 no-scrollbar">
-                <button
-                  type="button"
-                  onClick={() => setCallingsSheetFilter("all")}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors border",
-                    callingsSheetFilter === "all"
-                      ? "bg-primary text-on-primary border-primary"
-                      : "bg-surface-container-low text-on-surface-variant border-surface-container hover:bg-surface-container"
-                  )}
-                >
-                  Todos
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCallingsSheetFilter("without_calling")}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors border",
-                    callingsSheetFilter === "without_calling"
-                      ? "bg-primary text-on-primary border-primary"
-                      : "bg-surface-container-low text-on-surface-variant border-surface-container hover:bg-surface-container"
-                  )}
-                >
-                  Presentes sem chamado ({callingsAnalytics.presentWithoutCallingCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCallingsSheetFilter("with_calling")}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors border",
-                    callingsSheetFilter === "with_calling"
-                      ? "bg-primary text-on-primary border-primary"
-                      : "bg-surface-container-low text-on-surface-variant border-surface-container hover:bg-surface-container"
-                  )}
-                >
-                  Com chamado ({callingsAnalytics.membersWithCallingList.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCallingsSheetFilter("multiple")}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors border",
-                    callingsSheetFilter === "multiple"
-                      ? "bg-primary text-on-primary border-primary"
-                      : "bg-surface-container-low text-on-surface-variant border-surface-container hover:bg-surface-container"
-                  )}
-                >
-                  Mais de 1 chamado ({callingsAnalytics.membersWithMultipleCallingsList.length})
-                </button>
+              <div className="space-y-6">
+                {/* Seção 1: Membros presentes sem chamado designado */}
+                {(callingsSheetFilter === "all" || callingsSheetFilter === "without_calling") && (
+                  <div>
+                    <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container/60">
+                      <MaterialSymbol name="person_search" size={18} className="text-warning-deep" />
+                      <h4 className="text-sm font-bold text-on-surface">
+                        Membros presentes sem chamado designado ({callingsAnalytics.presentWithoutCallingCount})
+                      </h4>
+                    </div>
+
+                    {callingsAnalytics.presentWithoutCallingList.length === 0 ? (
+                      <p className="text-xs text-on-surface-variant italic py-3 text-center">
+                        Nenhum membro presente no período sem chamado atribuído.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-surface-container/40">
+                        {callingsAnalytics.presentWithoutCallingList.map((m) => (
+                          <SheetMemberRow
+                            key={m.id}
+                            name={m.fullName}
+                            subtitle={getMemberAttendanceGroup(m)}
+                            metricText="Sem chamado designado"
+                            metricColor="text-warning-deep"
+                            phone={m.phone}
+                            onClick={() => setSelectedMemberForProfile(m)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Seção 2: Membros com chamado */}
+                {(callingsSheetFilter === "all" || callingsSheetFilter === "with_calling") && (
+                  <div>
+                    <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container/60">
+                      <MaterialSymbol name="assignment_ind" size={18} className="text-primary" />
+                      <h4 className="text-sm font-bold text-on-surface">
+                        Membros com chamado ({callingsAnalytics.membersWithCallingList.length})
+                      </h4>
+                    </div>
+
+                    {callingsAnalytics.membersWithCallingList.length === 0 ? (
+                      <p className="text-xs text-on-surface-variant italic py-3 text-center">
+                        Nenhum chamado atribuído a membros no momento.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-surface-container/40">
+                        {callingsAnalytics.membersWithCallingList.map(({ member, callings }) => {
+                          const callingsStr = callings.map((c) => `${c.organization} — ${c.title}`).join(" • ");
+                          return (
+                            <SheetMemberRow
+                              key={member.id}
+                              name={member.fullName}
+                              subtitle={getMemberAttendanceGroup(member)}
+                              metricText={callingsStr}
+                              metricColor="text-on-surface-variant"
+                              phone={member.phone}
+                              onClick={() => setSelectedMemberForProfile(member)}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Seção 3: Membros com mais de 1 chamado */}
+                {(callingsSheetFilter === "all" || callingsSheetFilter === "multiple") && (
+                  <div>
+                    <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container/60">
+                      <MaterialSymbol name="layers" size={18} className="text-primary" />
+                      <h4 className="text-sm font-bold text-on-surface">
+                        Membros com mais de 1 chamado ({callingsAnalytics.membersWithMultipleCallingsList.length})
+                      </h4>
+                    </div>
+
+                    {callingsAnalytics.membersWithMultipleCallingsList.length === 0 ? (
+                      <p className="text-xs text-on-surface-variant italic py-3 text-center">
+                        Nenhum membro possui mais de um chamado atribuído.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-surface-container/40">
+                        {callingsAnalytics.membersWithMultipleCallingsList.map(({ member, callings }) => {
+                          const callingsStr = callings.map((c) => `${c.organization} — ${c.title}`).join(" • ");
+                          return (
+                            <SheetMemberRow
+                              key={member.id}
+                              name={member.fullName}
+                              subtitle={getMemberAttendanceGroup(member)}
+                              badge={
+                                <StatusChip
+                                  label={`${callings.length} chamados`}
+                                  variant="info"
+                                />
+                              }
+                              metricText={callingsStr}
+                              metricColor="text-on-surface-variant"
+                              phone={member.phone}
+                              onClick={() => setSelectedMemberForProfile(member)}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
+          </AppBottomSheet>
+        )}
 
-            <div className="flex-1 overflow-y-auto pr-1 pb-8 space-y-6">
-              {/* Seção 1: Membros presentes sem chamado designado (maior frequência registrada primeiro) */}
-              {(callingsSheetFilter === "all" || callingsSheetFilter === "without_calling") && (
-                <div>
-                  <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container">
-                    <MaterialSymbol name="person_search" size={18} className="text-warning-deep" />
-                    <h4 className="text-sm font-bold text-on-surface">
-                      Membros presentes sem chamado designado ({callingsAnalytics.presentWithoutCallingCount})
-                    </h4>
-                  </div>
+        {/* Bottom Sheet: Presença por Grupos Familiares */}
+        {isFamilySheetOpen && (
+          <AppBottomSheet
+            title="Presença por Grupos Familiares"
+            isOpen={isFamilySheetOpen}
+            onClose={() => setIsFamilySheetOpen(false)}
+          >
+            <div className="space-y-4">
+              <div className="space-y-2.5 pb-2.5 border-b border-surface-container/60">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
+                    {familySummary?.totalFamilies || 0}{" "}
+                    {familySummary?.totalFamilies === 1 ? "grupo familiar cadastrado" : "grupos familiares cadastrados"}{" "}
+                    &middot; {familySummary?.plenasPercentage || 0}% presença plena
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openFamilyInfo}
+                    className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
+                  >
+                    <MaterialSymbol name="info" size={15} />
+                    Critérios
+                  </button>
+                </div>
 
-                  {callingsAnalytics.presentWithoutCallingList.length === 0 ? (
-                    <p className="text-xs text-on-surface-variant italic py-3">
-                      Nenhum membro presente no período sem chamado atribuído.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-surface-border">
-                      {callingsAnalytics.presentWithoutCallingList.map((m) => (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
-                        >
-                          <div
-                            className="flex-1 min-w-0 pr-3"
-                            onClick={() => {
-                              setIsCallingsSheetOpen(false);
-                              router.push(`/unidade/membros/${m.id}/historico`);
-                            }}
-                          >
-                            <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                              {m.fullName}
-                            </p>
-                            <p className="text-[13px] text-on-surface-variant mt-0.5 truncate leading-tight">
-                              {getMemberAttendanceGroup(m)}
-                            </p>
-                          </div>
-                          {m.phone && <ContactActionButton phone={m.phone} />}
+                {/* Filtro em pílulas */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1.5 pt-0.5 no-scrollbar flex-nowrap">
+                  <FilterChip
+                    label={`Todas (${familySummary?.totalFamilies || 0})`}
+                    isSelected={selectedFamilyCategory === "all"}
+                    onClick={() => setSelectedFamilyCategory("all")}
+                  />
+                  <FilterChip
+                    label={`Plenas (${familySummary?.plenasCount || 0})`}
+                    isSelected={selectedFamilyCategory === "plena"}
+                    onClick={() => setSelectedFamilyCategory("plena")}
+                  />
+                  <FilterChip
+                    label={`Parciais (${familySummary?.parciaisCount || 0})`}
+                    isSelected={selectedFamilyCategory === "parcial"}
+                    onClick={() => setSelectedFamilyCategory("parcial")}
+                  />
+                  <FilterChip
+                    label={`Ausentes (${familySummary?.ausentesCount || 0})`}
+                    isSelected={selectedFamilyCategory === "ausente"}
+                    onClick={() => setSelectedFamilyCategory("ausente")}
+                  />
+                </div>
+              </div>
+
+              {/* Lista de famílias */}
+              <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+                {filteredFamiliesList.length === 0 ? (
+                  <p className="text-on-surface-variant text-center py-8 text-sm">
+                    Nenhuma família nesta categoria.
+                  </p>
+                ) : (
+                  filteredFamiliesList.map((fam) => (
+                    <div
+                      key={fam.familyId}
+                      className="p-3.5 rounded-xl border border-surface-container bg-surface-container-low/30 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-bold text-on-surface">
+                            {fam.familyName}
+                          </h4>
+                          <p className="text-xs text-on-surface-variant mt-0.5">
+                            {fam.presentCount} de {fam.totalFamilyMembers}{" "}
+                            {fam.totalFamilyMembers === 1 ? "membro participou" : "membros participaram"}
+                          </p>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                        <span
+                          className={cn(
+                            "text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0",
+                            fam.status === "plena"
+                              ? "bg-success/15 text-success"
+                              : fam.status === "parcial"
+                                ? "bg-primary/15 text-primary"
+                                : "bg-warning/15 text-warning-deep dark:text-warning"
+                          )}
+                        >
+                          {fam.status === "plena"
+                            ? "Plena"
+                            : fam.status === "parcial"
+                              ? "Parcial"
+                              : "Ausente"}
+                        </span>
+                      </div>
 
-              {/* Seção 2: Membros com chamado (maior frequência registrada primeiro) */}
-              {(callingsSheetFilter === "all" || callingsSheetFilter === "with_calling") && (
-                <div>
-                  <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container">
-                    <MaterialSymbol name="assignment_ind" size={18} className="text-primary" />
-                    <h4 className="text-sm font-bold text-on-surface">
-                      Membros com chamado ({callingsAnalytics.membersWithCallingList.length})
-                    </h4>
-                  </div>
-
-                  {callingsAnalytics.membersWithCallingList.length === 0 ? (
-                    <p className="text-xs text-on-surface-variant italic py-3">
-                      Nenhum chamado atribuído a membros no momento.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-surface-border">
-                      {callingsAnalytics.membersWithCallingList.map(({ member, callings }) => {
-                        return (
-                          <div
-                            key={member.id}
-                            className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
-                          >
+                      {/* Lista dos integrantes */}
+                      <div className="space-y-1.5 pt-1.5 border-t border-outline-variant/20">
+                        {fam.members.map((m) => {
+                          const fullMember = allMembers.find((mem) => mem.id === m.memberId);
+                          return (
                             <div
-                              className="flex-1 min-w-0 pr-3"
-                              onClick={() => {
-                                setIsCallingsSheetOpen(false);
-                                router.push(`/unidade/membros/${member.id}/historico`);
-                              }}
+                              key={m.memberId}
+                              onClick={() => fullMember && setSelectedMemberForProfile(fullMember)}
+                              className={cn(
+                                "flex items-center justify-between text-xs py-1 px-1 rounded-lg transition-colors",
+                                fullMember ? "hover:bg-surface-container-low cursor-pointer" : ""
+                              )}
                             >
-                              <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                                {member.fullName}
-                              </p>
-                              <div className="mt-1 flex flex-col gap-0.5">
-                                {callings.map((c, i) => (
-                                  <p
-                                    key={c.id || i}
-                                    className="text-[13px] text-on-surface-variant truncate leading-tight"
-                                  >
-                                    <span className="font-medium text-on-surface">{c.organization}</span>
-                                    {" — "}
-                                    <span>{c.title}</span>
-                                  </p>
-                                ))}
-                              </div>
-                            </div>
-                            {member.phone && <ContactActionButton phone={member.phone} />}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Seção 3: Membros com mais de 1 chamado */}
-              {(callingsSheetFilter === "all" || callingsSheetFilter === "multiple") && (
-                <div>
-                  <div className="flex items-center gap-2 mb-2 pb-1 border-b border-surface-container">
-                    <MaterialSymbol name="layers" size={18} className="text-tertiary" />
-                    <h4 className="text-sm font-bold text-on-surface">
-                      Membros com mais de 1 chamado ({callingsAnalytics.membersWithMultipleCallingsList.length})
-                    </h4>
-                  </div>
-
-                  {callingsAnalytics.membersWithMultipleCallingsList.length === 0 ? (
-                    <p className="text-xs text-on-surface-variant italic py-3">
-                      Nenhum membro possui mais de um chamado atribuído.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-surface-border">
-                      {callingsAnalytics.membersWithMultipleCallingsList.map(({ member, callings }) => {
-                        return (
-                          <div
-                            key={member.id}
-                            className="flex items-center justify-between py-3 cursor-pointer active:bg-surface-container-low transition-colors"
-                          >
-                            <div
-                              className="flex-1 min-w-0 pr-3"
-                              onClick={() => {
-                                setIsCallingsSheetOpen(false);
-                                router.push(`/unidade/membros/${member.id}/historico`);
-                              }}
-                            >
-                              <div className="flex items-center gap-2">
-                                <p className="font-semibold text-on-surface text-[15px] truncate leading-tight">
-                                  {member.fullName}
-                                </p>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-tertiary/15 text-tertiary border border-tertiary/30 shrink-0">
-                                  {callings.length} chamados
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className={cn(
+                                    "w-2 h-2 rounded-full shrink-0",
+                                    m.presentCount > 0 ? "bg-success" : "bg-outline-variant/40"
+                                  )}
+                                />
+                                <span className="font-medium text-on-surface truncate">
+                                  {m.fullName}
+                                </span>
+                                <span className="text-[10px] text-on-surface-variant shrink-0 bg-surface-container-high px-1.5 py-0.2 rounded font-normal">
+                                  {formatFamilyRole(m.role)}
                                 </span>
                               </div>
-
-                              <div className="mt-1 flex flex-col gap-1">
-                                {callings.map((c, i) => (
-                                  <div
-                                    key={c.id || i}
-                                    className="text-[12px] bg-surface-container-low px-2 py-1 rounded-md text-on-surface flex items-center justify-between gap-2"
-                                  >
-                                    <span className="font-medium text-primary-hover truncate">
-                                      {c.organization}
-                                    </span>
-                                    <span className="text-on-surface-variant text-[11px] truncate">
-                                      {c.title}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
+                              <span
+                                className={cn(
+                                  "font-medium shrink-0 ml-2",
+                                  m.presentCount > 0 ? "text-on-surface" : "text-on-surface-variant/70"
+                                )}
+                              >
+                                {m.presentCount} {m.presentCount === 1 ? "presença" : "presenças"}
+                              </span>
                             </div>
-                            {member.phone && <ContactActionButton phone={member.phone} />}
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
-                  )}
-                </div>
-              )}
+                  ))
+                )}
+              </div>
             </div>
-          </div>
-        </AppBottomSheet>
+          </AppBottomSheet>
         )}
 
         {!!infoModalData && (
@@ -3394,6 +3607,15 @@ export default function DadosUnidadeClient() {
               </div>
             </div>
           </AppBottomSheet>
+        )}
+
+        {/* Modal de Perfil do Membro (Abertura in-place sem descarregar a página de Indicadores) */}
+        {selectedMemberForProfile && (
+          <MemberProfileSheet
+            member={selectedMemberForProfile}
+            onClose={() => setSelectedMemberForProfile(null)}
+            user={user}
+          />
         )}
       </div>
   );

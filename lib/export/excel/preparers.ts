@@ -152,6 +152,16 @@ export function getExcelUnitReportData(
   };
 }
 
+export function sanitizeExcelString(val: string | null | undefined): string {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (s.startsWith('=') || s.startsWith('+') || s.startsWith('-') || s.startsWith('@')) {
+    if (s === '-' || s === '—') return s;
+    return `'${s}`;
+  }
+  return s;
+}
+
 export function getParticipantsExportData(
   allMembers: Member[],
   reportData: ReturnType<typeof getUnitReportData>,
@@ -178,36 +188,34 @@ export function getParticipantsExportData(
   
   for (const org of reportData.organizations) {
     for (const mData of org.members) {
-      if (mData.presentMeetings > 0) {
-        const fullMember = allMembers.find(m => m.id === mData.memberId);
-        
-        let ageText = "Não informado";
-        if (fullMember) {
-          const ageSummary = getMemberAgeSummary(fullMember);
-          ageText = ageSummary.ageText || ageSummary.ageRangeText || "Não informado";
-        }
-        
-        let lastPresenceLabel = "Nenhuma";
-        const lastPresenceIso = memberLastPresence.get(mData.memberId);
-        if (lastPresenceIso) {
-          try {
-            lastPresenceLabel = format(parseISO(lastPresenceIso), "dd/MM/yyyy");
-          } catch (e) {
-            lastPresenceLabel = lastPresenceIso;
-          }
-        }
-        
-        participants.push({
-          name: mData.name,
-          organization: mData.organization,
-          age: ageText,
-          presentMeetings: mData.presentMeetings,
-          totalMeetings: mData.eligibleMeetings,
-          percentage: mData.percentage,
-          lastPresence: lastPresenceLabel,
-          classification: mapCategoryToLabel(mData.category)
-        });
+      const fullMember = allMembers.find(m => m.id === mData.memberId);
+      
+      let ageText = "Não informado";
+      if (fullMember) {
+        const ageSummary = getMemberAgeSummary(fullMember);
+        ageText = ageSummary.ageText || ageSummary.ageRangeText || "Não informado";
       }
+      
+      let lastPresenceLabel = "Nenhuma";
+      const lastPresenceIso = memberLastPresence.get(mData.memberId);
+      if (lastPresenceIso) {
+        try {
+          lastPresenceLabel = format(parseISO(lastPresenceIso), "dd/MM/yyyy");
+        } catch (e) {
+          lastPresenceLabel = lastPresenceIso;
+        }
+      }
+      
+      participants.push({
+        name: sanitizeExcelString(mData.name),
+        organization: mData.organization,
+        age: ageText,
+        presentMeetings: mData.presentMeetings,
+        totalMeetings: mData.eligibleMeetings,
+        percentage: mData.percentage,
+        lastPresence: lastPresenceLabel,
+        classification: mapCategoryToLabel(mData.category)
+      });
     }
   }
   
@@ -244,11 +252,13 @@ export function getAttendanceHistoryExportData(
         });
 
         historyRecords.push({
-          name: member.name,
+          name: sanitizeExcelString(member.name),
           organization: member.organization,
           dates,
           total: `${presentCount}/${sortedResults.length}`,
           percentage: sortedResults.length > 0 ? presentCount / sortedResults.length : 0,
+          attendedCount: presentCount,
+          eligibleCount: sortedResults.length,
         });
       }
     }
@@ -300,11 +310,13 @@ export function getAttendanceHistoryExportData(
       const percentage = eligibleCount > 0 ? presentCount / eligibleCount : 0;
       
       historyRecords.push({
-        name: mData.name,
+        name: sanitizeExcelString(mData.name),
         organization: mData.organization,
         dates: datesObj,
         total: `${presentCount}/${eligibleCount}`,
-        percentage: percentage
+        percentage: percentage,
+        attendedCount: presentCount,
+        eligibleCount: eligibleCount,
       });
     }
   }
@@ -324,13 +336,14 @@ export function getConstancyExportData(
   
   for (const org of reportData.organizations) {
     for (const mData of org.members) {
-      constancyData.push({
-        name: mData.name,
+      const constancyDataRow: ExcelConstancyData = {
+        name: sanitizeExcelString(mData.name),
         organization: mData.organization,
         category: mapCategoryToLabel(mData.category),
         presentMeetings: mData.presentMeetings,
         totalMeetings: mData.eligibleMeetings
-      });
+      };
+      constancyData.push(constancyDataRow);
     }
   }
   
@@ -345,17 +358,18 @@ export function getOrganizationExportData(
       return {
         organization: org.organizationName,
         membersCount: org.totalMembers,
-        averageAttendance: '—',
-        averagePercentage: '—',
+        averageAttendance: null,
+        averagePercentage: null,
         cadastralStatus: org.totalMembers > 0 ? 'Revisar cadastro' : 'Nenhuma pendência'
       };
     }
     
+    const rate = org.totalMembers > 0 ? (org.averageAttendance / org.totalMembers) : 0;
     return {
       organization: org.organizationName,
       membersCount: org.totalMembers,
       averageAttendance: org.averageAttendance,
-      averagePercentage: org.totalMembers > 0 ? Math.round((org.averageAttendance / org.totalMembers) * 100) + '%' : '0%',
+      averagePercentage: rate,
       cadastralStatus: 'OK'
     };
   });
@@ -365,7 +379,7 @@ export function getFollowUpExportData(
   reportData: ReturnType<typeof getUnitReportData>
 ): ExcelFollowUpData[] {
   return reportData.attentionMembers.map(mData => ({
-    name: mData.name,
+    name: sanitizeExcelString(mData.name),
     organization: mData.organization,
     category: mData.context || mData.category,
     participation: `${mData.presentMeetings} de ${mData.eligibleMeetings}`

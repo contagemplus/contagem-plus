@@ -35,8 +35,8 @@ export function getExecutiveReportData(
 ): ExecutiveReportData {
   const generatedAt = options?.generatedAt || new Date().toISOString();
 
-  // 1. Total de membros nominais (exclui amigos da igreja)
-  const nominalMembers = allMembers.filter(m => !m.isFriendOfChurch);
+  // 1. Total de membros nominais elegíveis (exclui amigos da igreja e membros sem frequência ativa)
+  const nominalMembers = allMembers.filter(m => !m.isFriendOfChurch && m.participatesInAttendance !== false);
   const totalMembers = nominalMembers.length;
 
   // Mapa de busca de membros
@@ -261,7 +261,8 @@ export function getExecutiveReportData(
     );
 
     const orgMembers = allMembers.filter(m => 
-      !m.isFriendOfChurch && (
+      !m.isFriendOfChurch && 
+      m.participatesInAttendance !== false && (
         getMemberAttendanceGroup(m) === canonicalName || 
         (canonicalName === 'Quórum de Élderes' && getMemberAttendanceGroup(m) === 'Quórum de élderes') ||
         (match && getMemberAttendanceGroup(m) === match.originalName)
@@ -272,9 +273,10 @@ export function getExecutiveReportData(
       ? match.memberIds.length 
       : uniqueOrgMembers.length;
 
-    const participationRate = memberCount > 0 && match?.avg != null && match.avg >= 0
+    const rawParticipationRate = memberCount > 0 && match?.avg != null && match.avg >= 0
       ? (match.avg / memberCount)
       : 0;
+    const participationRate = Math.min(1, rawParticipationRate);
 
     return {
       organizationName: canonicalName,
@@ -286,7 +288,9 @@ export function getExecutiveReportData(
   });
 
   const naoDefinidoMembers = allMembers.filter(m => 
-    !m.isFriendOfChurch && getMemberAttendanceGroup(m) === "Não definido"
+    !m.isFriendOfChurch && 
+    m.participatesInAttendance !== false && 
+    getMemberAttendanceGroup(m) === "Não definido"
   );
   const uniqueNaoDefinido = Array.from(new Map(naoDefinidoMembers.map(m => [m.id, m])).values());
 

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { AppBottomSheet } from '@/components/design-system/sheets/AppBottomSheet';
 import { PrimaryButton, SecondaryButton } from '@/components/design-system/buttons';
-import { Input } from '@/components/design-system/forms';
+import { Input, SectionLabel } from '@/components/design-system/forms';
 import { MaterialSymbol, toast } from '@/components/design-system';
 import { ConfirmDialog } from '@/components/design-system/ConfirmDialog';
 import { Member, UnitFamily, FamilyRole, FamilyMemberLink } from '@/lib/types';
@@ -130,8 +130,11 @@ export function FamilyEditSheet({
     return list.sort((a, b) => compareFamilyMembers(a, b));
   }, [selectedLinks, membersMap]);
 
-  // Candidatos sugeridos e filtrados pela barra de busca
-  const candidates = useMemo(() => {
+  // Estado de limite de exibição progressiva de candidatos
+  const [candidateDisplayLimit, setCandidateDisplayLimit] = useState(25);
+
+  // Candidatos sugeridos e filtrados pela barra de busca sem limite artificial rígido
+  const allCandidates = useMemo(() => {
     const rawCandidates = getFamilyMemberCandidates(
       allMembers,
       surname,
@@ -141,10 +144,15 @@ export function FamilyEditSheet({
     );
 
     const query = candidateSearch.trim();
-    if (!query) return rawCandidates.slice(0, 15);
+    if (!query) return rawCandidates;
 
-    return rawCandidates.filter(c => matchesNormalizedSearch(c.member.fullName, query)).slice(0, 15);
+    // Filtra e prioriza relevância da busca quando há termo digitado
+    return rawCandidates.filter(c => matchesNormalizedSearch(c.member.fullName, query));
   }, [allMembers, surname, selectedMemberIds, allFamilies, unitId, candidateSearch]);
+
+  const displayedCandidates = useMemo(() => {
+    return allCandidates.slice(0, candidateDisplayLimit);
+  }, [allCandidates, candidateDisplayLimit]);
 
   // Handlers para integrantes
   const handleAddMember = (member: Member) => {
@@ -262,7 +270,7 @@ export function FamilyEditSheet({
             </label>
             <Input
               type="text"
-              placeholder="Ex: Lopes, Silva, Oliveira"
+              placeholder="Ex.: Lopes"
               value={surname}
               onChange={e => setSurname(e.target.value)}
               className="bg-surface"
@@ -273,8 +281,8 @@ export function FamilyEditSheet({
             </p>
 
             {hasDuplicateSurnameInUnit && (
-              <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs mt-1">
-                <MaterialSymbol name="info" size={18} className="shrink-0 text-amber-700 dark:text-amber-400 mt-0.5" />
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/60 text-amber-950 dark:text-amber-200 text-xs mt-1 shadow-xs">
+                <MaterialSymbol name="info" size={18} className="shrink-0 text-amber-800 dark:text-amber-400 mt-0.5" />
                 <span>
                   Já existe outra família com este sobrenome na unidade. Esta família será diferenciada automaticamente pelo nome do líder.
                 </span>
@@ -284,16 +292,10 @@ export function FamilyEditSheet({
 
           {/* Seção 2: Integrantes Selecionados */}
           <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <label className="text-sm font-semibold text-on-surface">
-                Integrantes da Família ({sortedSelectedMembers.length})
-              </label>
-              {sortedSelectedMembers.length > 1 && (
-                <span className="text-xs text-on-surface-variant">
-                  Selecione quem é o líder da família
-                </span>
-              )}
-            </div>
+            <SectionLabel 
+              title={`Integrantes da Família (${sortedSelectedMembers.length})`}
+              subtitle={sortedSelectedMembers.length > 1 ? "Selecione quem é o líder da família" : undefined}
+            />
 
             {sortedSelectedMembers.length === 0 ? (
               <div className="p-4 rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low text-center">
@@ -318,13 +320,18 @@ export function FamilyEditSheet({
                           type="button"
                           onClick={() => handleSetLeader(member.id)}
                           title={isLeader ? 'Líder da Família' : 'Definir como Líder da Família'}
-                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                          aria-label={isLeader ? 'Líder da Família' : 'Definir como Líder da Família'}
+                          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                             isLeader
-                              ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 ring-2 ring-amber-500/50'
+                              ? 'bg-info-container text-info-deep ring-2 ring-info/30 shadow-xs'
                               : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
                           }`}
                         >
-                          <MaterialSymbol name={isLeader ? 'star' : 'star_border'} size={18} className={isLeader ? 'fill-current text-amber-700 dark:text-amber-400' : ''} />
+                          <MaterialSymbol 
+                            name={isLeader ? 'star' : 'star_border'} 
+                            size={20} 
+                            className={isLeader ? 'fill-current text-info-deep' : ''} 
+                          />
                         </button>
 
                         <div className="flex flex-col min-w-0">
@@ -333,8 +340,9 @@ export function FamilyEditSheet({
                               {member.fullName}
                             </span>
                             {isLeader && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
-                                Líder da Família
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold tracking-wide bg-info-container text-info-deep shadow-xs">
+                                <MaterialSymbol name="star" size={13} className="fill-current text-info-deep" />
+                                <span>Líder da Família</span>
                               </span>
                             )}
                           </div>
@@ -346,13 +354,14 @@ export function FamilyEditSheet({
                         </div>
                       </div>
 
-                      {/* Seletor de Papéis e Ação de Remover */}
+                      {/* Seletor de Papéis e Ação de Remover com Touch Targets Ergonômicos */}
                       <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                        <div className="inline-flex rounded-lg bg-surface-container p-0.5 border border-outline-variant/30">
+                        <div className="inline-flex rounded-xl bg-surface-container p-1 border border-outline-variant/30" role="group" aria-label="Papel na família">
                           <button
                             type="button"
                             onClick={() => handleChangeRole(member.id, 'pai')}
-                            className={`px-2 py-1 text-xs font-semibold rounded-md transition-colors ${
+                            aria-pressed={role === 'pai'}
+                            className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
                               role === 'pai'
                                 ? 'bg-primary text-on-primary shadow-xs'
                                 : 'text-on-surface-variant hover:text-on-surface'
@@ -363,7 +372,8 @@ export function FamilyEditSheet({
                           <button
                             type="button"
                             onClick={() => handleChangeRole(member.id, 'mae')}
-                            className={`px-2 py-1 text-xs font-semibold rounded-md transition-colors ${
+                            aria-pressed={role === 'mae'}
+                            className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
                               role === 'mae'
                                 ? 'bg-primary text-on-primary shadow-xs'
                                 : 'text-on-surface-variant hover:text-on-surface'
@@ -374,7 +384,8 @@ export function FamilyEditSheet({
                           <button
                             type="button"
                             onClick={() => handleChangeRole(member.id, 'filho')}
-                            className={`px-2 py-1 text-xs font-semibold rounded-md transition-colors ${
+                            aria-pressed={role === 'filho'}
+                            className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
                               role === 'filho'
                                 ? 'bg-primary text-on-primary shadow-xs'
                                 : 'text-on-surface-variant hover:text-on-surface'
@@ -387,8 +398,9 @@ export function FamilyEditSheet({
                         <button
                           type="button"
                           onClick={() => handleRemoveMember(member.id)}
-                          className="p-1.5 rounded-lg text-on-surface-variant hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                          className="w-9 h-9 flex items-center justify-center rounded-xl text-on-surface-variant hover:text-rose-600 hover:bg-rose-500/10 transition-colors"
                           title="Remover integrante"
+                          aria-label={`Remover ${member.fullName} da família`}
                         >
                           <MaterialSymbol name="close" size={18} />
                         </button>
@@ -402,76 +414,97 @@ export function FamilyEditSheet({
 
           {/* Seção 3: Localizar e Adicionar Integrantes */}
           <div className="flex flex-col gap-2.5">
-            <label className="text-sm font-semibold text-on-surface">
-              Localizar e Adicionar Pessoas da Unidade
-            </label>
+            <SectionLabel 
+              title="Localizar e Adicionar Pessoas da Unidade"
+              subtitle={candidateSearch.trim()
+                ? `${allCandidates.length} ${allCandidates.length === 1 ? 'encontrada' : 'encontradas'}`
+                : `${allCandidates.length} ${allCandidates.length === 1 ? 'disponível' : 'disponíveis'}`}
+            />
 
             <Input
               type="text"
               placeholder="Buscar pessoa pelo nome..."
               value={candidateSearch}
-              onChange={e => setCandidateSearch(e.target.value)}
+              onChange={e => {
+                setCandidateSearch(e.target.value);
+                setCandidateDisplayLimit(25);
+              }}
               iconLeft={<MaterialSymbol name="search" size={20} />}
               className="bg-surface"
             />
 
-            {surname && (
+            {surname && !candidateSearch.trim() && (
               <p className="text-xs text-on-surface-variant">
                 Pessoas com sobrenome <strong>{surname}</strong> ou com presença na frequência aparecem no topo das sugestões.
               </p>
             )}
 
-            <div className="flex flex-col divide-y divide-outline-variant/20 border border-outline-variant/40 rounded-xl bg-surface max-h-60 overflow-y-auto no-scrollbar">
-              {candidates.length === 0 ? (
+            <div className="flex flex-col divide-y divide-outline-variant/20 border border-outline-variant/40 rounded-xl bg-surface max-h-64 overflow-y-auto no-scrollbar">
+              {displayedCandidates.length === 0 ? (
                 <div className="p-4 text-center text-xs text-on-surface-variant">
-                  Nenhum membro encontrado com esse termo.
+                  {candidateSearch.trim()
+                    ? `Nenhuma pessoa encontrada com o termo "${candidateSearch.trim()}".`
+                    : 'Nenhum outro membro disponível nesta unidade.'}
                 </div>
               ) : (
-                candidates.map(({ member, existingFamily, matchesSurname }) => {
-                  const ageSummary = getMemberAgeSummary(member);
+                <>
+                  {displayedCandidates.map(({ member, existingFamily, matchesSurname }) => {
+                    const ageSummary = getMemberAgeSummary(member);
 
-                  return (
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        onClick={() => handleCandidateClick(member, existingFamily)}
+                        className="flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors text-left w-full gap-3 group"
+                      >
+                        <div className="flex flex-col min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-medium text-on-surface group-hover:text-primary transition-colors">
+                              {member.fullName}
+                            </span>
+                            {matchesSurname && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
+                                Sugestão
+                              </span>
+                            )}
+                            {existingFamily && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shadow-xs">
+                                Família {existingFamily.name}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 text-xs text-on-surface-variant mt-0.5">
+                            {ageSummary.ageText && <span>{ageSummary.ageText}</span>}
+                            {member.gender && (
+                              <>
+                                {ageSummary.ageText && <span>&middot;</span>}
+                                <span>{member.gender === 'M' ? 'Masc.' : 'Fem.'}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-primary flex items-center gap-1 text-xs font-semibold opacity-80 group-hover:opacity-100">
+                          <MaterialSymbol name="add_circle" size={20} />
+                          <span className="hidden sm:inline">Adicionar</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  {allCandidates.length > displayedCandidates.length && (
                     <button
-                      key={member.id}
                       type="button"
-                      onClick={() => handleCandidateClick(member, existingFamily)}
-                      className="flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors text-left w-full gap-3 group"
+                      onClick={() => setCandidateDisplayLimit(prev => prev + 30)}
+                      className="w-full py-2.5 px-4 text-xs font-semibold text-primary hover:bg-primary/5 transition-colors text-center border-t border-outline-variant/20 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <div className="flex flex-col min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-medium text-on-surface group-hover:text-primary transition-colors">
-                            {member.fullName}
-                          </span>
-                          {matchesSurname && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
-                              Sugestão
-                            </span>
-                          )}
-                          {existingFamily && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-800 dark:text-amber-400 border border-amber-500/20">
-                              Família {existingFamily.name}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 text-xs text-on-surface-variant mt-0.5">
-                          {ageSummary.ageText && <span>{ageSummary.ageText}</span>}
-                          {member.gender && (
-                            <>
-                              {ageSummary.ageText && <span>&middot;</span>}
-                              <span>{member.gender === 'M' ? 'Masc.' : 'Fem.'}</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="shrink-0 text-primary flex items-center gap-1 text-xs font-semibold opacity-80 group-hover:opacity-100">
-                        <MaterialSymbol name="add_circle" size={20} />
-                        <span className="hidden sm:inline">Adicionar</span>
-                      </div>
+                      <MaterialSymbol name="expand_more" size={16} />
+                      <span>Mostrar mais pessoas ({allCandidates.length - displayedCandidates.length} restantes)</span>
                     </button>
-                  );
-                })
+                  )}
+                </>
               )}
             </div>
           </div>

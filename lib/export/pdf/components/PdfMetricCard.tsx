@@ -6,44 +6,110 @@ const styles = StyleSheet.create({
   card: {
     flex: 1,
     backgroundColor: theme.colors.background,
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    marginRight: 10,
+    padding: 8,
+    borderRadius: 4,
+    borderWidth: 0.75,
+    borderColor: theme.colors.borderLight,
+    marginRight: 8,
   },
   lastCard: {
     marginRight: 0,
   },
   label: {
-    fontSize: 9,
+    fontSize: 6.5,
+    fontFamily: 'Helvetica-Bold',
     color: theme.colors.textMuted,
     textTransform: 'uppercase',
-    marginBottom: 6,
+    letterSpacing: 0.5,
+    marginBottom: 4,
   },
   value: {
-    fontSize: 20,
+    fontSize: 16,
     fontFamily: 'Helvetica-Bold',
-    color: theme.colors.primary,
+    color: theme.colors.textDark,
   },
   subtext: {
-    fontSize: 8,
+    fontSize: 6.5,
     color: theme.colors.textMuted,
-    marginTop: 4,
+    marginTop: 2,
+  },
+
+  // Stat Strip
+  stripContainer: {
+    flexDirection: 'row',
+    backgroundColor: theme.colors.background,
+    borderRadius: 4,
+    borderWidth: 0.75,
+    borderColor: theme.colors.borderLight,
+    marginBottom: 10,
+  },
+  stripItem: {
+    flex: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRightWidth: 0.75,
+    borderRightColor: theme.colors.borderLight,
+  },
+  stripItemLast: {
+    borderRightWidth: 0,
+  },
+  stripLabel: {
+    fontSize: 6.5,
+    fontFamily: 'Helvetica-Bold',
+    color: theme.colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 3,
+  },
+  stripValue: {
+    fontSize: 16,
+    fontFamily: 'Helvetica-Bold',
+    color: theme.colors.textDark,
+  },
+  stripSubtext: {
+    fontSize: 6.5,
+    color: theme.colors.textMuted,
+    marginTop: 2,
   }
 });
 
-interface PdfMetricCardProps {
+export interface PdfMetricCardProps {
   label: string;
   value: string | number;
   subtext?: string;
   isLast?: boolean;
+  highlight?: boolean;
 }
 
-export const PdfMetricCard = ({ label, value, subtext, isLast }: PdfMetricCardProps) => (
-  <View style={[styles.card, isLast ? styles.lastCard : undefined]}>
+export const PdfMetricCard = ({ label, value, subtext, isLast, highlight }: PdfMetricCardProps) => (
+  <View style={[styles.card, isLast ? styles.lastCard : undefined, highlight ? { borderLeftWidth: 2.5, borderLeftColor: theme.colors.primary } : undefined]}>
     <Text style={styles.label}>{label}</Text>
-    <Text style={styles.value}>{value}</Text>
+    <Text style={[styles.value, highlight ? { color: theme.colors.primary } : undefined]}>{value}</Text>
     {Boolean(subtext) && <Text style={styles.subtext}>{subtext}</Text>}
   </View>
 );
+
+export interface StatStripItem {
+  label: string;
+  value: string | number;
+  subtext?: string;
+  highlight?: boolean;
+}
+
+export const PdfStatStrip = ({ items }: { items: StatStripItem[] }) => (
+  <View style={styles.stripContainer}>
+    {items.map((item, idx) => {
+      const isLast = idx === items.length - 1;
+      return (
+        <View key={idx} style={[styles.stripItem, isLast ? styles.stripItemLast : undefined]}>
+          <Text style={styles.stripLabel}>{item.label}</Text>
+          <Text style={[styles.stripValue, item.highlight ? { color: theme.colors.primary } : undefined]}>
+            {item.value}
+          </Text>
+          {Boolean(item.subtext) && <Text style={styles.stripSubtext}>{item.subtext}</Text>}
+        </View>
+      );
+    })}
+  </View>
+);
+

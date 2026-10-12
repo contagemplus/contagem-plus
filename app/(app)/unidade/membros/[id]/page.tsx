@@ -4,7 +4,7 @@ import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { Input, Select, Switch, Checkbox, TextArea, DateInput } from '@/components/design-system/forms';
-import { PageHeader } from '@/components/design-system/navigation/PageHeader';
+import { PageHeader, SubpageHeader } from '@/components/design-system/navigation';
 import { SectionCard } from '@/components/design-system/cards/SectionCard';
 import { SectionHeader } from '@/components/design-system/navigation/SectionHeader';
 import { PrimaryButton } from '@/components/design-system/buttons/PrimaryButton';
@@ -17,13 +17,21 @@ import { parseMemberBirthData, calculateAge, formatAge, getAgeRangeFromAge, getG
 import Link from 'next/link';
 import { searchMembers } from '@/lib/utils/member-search';
 import { MemberAutocomplete } from '@/components/unit/member-autocomplete';
+import { useLayoutControls } from '@/components/layout/layout-context';
 
 export default function MembroForm() {
   const { user } = useAuth();
   const router = useRouter();
+  const { setFocusMode } = useLayoutControls();
   const params = useParams();
-  const isEditing = params?.id !== 'novo';
-  const memberId = isEditing ? (params?.id as string) : null;
+  const rawId = Array.isArray(params?.id) ? params.id[0] : (params?.id as string | undefined);
+  const isEditing = Boolean(rawId && rawId !== 'novo');
+  const memberId = isEditing ? rawId! : null;
+
+  useEffect(() => {
+    setFocusMode(true);
+    return () => setFocusMode(false);
+  }, [setFocusMode]);
 
   const [formData, setFormData] = useState<Partial<Member>>({
     fullName: '',
@@ -511,19 +519,15 @@ export default function MembroForm() {
   if (loading) return null;
 
   return (
-    <div className="flex flex-col gap-6 pb-8 w-full max-w-3xl mx-auto">
-      <div className="flex items-center gap-2 -mb-2">
-        <Link href="/unidade/membros" className="p-2 -ml-2 text-on-surface-variant hover:bg-surface-container-highest rounded-full transition-colors" aria-label="Voltar">
-          <MaterialSymbol name="arrow_back" size={20} />
-        </Link>
-        <span className="text-sm font-medium text-on-surface-variant">Voltar para lista</span>
-      </div>
-      <PageHeader 
-        title={isEditing ? 'Editar pessoa' : 'Nova pessoa'} 
+    <div className="flex flex-col gap-4 pb-28 sm:pb-12 w-full max-w-3xl mx-auto px-3 sm:px-4">
+      <SubpageHeader
+        title={isEditing ? 'Editar pessoa' : 'Nova pessoa'}
+        subtitle={isEditing && formData.fullName ? formData.fullName : 'Preencha os dados cadastrais'}
+        backHref="/unidade/membros"
+        backLabel="Voltar para a lista de membros"
       />
 
-
-      <form onSubmit={handleSave} className="flex flex-col gap-6">
+      <form onSubmit={handleSave} className="flex flex-col gap-3.5 sm:gap-4.5">
         {error && (
           <div className="bg-error-container/20 border border-error-container text-on-error-container p-4 rounded-xl text-sm font-medium flex gap-2 items-start">
             <MaterialSymbol name="error" size={18} className="shrink-0 mt-0.5 text-error" />
@@ -844,12 +848,23 @@ export default function MembroForm() {
           </SectionCard>
         )}
 
-        <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-6 pb-6">
-          <SecondaryButton type="button" onClick={() => router.back()} className="w-full sm:w-auto">
+        {/* Ações Desktop (inline no final do formulário) */}
+        <div className="hidden sm:flex justify-end gap-3 pt-6 pb-6">
+          <SecondaryButton type="button" onClick={() => router.back()} className="w-auto">
             Cancelar
           </SecondaryButton>
-          <PrimaryButton type="submit" iconLeft="save" className="w-full sm:w-auto">
+          <PrimaryButton type="submit" iconLeft="save" className="w-auto">
             {isEditing ? 'Salvar alterações' : 'Adicionar pessoa'}
+          </PrimaryButton>
+        </div>
+
+        {/* Barra de Ações Fixa Mobile (Sticky Footer) */}
+        <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-outline-variant/30 p-3 pb-[max(env(safe-area-inset-bottom),12px)] flex items-center gap-2.5 shadow-lg">
+          <SecondaryButton type="button" onClick={() => router.back()} className="flex-1">
+            Cancelar
+          </SecondaryButton>
+          <PrimaryButton type="submit" iconLeft="save" className="flex-1">
+            {isEditing ? 'Salvar' : 'Adicionar'}
           </PrimaryButton>
         </div>
       </form>

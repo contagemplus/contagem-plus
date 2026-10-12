@@ -14,10 +14,17 @@ interface MemberRowProps {
   member: Member;
   summary?: MemberAttendanceSummary;
   onClick: (member: Member) => void;
-  onToggleParticipation: (member: Member, participates: boolean) => void;
+  onToggleParticipation?: (member: Member, participates: boolean) => void;
+  isGrouped?: boolean;
 }
 
-export const MemberRow = memo(({ member, summary, onClick, onToggleParticipation }: MemberRowProps) => {
+export const MemberRow = memo(({ 
+  member, 
+  summary, 
+  onClick, 
+  onToggleParticipation,
+  isGrouped = true
+}: MemberRowProps) => {
   const isReturned = summary?.isReturned ?? false;
   const eligibleCount = summary?.eligibleMeetingsCount ?? 0;
   const hasPresence = summary?.hasAnyPresence ?? false;
@@ -78,21 +85,27 @@ export const MemberRow = memo(({ member, summary, onClick, onToggleParticipation
 
   // 4. Actions
   const actions = (
-    <>
+    <div className="flex items-center gap-1.5 sm:gap-2">
       <ContactActionButton 
         phone={member.phone} 
         whatsappText={`Olá, ${member.fullName.split(' ')[0]}! Como você está?`} 
       />
-      <div className="shrink-0" onClick={e => e.stopPropagation()}>
-        <Switch 
-          checked={member.participatesInAttendance !== false} 
-          onChange={(e) => {
-            onToggleParticipation(member, e.target.checked);
-          }} 
-          aria-label={`Frequência de ${member.fullName}`}
-        />
-      </div>
-    </>
+      {onToggleParticipation && (
+        <div 
+          className="shrink-0 flex items-center" 
+          onClick={e => e.stopPropagation()}
+          title={member.participatesInAttendance !== false ? "Participa da contagem de frequência" : "Não participa da contagem de frequência"}
+        >
+          <Switch 
+            checked={member.participatesInAttendance !== false} 
+            onChange={(e) => {
+              onToggleParticipation(member, e.target.checked);
+            }} 
+            aria-label={`Participação de ${member.fullName} na contagem`}
+          />
+        </div>
+      )}
+    </div>
   );
 
   return (
@@ -102,6 +115,8 @@ export const MemberRow = memo(({ member, summary, onClick, onToggleParticipation
       chips={chips.length > 0 ? chips : undefined}
       actions={actions}
       onClick={() => onClick(member)}
+      isGrouped={isGrouped}
+      showChevron={true}
     />
   );
 });
