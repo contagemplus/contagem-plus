@@ -1083,66 +1083,99 @@ export default function FrequenciaForm() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 border-t border-surface-border/50 pt-3">
+          <div className="flex flex-col gap-3.5 border-t border-outline-variant/20 pt-3">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-on-surface uppercase tracking-wider">
+              <span className="text-xs sm:text-sm font-bold text-on-surface uppercase tracking-wider">
                 Visitantes
               </span>
-              <div className="flex items-center gap-4">
-                <IconButton icon="remove" aria-label="Diminuir visitantes" variant="surface" onClick={() => { setVisitors(Math.max(0, visitors - 1)); setIsDirty(true); }} />
-                <span className="w-6 text-center font-bold text-on-surface text-xl">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  aria-label="Diminuir visitantes"
+                  onClick={() => { setVisitors(Math.max(0, visitors - 1)); setIsDirty(true); }}
+                  disabled={visitors <= 0}
+                  className="w-9 h-9 rounded-full flex items-center justify-center bg-surface-container-high text-on-surface hover:bg-surface-container-highest disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-90 cursor-pointer"
+                >
+                  <MaterialSymbol name="remove" size={18} />
+                </button>
+                <span className="w-8 text-center font-bold text-on-surface text-xl tabular-nums">
                   {visitors}
                 </span>
-                <IconButton icon="add" aria-label="Aumentar visitantes" variant="primary" onClick={() => { setVisitors(visitors + 1); setIsDirty(true); }} />
+                <button
+                  type="button"
+                  aria-label="Aumentar visitantes"
+                  onClick={() => { setVisitors(visitors + 1); setIsDirty(true); }}
+                  className="w-9 h-9 rounded-full flex items-center justify-center bg-primary text-on-primary hover:bg-primary/90 transition-all active:scale-90 cursor-pointer shadow-xs"
+                >
+                  <MaterialSymbol name="add" size={18} />
+                </button>
               </div>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-outline flex items-center gap-1">
-                Transmissão:
+
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-on-surface-variant">Transmissão:</span>
                 <input
                   type="number"
-                  className="w-12 bg-transparent border-b border-surface-border text-on-surface focus:outline-none focus:border-primary text-center px-0 py-0 h-6 font-semibold"
+                  inputMode="numeric"
+                  className="w-14 h-8 bg-surface-container-low border border-outline-variant/30 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-center px-1 font-bold text-sm tabular-nums transition-colors"
                   value={onlineCount === 0 ? "" : onlineCount}
+                  placeholder="0"
                   onChange={(e) => {
                     setOnlineCount(parseInt(e.target.value) || 0);
                     setIsDirty(true);
                   }}
                 />
-                <span className="text-surface-border mx-1">·</span> Cont.
-                manual:
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-on-surface-variant">Cont. manual:</span>
                 <input
                   type="number"
-                  className="w-12 bg-transparent border-b border-surface-border text-on-surface focus:outline-none focus:border-primary text-center px-0 py-0 h-6 font-semibold"
+                  inputMode="numeric"
+                  className="w-14 h-8 bg-surface-container-low border border-outline-variant/30 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-center px-1 font-bold text-sm tabular-nums transition-colors"
                   value={numericCount === 0 ? "" : numericCount}
+                  placeholder="0"
                   onChange={(e) => {
                     setNumericCount(parseInt(e.target.value) || 0);
                     setIsDirty(true);
                   }}
                 />
-                <button type="button" onClick={() => setActivePopover("info")} aria-label="Mais informações" className="ml-1 text-primary hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full"><MaterialSymbol name="info" size={16} /></button>
-              </span>
+                <button
+                  type="button"
+                  onClick={() => setActivePopover("info")}
+                  aria-label="Mais informações sobre contagem"
+                  className="text-primary hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full p-1 -mr-1"
+                >
+                  <MaterialSymbol name="info" size={18} />
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="mt-3 border-t border-surface-border/50 pt-2 flex justify-center">
-            <TextButton onClick={() => openNotesSheet()} className="w-full flex justify-center text-sm">
+          <div className="mt-3 border-t border-outline-variant/20 pt-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => openNotesSheet()}
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 text-xs sm:text-sm font-semibold text-primary hover:bg-primary/5 rounded-xl transition-colors active:scale-95 cursor-pointer"
+            >
               {(justifyingAbsence && textoJustificativa.trim().length > 0) ||
               (addingObservation && textoObservacao.trim().length > 0) ? (
                 <>
-                  <span className="relative flex h-2 w-2 mr-1">
+                  <span className="relative flex h-2 w-2 mr-0.5">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-secondary"></span>
                   </span>
                   <MaterialSymbol name="note" size={18} />
-                  Notas adicionadas
+                  <span>Notas adicionadas</span>
                 </>
               ) : (
                 <>
                   <MaterialSymbol name="edit_note" size={18} />
-                  Adicionar justificativa e notas
+                  <span>Adicionar justificativa e notas</span>
                 </>
               )}
-            </TextButton>
+            </button>
           </div>
         </div>
         {/* Search and Quick Add Member */}
@@ -1162,22 +1195,72 @@ export default function FrequenciaForm() {
       {/* Fixed Bottom Action Bar */}
       <AttendanceSummary showBottomNavInFocus={showBottomNavInFocus} setShowBottomNavInFocus={setShowBottomNavInFocus} total={total} nominalMembersLength={nominalMembers.length} handleSave={handleSave} />
 
-      {/* Confirm Save Modal */}
+      {/* Confirm Save Modal com Conferência Prévia e Detecção de Divergências */}
       <AppDialog
         isOpen={showConfirmSave}
         onClose={() => setShowConfirmSave(false)}
-        title="Finalizar frequência?"
+        title="Conferir e finalizar frequência"
       >
-        <div className="space-y-6">
-          <p className="typography-body text-on-surface-variant">
-            Você marcou <strong className="text-on-surface">{total}</strong> participantes.
-          </p>
-          <div className="flex flex-col gap-3">
-            <PrimaryButton onClick={executeConfirmedSave} className="w-full justify-center">
-              Finalizar
+        <div className="space-y-5">
+          <div className="bg-surface-container-low p-3.5 rounded-2xl border border-outline-variant/20 space-y-2 text-sm">
+            <div className="flex justify-between items-center">
+              <span className="text-on-surface-variant font-medium">Membros da unidade:</span>
+              <span className="font-bold text-on-surface tabular-nums">{nominalPresentCount}</span>
+            </div>
+            {(friendsPresentCount > 0 || (visitors || 0) > 0) && (
+              <div className="flex justify-between items-center">
+                <span className="text-on-surface-variant font-medium">Visitantes / Amigos:</span>
+                <span className="font-bold text-on-surface tabular-nums">{friendsPresentCount + (visitors || 0)}</span>
+              </div>
+            )}
+            {(onlineCount || 0) > 0 && (
+              <div className="flex justify-between items-center">
+                <span className="text-on-surface-variant font-medium">Transmissão (Online):</span>
+                <span className="font-bold text-on-surface tabular-nums">{onlineCount}</span>
+              </div>
+            )}
+            <div className="pt-2 border-t border-outline-variant/20 flex justify-between items-center">
+              <span className="font-bold text-on-surface">Total de participantes:</span>
+              <span className="font-extrabold text-primary text-base tabular-nums">{total}</span>
+            </div>
+          </div>
+
+          {/* Análise de Divergência com Contagem Manual do Púlpito */}
+          {Boolean(numericCount && numericCount > 0) && (() => {
+            const physicalSum = nominalPresentCount + friendsPresentCount + (visitors || 0);
+            const diff = Math.abs(physicalSum - (numericCount || 0));
+            const diffPct = (((diff / (numericCount || 1)) * 100)).toFixed(1).replace('.', ',');
+
+            if (diff === 0) {
+              return (
+                <div className="p-3 rounded-xl bg-primary/10 text-primary border border-primary/20 text-xs sm:text-sm flex items-center gap-2">
+                  <MaterialSymbol name="check_circle" size={18} className="shrink-0" />
+                  <span>A contagem física bate exatamente com a contagem manual ({numericCount} pessoas).</span>
+                </div>
+              );
+            }
+
+            return (
+              <div className="p-3 rounded-xl bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 text-xs sm:text-sm flex items-start gap-2.5">
+                <MaterialSymbol name="info" size={18} className="shrink-0 text-amber-900 dark:text-amber-200 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-semibold">
+                    Diferença de {diff} {diff === 1 ? 'pessoa' : 'pessoas'} ({diffPct}%)
+                  </div>
+                  <div className="text-xs text-amber-900/80 dark:text-amber-300/80">
+                    Contagem física apurada: {physicalSum} | Contagem manual: {numericCount}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="flex flex-col gap-2.5 pt-1">
+            <PrimaryButton onClick={executeConfirmedSave} className="w-full justify-center rounded-xl py-3 font-semibold shadow-xs">
+              Confirmar e salvar
             </PrimaryButton>
-            <TextButton onClick={() => setShowConfirmSave(false)} className="w-full justify-center">
-              Cancelar
+            <TextButton onClick={() => setShowConfirmSave(false)} className="w-full justify-center text-xs font-semibold py-2">
+              Voltar e revisar lista
             </TextButton>
           </div>
         </div>

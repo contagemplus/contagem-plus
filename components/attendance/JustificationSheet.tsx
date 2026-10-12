@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { cn } from '@/lib/utils';
 import { 
   AppBottomSheet, 
   AppDialog, 
@@ -64,17 +65,23 @@ export function JustificationSheet({
       <AppBottomSheet
         isOpen={showNotesSheet}
         onClose={handleCancelNotes}
-        title="Adicionar Notas"
+        title="Notas e Justificativa"
+        subtitle="Justifique domingos sem reunião ou registre anotações pastorais"
         actions={
-          <PrimaryButton className="w-full" onClick={handleSaveNotes}>
+          <PrimaryButton className="w-full rounded-xl py-3 font-semibold shadow-xs" onClick={handleSaveNotes}>
             Concluir
           </PrimaryButton>
         }
       >
-        <div className="flex flex-col gap-4 pb-2">
+        <div className="flex flex-col gap-3.5 pb-2">
           {/* Box Justificativa */}
           <div 
-            className="p-4 bg-surface-container-lowest border border-outline-variant/50 rounded-2xl flex flex-col gap-4 cursor-pointer hover:bg-surface-container-low transition-colors"
+            className={cn(
+              "p-4 rounded-2xl flex flex-col gap-3 cursor-pointer transition-all border shadow-xs",
+              justifyingAbsence
+                ? "bg-surface-container-low border-primary/40"
+                : "bg-surface border-outline-variant/30 hover:bg-surface-container-lowest"
+            )}
             onClick={(e) => {
               e.preventDefault();
               const newValue = !justifyingAbsence;
@@ -83,7 +90,6 @@ export function JustificationSheet({
                 setTextoJustificativa("");
                 setJustificationError(false);
               }
-              
             }}
           >
             <Checkbox
@@ -91,21 +97,20 @@ export function JustificationSheet({
               onChange={() => {
                 // Handled by parent onClick
               }}
-              label="Justificar ausência de registro"
-              description="Domingo sem reunião (ex: Conferência, Feriado). Isso fechará a frequência e neutralizará dados estatísticos."
+              label="Justificar ausência de reunião"
+              description="Domingo sem reunião (ex: Conferência de Estaca, Feriado). Neutraliza o cálculo das estatísticas."
             />
             
             {justifyingAbsence && (
-              <div className="pl-[32px]" onClick={(e) => e.stopPropagation()}>
+              <div className="pl-7 pt-1 animate-in fade-in slide-in-from-top-1 duration-200" onClick={(e) => e.stopPropagation()}>
                 <TextArea
-                  placeholder="Justificativa (obrigatória para fechar a frequência)..."
+                  placeholder="Informe o motivo da ausência de reunião (obrigatório para encerrar a frequência)..."
                   value={textoJustificativa}
                   onChange={(e) => {
                     setTextoJustificativa(e.target.value);
                     setJustificationError(false);
-                    
                   }}
-                  error={justificationError ? "É necessário preencher uma justificativa ou desmarcar a seleção para prosseguir." : undefined}
+                  error={justificationError ? "É necessário preencher uma justificativa ou desmarcar a opção para prosseguir." : undefined}
                 />
               </div>
             )}
@@ -113,13 +118,17 @@ export function JustificationSheet({
 
           {/* Box Observação */}
           <div 
-            className="p-4 bg-surface-container-lowest border border-outline-variant/50 rounded-2xl flex flex-col gap-4 cursor-pointer hover:bg-surface-container-low transition-colors"
+            className={cn(
+              "p-4 rounded-2xl flex flex-col gap-3 cursor-pointer transition-all border shadow-xs",
+              addingObservation
+                ? "bg-surface-container-low border-primary/40"
+                : "bg-surface border-outline-variant/30 hover:bg-surface-container-lowest"
+            )}
             onClick={(e) => {
               e.preventDefault();
               const newValue = !addingObservation;
               setAddingObservation(newValue);
               if (!newValue) setTextoObservacao("");
-              
             }}
           >
             <Checkbox
@@ -127,18 +136,17 @@ export function JustificationSheet({
               onChange={() => {
                 // Handled by parent onClick
               }}
-              label="Adicionar observação da reunião"
-              description="Notas gerais para este domingo."
+              label="Adicionar observações da reunião"
+              description="Anotações gerais e acompanhamentos pastorais para este domingo."
             />
             
             {addingObservation && (
-              <div className="pl-[32px]" onClick={(e) => e.stopPropagation()}>
+              <div className="pl-7 pt-1 animate-in fade-in slide-in-from-top-1 duration-200" onClick={(e) => e.stopPropagation()}>
                 <TextArea
-                  placeholder="Observações da reunião..."
+                  placeholder="Escreva anotações ou observações relevantes..."
                   value={textoObservacao}
                   onChange={(e) => {
                     setTextoObservacao(e.target.value);
-                    
                   }}
                 />
               </div>

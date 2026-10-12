@@ -213,6 +213,32 @@ export default function FrequenciaList() {
     return sessions.filter(session => session.sessionDate.startsWith(targetMonthKey));
   }, [sessions, targetMonthKey]);
 
+  // Identificação rápida de domingos passados do mês pendentes de lançamento
+  const pendingSundays = useMemo(() => {
+    if (!unitId) return [];
+    const year = parseInt(selectedYear, 10);
+    const month = parseInt(selectedMonth, 10);
+    if (isNaN(year) || isNaN(month)) return [];
+
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+
+    const sundaysInMonth: string[] = [];
+    const d = new Date(year, month - 1, 1);
+    while (d.getMonth() === month - 1) {
+      if (d.getDay() === 0 && d <= today) {
+        const yStr = d.getFullYear().toString();
+        const mStr = (d.getMonth() + 1).toString().padStart(2, '0');
+        const dayStr = d.getDate().toString().padStart(2, '0');
+        sundaysInMonth.push(`${yStr}-${mStr}-${dayStr}`);
+      }
+      d.setDate(d.getDate() + 1);
+    }
+
+    const recordedDates = new Set(filteredSessions.map(s => s.sessionDate));
+    return sundaysInMonth.filter(dateStr => !recordedDates.has(dateStr)).reverse();
+  }, [selectedYear, selectedMonth, filteredSessions, unitId]);
+
   // Generate lists for year and month selects
   const currentYear = new Date().getFullYear();
   const years = useMemo(() => {
@@ -253,10 +279,13 @@ export default function FrequenciaList() {
           title={availableGroups.length > 0 ? "Histórico de Frequência" : "Frequência"}
           description="Histórico de reuniões sacramentais"
           action={
-            <PrimaryButton onClick={handleNewClick} disabled={!canLaunchFrequency}>
-              <MaterialSymbol name="add" size={20} />
-              <span className="hidden sm:inline">Lançar frequência</span>
-              <span className="sm:hidden">Lançar frequência</span>
+            <PrimaryButton
+              onClick={handleNewClick}
+              disabled={!canLaunchFrequency}
+              className="rounded-xl shadow-xs active:scale-95 transition-transform font-semibold"
+              iconLeft="add"
+            >
+              Lançar frequência
             </PrimaryButton>
           }
         />
@@ -274,34 +303,40 @@ export default function FrequenciaList() {
           />
         )}
 
-        <div className="flex gap-3 items-center">
-          <Select 
-            value={selectedMonth} 
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            options={months}
-          />
-          <Select 
-            value={selectedYear} 
-            onChange={(e) => setSelectedYear(e.target.value)}
-            options={years.map(y => ({ value: y, label: y }))}
-          />
+        <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3 items-center">
+          <div className="flex-1 min-w-0">
+            <Select 
+              value={selectedMonth} 
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              options={months}
+              className="bg-surface-container-lowest/80 border-outline-variant/30 font-medium text-sm"
+            />
+          </div>
+          <div className="w-full sm:w-36">
+            <Select 
+              value={selectedYear} 
+              onChange={(e) => setSelectedYear(e.target.value)}
+              options={years.map(y => ({ value: y, label: y }))}
+              className="bg-surface-container-lowest/80 border-outline-variant/30 font-medium text-sm"
+            />
+          </div>
         </div>
 
         {availableGroups.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 pt-1" id="meeting-history-selector">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5" id="meeting-history-selector">
             <button
               type="button"
               id="btn-history-main-meeting"
               onClick={() => setSelectedGroupId(null)}
               className={cn(
-                "px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
+                "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border active:scale-95",
                 selectedGroupId === null
-                  ? "bg-primary text-on-primary border-primary shadow-sm"
-                  : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
+                  ? "bg-primary text-on-primary border-primary shadow-xs"
+                  : "bg-surface text-on-surface-variant border-outline-variant/30 hover:bg-surface-container-low hover:text-on-surface"
               )}
             >
               <WardIcon
-                size={18}
+                size={16}
                 className={selectedGroupId === null ? "text-on-primary" : "text-primary"}
               />
               <span>{unit?.name || "Reunião Principal"}</span>
@@ -317,10 +352,10 @@ export default function FrequenciaList() {
                   id={`btn-history-group-${group.id}`}
                   onClick={() => setSelectedGroupId(group.id)}
                   className={cn(
-                    "px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
+                    "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border active:scale-95",
                     isSelected
-                      ? "bg-primary text-on-primary border-primary shadow-sm"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
+                      ? "bg-primary text-on-primary border-primary shadow-xs"
+                      : "bg-surface text-on-surface-variant border-outline-variant/30 hover:bg-surface-container-low hover:text-on-surface"
                   )}
                 >
                   <MaterialSymbol
@@ -332,7 +367,7 @@ export default function FrequenciaList() {
                   {isInactive && (
                     <span
                       className={cn(
-                        "text-[10px] px-1.5 py-0.5 rounded-full font-semibold",
+                        "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
                         isSelected
                           ? "bg-white/20 text-white"
                           : "bg-surface-variant text-on-surface-variant"
@@ -348,7 +383,41 @@ export default function FrequenciaList() {
         )}
       </SlideUp>
 
-      <SlideUp delay={0.2} className="space-y-3">
+      <SlideUp delay={0.2} className="space-y-4">
+        {/* Alerta Construtivo de Domingos Pendentes de Lançamento */}
+        {pendingSundays.length > 0 && (
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-amber-200/70 dark:bg-amber-900/60 flex items-center justify-center shrink-0 mt-0.5">
+                <MaterialSymbol name="pending_actions" size={20} className="text-amber-900 dark:text-amber-200" />
+              </div>
+              <div>
+                <h4 className="font-bold text-sm leading-snug">
+                  {pendingSundays.length === 1 
+                    ? '1 domingo pendente de lançamento' 
+                    : `${pendingSundays.length} domingos pendentes de lançamento`}
+                </h4>
+                <p className="text-xs text-amber-900/80 dark:text-amber-300/80 mt-0.5">
+                  {pendingSundays.map(d => format(parseISO(d), "dd/MM")).join(', ')} sem registro neste mês.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const targetSunday = pendingSundays[0];
+                const url = selectedGroupId 
+                  ? `/unidade/frequencia/nova?groupId=${selectedGroupId}&date=${targetSunday}`
+                  : `/unidade/frequencia/nova?date=${targetSunday}`;
+                router.push(url);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-amber-950 text-white dark:bg-amber-200 dark:text-amber-950 text-xs font-semibold hover:opacity-90 active:scale-95 transition-all shrink-0 cursor-pointer"
+            >
+              Lançar {format(parseISO(pendingSundays[0]), "dd/MM")}
+            </button>
+          </div>
+        )}
+
         {filteredSessions.length === 0 ? (
           <EmptyState
             icon="calendar_month"
@@ -371,70 +440,94 @@ export default function FrequenciaList() {
           />
         ) : (
           <ListSection title="Reuniões">
-            {filteredSessions.map(session => {
-              const records = db.getRecordsForSession(session.id);
-              const isNoMeetingForSession = isNoMeeting(session);
-              const isCompletedSession = isCompleted(session);
-              const isNotRecorded = !isNoMeetingForSession && !isCompletedSession;
-              
-              const online = session.onlineCount || 0;
-              const visitors = session.visitorsCount || 0;
-              const present = isCompletedSession ? records.filter(r => r.present).length : 0;
-              
-              const total = isCompletedSession 
-                ? getTotalParticipationCount(session, records, db.getMembersForUnitAtDate(session.unitId, session.sessionDate)) 
-                : 0;
-              const dateStr = format(parseISO(session.sessionDate), "dd 'de' MMMM 'de' yyyy", { locale: ptBR });
-              
-              return (
-                <div key={session.id} className="block group">
-                  <Card className="p-4 hover:bg-surface-container-low transition-colors border border-transparent hover:border-surface-border" variant="default">
-                    <div className="flex items-center justify-between">
-                      <Link href={`/unidade/frequencia/${session.id}/detalhes`} className="flex-1 flex items-center gap-4 cursor-pointer">
-                        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${(!isCompletedSession) ? 'bg-surface-variant text-on-surface-variant' : 'bg-primary-fixed text-on-primary-fixed'}`}>
-                          <MaterialSymbol name={!isCompletedSession ? 'event_busy' : 'calendar_month'} className=" text-xl" />
-                        </div>
-                        <div className="flex flex-col mt-1">
-                          <h3 className="typography-label text-on-surface">{dateStr}</h3>
-                          {isCompletedSession ? (
-                            <>
-                              <p className="typography-body font-medium text-on-surface mt-0.5">
-                                {total} participantes
-                              </p>
-                              <p className="typography-caption text-on-surface-variant mt-0.5">
-                                {present} membros · {visitors} {visitors === 1 ? 'amigo da igreja' : 'amigos da igreja'}{online > 0 ? ` · ${online} transmissão` : ''}
-                              </p>
-                              {!!session.numericCount && (
-                                <p className="typography-caption text-on-surface-variant mt-0.5">
-                                  Manual: {session.numericCount}
-                                </p>
-                              )}
-                            </>
-                          ) : isNoMeetingForSession ? (
-                            <>
-                              <p className="typography-body font-medium text-error mt-0.5">Sem reunião</p>
-                              <p className="typography-caption text-on-surface-variant italic mt-0.5">
-                                {session.justificationReason ? `Motivo: ${session.justificationReason}` : 'Sem justificativa detalhada'}
-                              </p>
-                            </>
-                          ) : (
-                            <>
-                              <p className="typography-body font-medium text-on-surface-variant mt-0.5">Frequência não registrada</p>
-                            </>
+            <div className="flex flex-col gap-2.5">
+              {filteredSessions.map(session => {
+                const records = db.getRecordsForSession(session.id);
+                const isNoMeetingForSession = isNoMeeting(session);
+                const isCompletedSession = isCompleted(session);
+                
+                const online = session.onlineCount || 0;
+                const visitors = session.visitorsCount || 0;
+                const present = isCompletedSession ? records.filter(r => r.present).length : 0;
+                
+                const total = isCompletedSession 
+                  ? getTotalParticipationCount(session, records, db.getMembersForUnitAtDate(session.unitId, session.sessionDate)) 
+                  : 0;
+                const dateStr = format(parseISO(session.sessionDate), "dd 'de' MMMM 'de' yyyy", { locale: ptBR });
+                
+                return (
+                  <Link
+                    key={session.id}
+                    href={`/unidade/frequencia/${session.id}/detalhes`}
+                    className={cn(
+                      "group block p-3.5 sm:p-4 rounded-2xl bg-surface border border-outline-variant/25 shadow-xs",
+                      "hover:bg-surface-container-lowest hover:border-primary/30 hover:shadow-sm",
+                      "active:scale-[0.99] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    )}
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <div
+                        className={cn(
+                          "w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105",
+                          isCompletedSession
+                            ? "bg-primary-fixed text-on-primary-fixed"
+                            : isNoMeetingForSession
+                            ? "bg-error-container/40 text-error"
+                            : "bg-surface-container-high text-on-surface-variant"
+                        )}
+                      >
+                        <MaterialSymbol
+                          name={
+                            isCompletedSession
+                              ? 'calendar_month'
+                              : isNoMeetingForSession
+                              ? 'event_busy'
+                              : 'edit_calendar'
+                          }
+                          size={22}
+                        />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider truncate">
+                            {dateStr}
+                          </span>
+                          {isNoMeetingForSession && (
+                            <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-error/10 text-error">
+                              Sem reunião
+                            </span>
                           )}
                         </div>
-                      </Link>
-                      
-                      <div className="flex items-center gap-2">
-                        <Link href={`/unidade/frequencia/${session.id}/detalhes`} className="text-outline group-hover:text-primary transition-colors flex items-center justify-center w-8 h-8" aria-label="Ver detalhes">
-                           <MaterialSymbol name="chevron_right" />
-                        </Link>
+
+                        {isCompletedSession ? (
+                          <div className="mt-0.5">
+                            <div className="text-sm sm:text-base font-bold text-on-surface tracking-tight">
+                              {total} participantes
+                            </div>
+                            <div className="text-xs text-on-surface-variant mt-0.5 truncate">
+                              {present} membros · {visitors} {visitors === 1 ? 'amigo da igreja' : 'amigos da igreja'}{online > 0 ? ` · ${online} transmissão` : ''}
+                            </div>
+                          </div>
+                        ) : isNoMeetingForSession ? (
+                          <div className="text-xs text-on-surface-variant italic mt-1 line-clamp-1">
+                            {session.justificationReason ? session.justificationReason : 'Sem justificativa detalhada'}
+                          </div>
+                        ) : (
+                          <div className="text-xs font-medium text-on-surface-variant mt-1">
+                            Frequência não registrada
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 text-on-surface-variant/60 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
+                        <MaterialSymbol name="chevron_right" size={22} />
                       </div>
                     </div>
-                  </Card>
-                </div>
-              );
-            })}
+                  </Link>
+                );
+              })}
+            </div>
           </ListSection>
         )}
       </SlideUp>
