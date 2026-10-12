@@ -20,13 +20,13 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
   const [format, setFormat] = useState<ExportFormat>('none');
   const [isGenerating, setIsGenerating] = useState(false);
 
-  // PDF Options
+  // PDF Options (Telefones desmarcados por padrão)
   const [pdfNominal, setPdfNominal] = useState(false);
   const [pdfPhone, setPdfPhone] = useState(false);
   const [pdfNotes, setPdfNotes] = useState(false);
   const [pdfDetailedFollowUp, setPdfDetailedFollowUp] = useState(false);
 
-  // Excel Options
+  // Excel Options (Telefones desmarcados por padrão)
   const [excelPhone, setExcelPhone] = useState(false);
   const [excelNotes, setExcelNotes] = useState(false);
 
@@ -35,7 +35,6 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
   const handleClose = () => {
     if (!isGenerating) {
       setFormat('none');
-      // Reset options
       setPdfNominal(false);
       setPdfPhone(false);
       setPdfNotes(false);
@@ -47,7 +46,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
   };
 
   const handleGeneratePdf = async () => {
-    if (!reportData) return;
+    if (!reportData || isGenerating) return;
     setIsGenerating(true);
     try {
       const { generateAttendancePdf } = await import('@/lib/export/attendance-pdf');
@@ -59,31 +58,31 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
       }, unitName);
       
       handleClose();
-      toast.success('PDF gerado com sucesso!');
+      toast.success('Relatório em PDF gerado com sucesso!');
     } catch (error) {
-      console.error('Error generating PDF', error);
-      toast.error('Erro ao gerar PDF');
+      console.error('Erro ao gerar PDF de frequência:', error);
+      toast.error('Não foi possível gerar o arquivo PDF. Tente novamente.');
     } finally {
       setIsGenerating(false);
     }
   };
 
   const handleGenerateExcel = async () => {
-    if (!reportData) return;
+    if (!reportData || isGenerating) return;
     setIsGenerating(true);
     try {
       const { generateAttendanceExcel } = await import('@/lib/export/attendance-excel');
       await generateAttendanceExcel(reportData, {
-        includeNominalList: true, // Always true for excel as per rules
+        includeNominalList: true,
         includePhone: excelPhone,
         includeNotes: excelNotes,
       }, unitName);
       
       handleClose();
-      toast.success('Excel gerado com sucesso!');
+      toast.success('Planilha Excel gerada com sucesso!');
     } catch (error) {
-      console.error('Error generating Excel', error);
-      toast.error('Erro ao gerar Excel');
+      console.error('Erro ao gerar planilha Excel de frequência:', error);
+      toast.error('Não foi possível gerar a planilha Excel. Tente novamente.');
     } finally {
       setIsGenerating(false);
     }
@@ -93,63 +92,124 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
     <AppBottomSheet
       isOpen={isOpen}
       onClose={handleClose}
-      title="Exportar frequência"
-      subtitle={format === 'none' ? 'Escolha o formato para exportação do relatório' : format === 'pdf' ? 'Opções do relatório visual em PDF' : 'Opções da planilha de acompanhamento'}
+      title={
+        format === 'none' 
+          ? 'Exportar Frequência' 
+          : format === 'pdf' 
+            ? 'Relatório Visual em PDF' 
+            : 'Planilha Analítica em Excel'
+      }
+      subtitle={
+        format === 'none' 
+          ? 'Selecione o formato ideal para apresentação ou conferência' 
+          : format === 'pdf' 
+            ? 'Diagramação A4 institucional pronta para liderança ou impressão' 
+            : 'Arquivo .xlsx com 5 abas, filtros automáticos e fórmulas'
+      }
     >
+      {/* 1. SELEÇÃO DE FORMATO */}
       {format === 'none' && (
         <div className="flex flex-col space-y-4">
-          <div className="grid grid-cols-2 gap-3.5 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+            {/* Card PDF */}
             <button
+              type="button"
               onClick={() => setFormat('pdf')}
-              className="group flex flex-col items-center justify-center p-5 bg-surface border border-outline-variant/30 rounded-2xl hover:border-error/50 hover:bg-surface-container-lowest transition-all text-center active:scale-95 cursor-pointer shadow-xs"
+              className="group flex flex-col text-left p-4.5 bg-surface border border-outline-variant/30 rounded-2xl hover:border-primary/50 hover:bg-surface-container-lowest transition-all active:scale-[0.98] cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <div className="w-14 h-14 rounded-2xl bg-error/10 text-error flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                <MaterialSymbol name="picture_as_pdf" size={36} />
+              <div className="flex items-center justify-between w-full mb-3">
+                <div className="w-12 h-12 rounded-xl bg-error/10 text-error flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <MaterialSymbol name="picture_as_pdf" size={30} />
+                </div>
+                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 rounded-full bg-error/10 text-error">
+                  A4 Diagramado
+                </span>
               </div>
-              <span className="font-bold text-on-surface text-base mb-1">PDF</span>
-              <span className="text-xs text-on-surface-variant leading-snug line-clamp-2">
-                Relatório visual da reunião
-              </span>
+              <h3 className="font-bold text-on-surface text-base mb-1 group-hover:text-primary transition-colors">
+                Relatório em PDF
+              </h3>
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                Documento visual com cartões de indicadores, gráfico de tendência e tabelas diagramadas para conselhos e liderança.
+              </p>
             </button>
 
+            {/* Card Excel */}
             <button
+              type="button"
               onClick={() => setFormat('excel')}
-              className="group flex flex-col items-center justify-center p-5 bg-surface border border-outline-variant/30 rounded-2xl hover:border-success/50 hover:bg-surface-container-lowest transition-all text-center active:scale-95 cursor-pointer shadow-xs"
+              className="group flex flex-col text-left p-4.5 bg-surface border border-outline-variant/30 rounded-2xl hover:border-success/50 hover:bg-surface-container-lowest transition-all active:scale-[0.98] cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-success"
             >
-              <div className="w-14 h-14 rounded-2xl bg-success/10 text-success flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                <MaterialSymbol name="table_view" size={36} />
+              <div className="flex items-center justify-between w-full mb-3">
+                <div className="w-12 h-12 rounded-xl bg-success/10 text-success flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <MaterialSymbol name="table_view" size={30} />
+                </div>
+                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 rounded-full bg-success/10 text-success">
+                  5 Abas • .XLSX
+                </span>
               </div>
-              <span className="font-bold text-on-surface text-base mb-1">Excel</span>
-              <span className="text-xs text-on-surface-variant leading-snug line-clamp-2">
-                Dados completos e planilhas
-              </span>
+              <h3 className="font-bold text-on-surface text-base mb-1 group-hover:text-success transition-colors">
+                Planilha em Excel
+              </h3>
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                Dados estruturados com painéis congelados, filtros dinâmicos e fórmulas (SUBTOTAL e AVERAGE) para conferência detalhada.
+              </p>
             </button>
           </div>
           
-          <div className="flex items-center gap-2.5 p-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-xs text-on-surface-variant">
-            <MaterialSymbol name="lock" size={18} className="text-primary shrink-0" />
-            <span className="leading-relaxed">
-              Uso interno confidencial. Compartilhe somente com líderes e secretários autorizados.
-            </span>
+          {/* Card de Privacidade & Conformidade */}
+          <div className="flex items-start gap-3 p-3.5 rounded-xl bg-primary-container/30 border border-primary/20 text-xs text-on-surface">
+            <MaterialSymbol name="verified_user" size={20} className="text-primary shrink-0 mt-0.5" />
+            <div className="leading-relaxed">
+              <strong className="font-semibold text-primary-dark block mb-0.5">Uso interno e pastoral restrito</strong>
+              Os relatórios contêm dados confidenciais da congregação. Compartilhe exclusivamente com líderes e secretários autorizados.
+            </div>
           </div>
         </div>
       )}
 
+      {/* 2. OPÇÕES DO PDF */}
       {format === 'pdf' && (
-        <div className="flex flex-col space-y-5">
-          <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20">
-            <div className="w-11 h-11 bg-error/10 text-error rounded-xl flex items-center justify-center shrink-0">
-              <MaterialSymbol name="picture_as_pdf" size={26} />
+        <div className="flex flex-col space-y-4">
+          {/* Header do Formato com Botão de Troca Rápida */}
+          <div className="flex items-center justify-between p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/20">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-error/10 text-error rounded-xl flex items-center justify-center shrink-0">
+                <MaterialSymbol name="picture_as_pdf" size={24} />
+              </div>
+              <div>
+                <h3 className="font-bold text-on-surface text-sm sm:text-base leading-tight">Relatório Executivo A4</h3>
+                <p className="text-xs text-on-surface-variant">Pronto para visualização, impressão ou envio</p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-bold text-on-surface text-sm sm:text-base">Relatório em PDF</h3>
-              <p className="text-xs text-on-surface-variant">Documento pronto para impressão ou compartilhamento</p>
-            </div>
+            <button
+              type="button"
+              onClick={() => setFormat('none')}
+              className="text-xs font-semibold text-primary hover:underline px-2 py-1 rounded-md cursor-pointer"
+            >
+              Trocar
+            </button>
           </div>
 
-          <div className="space-y-3.5 bg-surface-container-lowest/70 p-4 rounded-2xl border border-outline-variant/20">
+          {/* O que já vem incluso */}
+          <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/20 text-xs text-on-surface-variant space-y-1">
+            <div className="font-semibold text-on-surface flex items-center gap-1.5 text-primary">
+              <MaterialSymbol name="check_circle" size={16} />
+              Conteúdo padrão incluso:
+            </div>
+            <p className="pl-5 leading-relaxed text-[11.5px]">
+              Totais da reunião, taxa de presença, gráfico de tendência recente, distribuição por organização e fluxo de movimentação.
+            </p>
+          </div>
+
+          {/* Opções Opcionais */}
+          <div className="space-y-3 bg-surface-container-lowest/80 p-4 rounded-2xl border border-outline-variant/20">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-1">
+              Seções Complementares
+            </h4>
+
             <Checkbox
-              label="Incluir lista nominal"
+              label="Incluir lista nominal detalhada"
+              description="Adiciona páginas com membros presentes e ausentes em ordem alfabética."
               checked={pdfNominal}
               onChange={(e) => {
                 const checked = e.target.checked;
@@ -159,7 +219,8 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
             />
 
             <Checkbox
-              label="Incluir acompanhamento detalhado"
+              label="Incluir acompanhamento pastoral detalhado"
+              description="Lista nominais com histórico de retornos e membros sem presença recente."
               checked={pdfDetailedFollowUp}
               onChange={(e) => {
                 const checked = e.target.checked;
@@ -169,10 +230,10 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
             />
 
             {(pdfNominal || pdfDetailedFollowUp) && (
-              <div className="pl-7 pt-1">
+              <div className="pl-7 pt-1 border-t border-outline-variant/15 mt-2">
                 <Checkbox
                   label="Incluir telefones de contato"
-                  description="Exibe telefone ao lado dos nomes nas seções ativas."
+                  description="Desmarcado por padrão. Atenção: utilize somente para contato direto dos líderes."
                   checked={pdfPhone}
                   onChange={(e) => setPdfPhone(e.target.checked)}
                 />
@@ -181,13 +242,15 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
 
             {hasNotes && (
               <Checkbox
-                label="Incluir observação da reunião"
+                label="Incluir observações da reunião"
+                description="Exibe as anotações do secretário registradas na ata dominical."
                 checked={pdfNotes}
                 onChange={(e) => setPdfNotes(e.target.checked)}
               />
             )}
           </div>
 
+          {/* Ações */}
           <div className="flex flex-col gap-2.5 pt-1">
             <PrimaryButton 
               onClick={handleGeneratePdf} 
@@ -195,7 +258,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
               className="w-full justify-center rounded-xl py-3 font-semibold shadow-xs"
               iconLeft={isGenerating ? 'progress_activity' : 'download'}
             >
-              {isGenerating ? 'Gerando PDF...' : 'Gerar PDF'}
+              {isGenerating ? 'Diagramando e gerando PDF...' : 'Gerar Relatório em PDF'}
             </PrimaryButton>
             <SecondaryButton
               onClick={() => setFormat('none')} 
@@ -209,35 +272,68 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
         </div>
       )}
 
+      {/* 3. OPÇÕES DO EXCEL */}
       {format === 'excel' && (
-        <div className="flex flex-col space-y-5">
-          <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20">
-            <div className="w-11 h-11 bg-success/10 text-success rounded-xl flex items-center justify-center shrink-0">
-              <MaterialSymbol name="table_view" size={26} />
+        <div className="flex flex-col space-y-4">
+          {/* Header do Formato */}
+          <div className="flex items-center justify-between p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/20">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-success/10 text-success rounded-xl flex items-center justify-center shrink-0">
+                <MaterialSymbol name="table_view" size={24} />
+              </div>
+              <div>
+                <h3 className="font-bold text-on-surface text-sm sm:text-base leading-tight">Planilha Analítica Excel</h3>
+                <p className="text-xs text-on-surface-variant">Formato .xlsx com fórmulas e autofiltros</p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-bold text-on-surface text-sm sm:text-base">Planilha Excel (.xlsx)</h3>
-              <p className="text-xs text-on-surface-variant">Dados estruturados para conferência e acompanhamento</p>
-            </div>
+            <button
+              type="button"
+              onClick={() => setFormat('none')}
+              className="text-xs font-semibold text-primary hover:underline px-2 py-1 rounded-md cursor-pointer"
+            >
+              Trocar
+            </button>
           </div>
 
-          <div className="space-y-3.5 bg-surface-container-lowest/70 p-4 rounded-2xl border border-outline-variant/20">
+          {/* Estrutura das Abas */}
+          <div className="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/20 text-xs text-on-surface-variant space-y-1.5">
+            <div className="font-semibold text-on-surface flex items-center gap-1.5 text-success">
+              <MaterialSymbol name="table_chart" size={16} />
+              Estrutura de 5 abas incluída automaticamente:
+            </div>
+            <ul className="grid grid-cols-2 gap-1 pl-5 text-[11px] list-disc">
+              <li>Resumo Executivo</li>
+              <li>Membros Presentes</li>
+              <li>Membros Ausentes</li>
+              <li>Acompanhamento Pastoral</li>
+              <li className="col-span-2">Amigos da Igreja & Visitantes</li>
+            </ul>
+          </div>
+
+          {/* Opções do Excel */}
+          <div className="space-y-3 bg-surface-container-lowest/80 p-4 rounded-2xl border border-outline-variant/20">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-1">
+              Configurações Adicionais
+            </h4>
+
             <Checkbox
               label="Incluir telefones de contato"
-              description="Adiciona a coluna de telefone dos membros."
+              description="Desmarcado por padrão. Adiciona a coluna de telefone dos membros nas abas analíticas."
               checked={excelPhone}
               onChange={(e) => setExcelPhone(e.target.checked)}
             />
             
             {hasNotes && (
               <Checkbox
-                label="Incluir observações da reunião"
+                label="Incluir observações na aba de Resumo"
+                description="Insere o bloco com as anotações do secretário na primeira aba."
                 checked={excelNotes}
                 onChange={(e) => setExcelNotes(e.target.checked)}
               />
             )}
           </div>
 
+          {/* Ações */}
           <div className="flex flex-col gap-2.5 pt-1">
             <PrimaryButton 
               onClick={handleGenerateExcel} 
@@ -245,7 +341,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
               className="w-full justify-center rounded-xl py-3 font-semibold shadow-xs"
               iconLeft={isGenerating ? 'progress_activity' : 'download'}
             >
-              {isGenerating ? 'Gerando Excel...' : 'Gerar Excel'}
+              {isGenerating ? 'Estruturando planilha Excel...' : 'Gerar Planilha em Excel'}
             </PrimaryButton>
             <SecondaryButton
               onClick={() => setFormat('none')} 
@@ -261,3 +357,4 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
     </AppBottomSheet>
   );
 }
+
