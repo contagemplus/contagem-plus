@@ -78,9 +78,10 @@ export function evaluateNewFrequencyFlow(
 
   // 2. Unidade possui grupos vinculados
   // Se uma reunião específica foi selecionada pelo chamador (targetGroupId !== undefined):
-  // - targetGroupId === null: reunião principal (Ala) selecionada explicitamente
+  // - targetGroupId === null ou 'main': reunião principal (Ala) selecionada explicitamente
   // - targetGroupId === string: grupo vinculado selecionado explicitamente
   if (targetGroupId !== undefined) {
+    const isMainExplicit = targetGroupId === null || targetGroupId === 'main';
     const today = startOfToday();
     const todayIsSunday = isSunday(today);
     const prevSundayDate = getPreviousSunday(today);
@@ -88,7 +89,7 @@ export function evaluateNewFrequencyFlow(
     const prevSundayStr = formatLocalDate(prevSundayDate);
 
     const effectiveDate = targetDate || (todayIsSunday ? todayStr : prevSundayStr);
-    const normGroupId = targetGroupId ? targetGroupId : undefined;
+    const normGroupId = isMainExplicit ? undefined : (targetGroupId || undefined);
     const existing = db.getSessionByDate(unitId, effectiveDate, normGroupId);
 
     if (!todayIsSunday && !targetDate) {

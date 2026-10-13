@@ -142,7 +142,7 @@ export default function FrequenciaList() {
     if (flow.type === 'navigate') {
       const url = flow.groupId 
         ? `/unidade/frequencia/nova?groupId=${flow.groupId}&date=${flow.date}`
-        : `/unidade/frequencia/nova?date=${flow.date}`;
+        : `/unidade/frequencia/nova?isMain=true&date=${flow.date}`;
       router.push(url);
     } else {
       setActionFlow(flow);
@@ -152,7 +152,7 @@ export default function FrequenciaList() {
   const handleSelectMeeting = (meeting: MeetingFrequencyOption, date: string) => {
     setActionFlow(null);
     if (meeting.isMain || !meeting.groupId) {
-      router.push(`/unidade/frequencia/nova?date=${date}`);
+      router.push(`/unidade/frequencia/nova?isMain=true&date=${date}`);
     } else {
       router.push(`/unidade/frequencia/nova?groupId=${meeting.groupId}&date=${date}`);
     }
@@ -171,7 +171,7 @@ export default function FrequenciaList() {
       const effectiveGroupId = flowGroupId || actionFlow?.groupId || selectedGroupId || undefined;
       const url = effectiveGroupId
         ? `/unidade/frequencia/nova?groupId=${effectiveGroupId}&date=${prevDate}`
-        : `/unidade/frequencia/nova?date=${prevDate}`;
+        : `/unidade/frequencia/nova?isMain=true&date=${prevDate}`;
       router.push(url);
     }
   };
@@ -213,31 +213,6 @@ export default function FrequenciaList() {
     return sessions.filter(session => session.sessionDate.startsWith(targetMonthKey));
   }, [sessions, targetMonthKey]);
 
-  // Identificação rápida de domingos passados do mês pendentes de lançamento
-  const pendingSundays = useMemo(() => {
-    if (!unitId) return [];
-    const year = parseInt(selectedYear, 10);
-    const month = parseInt(selectedMonth, 10);
-    if (isNaN(year) || isNaN(month)) return [];
-
-    const today = new Date();
-    today.setHours(23, 59, 59, 999);
-
-    const sundaysInMonth: string[] = [];
-    const d = new Date(year, month - 1, 1);
-    while (d.getMonth() === month - 1) {
-      if (d.getDay() === 0 && d <= today) {
-        const yStr = d.getFullYear().toString();
-        const mStr = (d.getMonth() + 1).toString().padStart(2, '0');
-        const dayStr = d.getDate().toString().padStart(2, '0');
-        sundaysInMonth.push(`${yStr}-${mStr}-${dayStr}`);
-      }
-      d.setDate(d.getDate() + 1);
-    }
-
-    const recordedDates = new Set(filteredSessions.map(s => s.sessionDate));
-    return sundaysInMonth.filter(dateStr => !recordedDates.has(dateStr)).reverse();
-  }, [selectedYear, selectedMonth, filteredSessions, unitId]);
 
   // Generate lists for year and month selects
   const currentYear = new Date().getFullYear();
@@ -384,39 +359,6 @@ export default function FrequenciaList() {
       </SlideUp>
 
       <SlideUp delay={0.2} className="space-y-4">
-        {/* Alerta Construtivo de Domingos Pendentes de Lançamento */}
-        {pendingSundays.length > 0 && (
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-amber-200/70 dark:bg-amber-900/60 flex items-center justify-center shrink-0 mt-0.5">
-                <MaterialSymbol name="pending_actions" size={20} className="text-amber-900 dark:text-amber-200" />
-              </div>
-              <div>
-                <h4 className="font-bold text-sm leading-snug">
-                  {pendingSundays.length === 1 
-                    ? '1 domingo pendente de lançamento' 
-                    : `${pendingSundays.length} domingos pendentes de lançamento`}
-                </h4>
-                <p className="text-xs text-amber-900/80 dark:text-amber-300/80 mt-0.5">
-                  {pendingSundays.map(d => format(parseISO(d), "dd/MM")).join(', ')} sem registro neste mês.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const targetSunday = pendingSundays[0];
-                const url = selectedGroupId 
-                  ? `/unidade/frequencia/nova?groupId=${selectedGroupId}&date=${targetSunday}`
-                  : `/unidade/frequencia/nova?date=${targetSunday}`;
-                router.push(url);
-              }}
-              className="px-3.5 py-2 rounded-xl bg-amber-950 text-white dark:bg-amber-200 dark:text-amber-950 text-xs font-semibold hover:opacity-90 active:scale-95 transition-all shrink-0 cursor-pointer"
-            >
-              Lançar {format(parseISO(pendingSundays[0]), "dd/MM")}
-            </button>
-          </div>
-        )}
 
         {filteredSessions.length === 0 ? (
           <EmptyState

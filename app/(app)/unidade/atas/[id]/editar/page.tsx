@@ -409,7 +409,7 @@ export default function EditarAtaPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4 mx-auto max-w-3xl w-full pb-32 min-w-0">
+    <div className="flex flex-col pb-32 gap-3.5 max-w-5xl mx-auto w-full min-w-0">
       {/* CABEÇALHO */}
       <div className="flex items-center justify-between gap-3 px-0.5">
         <div className="flex items-center gap-2 min-w-0">
@@ -488,10 +488,10 @@ export default function EditarAtaPage() {
                 key={sec.id}
                 type="button"
                 onClick={() => setActiveSection(sec.id)}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border shrink-0 cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs whitespace-nowrap transition-all border shrink-0 cursor-pointer select-none ${
                   isActive 
-                    ? 'bg-management text-white border-management shadow-sm' 
-                    : 'bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low'
+                    ? 'bg-primary text-on-primary border-primary shadow-xs font-bold' 
+                    : 'bg-surface text-on-surface-variant border-outline-variant/40 hover:bg-surface-container-low font-medium'
                 }`}
               >
                 <MaterialSymbol name={sec.icon} size={16} />
@@ -510,8 +510,8 @@ export default function EditarAtaPage() {
         {/* ABA 1: INFORMAÇÕES (SEM TIPO DE UNIDADE E SEM TÍTULO OFICIAL) */}
         {activeSection === 'info' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
-              <MaterialSymbol name="info" size={18} />
+            <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface flex items-center gap-2">
+              <MaterialSymbol name="info" size={18} className="text-primary" />
               Informações da Reunião
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -568,8 +568,8 @@ export default function EditarAtaPage() {
         {/* ABA 2: ABERTURA */}
         {activeSection === 'opening' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
-              <MaterialSymbol name="door_open" size={18} />
+            <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface flex items-center gap-2">
+              <MaterialSymbol name="door_open" size={18} className="text-primary" />
               Abertura
             </h3>
             <TextArea 
@@ -627,8 +627,8 @@ export default function EditarAtaPage() {
         {/* ABA 3: ASSUNTOS DA ALA E ESTACA (COM BUSCA DE CHAMADOS ATUAIS E MODELOS EXPANDÍVEIS) */}
         {activeSection === 'affairs' && (
           <div className="space-y-6">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
-              <MaterialSymbol name="assignment" size={18} />
+            <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface flex items-center gap-2">
+              <MaterialSymbol name="assignment" size={18} className="text-primary" />
               Assuntos da Ala e Estaca
             </h3>
 
@@ -1004,8 +1004,8 @@ export default function EditarAtaPage() {
         {/* ABA 4: SACRAMENTO (ÍCONE DE PÃO) */}
         {activeSection === 'sacrament' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
-              <MaterialSymbol name="bakery_dining" size={20} />
+            <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface flex items-center gap-2">
+              <MaterialSymbol name="bakery_dining" size={20} className="text-primary" />
               Sacramento
             </h3>
             <p className="text-xs text-on-surface-variant">
@@ -1025,8 +1025,8 @@ export default function EditarAtaPage() {
         {activeSection === 'messages' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
-                <MaterialSymbol name={isFastAndTestimony ? "record_voice_over" : "menu_book"} size={18} />
+              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface flex items-center gap-2">
+                <MaterialSymbol name={isFastAndTestimony ? "record_voice_over" : "menu_book"} size={18} className="text-primary" />
                 {isFastAndTestimony ? "Testemunhos da Congregação" : `Mensagens do Evangelho (${messages.length})`}
               </h3>
               <SecondaryButton 
@@ -1151,8 +1151,8 @@ export default function EditarAtaPage() {
         {/* ABA 6: ENCERRAMENTO */}
         {activeSection === 'closing' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
-              <MaterialSymbol name="task_alt" size={18} />
+            <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface flex items-center gap-2">
+              <MaterialSymbol name="task_alt" size={18} className="text-primary" />
               Encerramento
             </h3>
             <TextArea 
@@ -1185,7 +1185,7 @@ export default function EditarAtaPage() {
 
       {/* BARRA DE AÇÃO INFERIOR FIXA (MOBILE FIRST) */}
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-outline-variant/30 p-3 sm:p-4 shadow-lg">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2.5">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-2.5">
           {/* LADO ESQUERDO: CANCELAR E SALVAR LADO A LADO */}
           <div className="flex items-center gap-2">
             <SecondaryButton 

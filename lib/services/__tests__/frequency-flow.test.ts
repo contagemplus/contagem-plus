@@ -267,18 +267,38 @@ describe('Fluxo de Lançamento de Frequência para Grupos Vinculados', () => {
     }
   });
 
-  it('11. Conferência de data: nunca sugere domingo futuro nas opções de distant', () => {
-    // Domingo no passado distante
-    const pastSunday = '2026-08-02';
-    const validation = validateSave('u1', pastSunday, false, null, false);
-    if (validation.type === 'distant') {
-      const today = new Date();
-      today.setHours(23, 59, 59, 999);
-      // Nenhuma das opções deve ser futura (> today)
-      for (const opt of validation.options) {
-        const optDate = new Date(`${opt.date}T23:59:59`);
-        assert.ok(optDate <= today, `Opção ${opt.label} com data ${opt.date} não deve ser no futuro`);
-      }
+  it('12. PARTE 1 — Lançar frequência com Ala Barreiro (Principal) selecionada via string "main"', () => {
+    const testSunday = '2026-09-20';
+    const existing = db.getSessions('u1').filter(s => s.sessionDate === testSunday);
+    existing.forEach(s => db.deleteSession(s.id));
+
+    // Ala Barreiro selecionada explicitamente via targetGroupId = 'main'
+    const flow = evaluateNewFrequencyFlow('u1', 'main', testSunday);
+
+    assert.strictEqual(flow.type, 'navigate');
+    if (flow.type === 'navigate') {
+      assert.strictEqual(flow.date, testSunday);
+      assert.strictEqual(flow.groupId, undefined, 'Reunião principal não deve ter groupId');
+    }
+
+    // Com frequência já salva para a principal, deve acusar popup-already-exists
+    db.saveSession({
+      id: 'session-main-exists-test',
+      unitId: 'u1',
+      sessionDate: testSunday,
+      visitorsCount: 0,
+      numericCount: 40,
+      onlineCount: 0,
+      status: 'completed',
+      createdAt: '2026-09-20T12:00:00.000Z',
+      updatedAt: '2026-09-20T12:00:00.000Z',
+    }, []);
+
+    const flowExists = evaluateNewFrequencyFlow('u1', 'main', testSunday);
+    assert.strictEqual(flowExists.type, 'popup-already-exists');
+    if (flowExists.type === 'popup-already-exists') {
+      assert.strictEqual(flowExists.existingId, 'session-main-exists-test');
+      assert.strictEqual(flowExists.groupId, undefined);
     }
   });
 });

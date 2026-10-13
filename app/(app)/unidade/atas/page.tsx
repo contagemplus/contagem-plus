@@ -380,69 +380,75 @@ export default function AtasPage() {
   if (!user) return null;
 
   return (
-    <div className="flex flex-col gap-6 p-4 max-w-3xl mx-auto w-full">
-      <PageHeader 
-        title="Atas da Reunião Sacramental"
-        description="Planeje, registre e consulte as atas sacramentais da sua unidade."
-      />
-
-      {/* BOTÃO REGISTRAR NOVA ATA CENTRALIZADO E SELEÇÃO DE UNIDADE/GRUPO */}
-      <div className="flex flex-col items-center justify-center gap-3 w-full -mt-2">
-        <PrimaryButton 
-          onClick={handleOpenLaunchModal} 
-          iconLeft="add"
-          className="w-full sm:w-auto justify-center shadow-sm"
-        >
-          Registrar nova ata
-        </PrimaryButton>
-
-        {availableGroups.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 w-full" id="meeting-ata-unit-selector">
-            <button
-              type="button"
-              id="btn-ata-main-meeting"
-              onClick={() => setSelectedGroupId(null)}
-              className={cn(
-                "px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
-                selectedGroupId === null
-                  ? "bg-primary text-on-primary border-primary shadow-sm"
-                  : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-              )}
-            >
-              <WardIcon
-                size={18}
-                className={selectedGroupId === null ? "text-on-primary" : "text-primary"}
-              />
-              <span>{unit?.name || "Reunião Principal"}</span>
-            </button>
-
-            {availableGroups.map((group) => {
-              const isSelected = selectedGroupId === group.id;
-              return (
-                <button
-                  key={group.id}
-                  type="button"
-                  id={`btn-ata-group-${group.id}`}
-                  onClick={() => setSelectedGroupId(group.id)}
-                  className={cn(
-                    "px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
-                    isSelected
-                      ? "bg-primary text-on-primary border-primary shadow-sm"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-                  )}
-                >
-                  <MaterialSymbol
-                    name="groups"
-                    size={18}
-                    className={isSelected ? "text-on-primary" : "text-primary"}
-                  />
-                  <span>{group.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+    <div className="flex flex-col pb-8 gap-3.5 max-w-5xl mx-auto w-full min-w-0">
+      {/* Top Header App-First */}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">
+            Atas da Reunião Sacramental
+          </h1>
+          <p className="text-xs sm:text-sm text-on-surface-variant mt-0.5">
+            Planeje, registre e consulte as atas sacramentais da sua unidade.
+          </p>
+        </div>
+        <div className="shrink-0">
+          <PrimaryButton 
+            iconLeft="add" 
+            onClick={handleOpenLaunchModal}
+          >
+            <span className="hidden sm:inline">Registrar nova ata</span>
+            <span className="sm:hidden">Nova ata</span>
+          </PrimaryButton>
+        </div>
       </div>
+
+      {/* SELEÇÃO DE UNIDADE/GRUPO (QUANDO HOUVER GRUPOS) */}
+      {availableGroups.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5 w-full" id="meeting-ata-unit-selector">
+          <button
+            type="button"
+            id="btn-ata-main-meeting"
+            onClick={() => setSelectedGroupId(null)}
+            className={cn(
+              "px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
+              selectedGroupId === null
+                ? "bg-primary text-on-primary border-primary shadow-xs"
+                : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+            )}
+          >
+            <WardIcon
+              size={18}
+              className={selectedGroupId === null ? "text-on-primary" : "text-primary"}
+            />
+            <span>{unit?.name || "Reunião Principal"}</span>
+          </button>
+
+          {availableGroups.map((group) => {
+            const isSelected = selectedGroupId === group.id;
+            return (
+              <button
+                key={group.id}
+                type="button"
+                id={`btn-ata-group-${group.id}`}
+                onClick={() => setSelectedGroupId(group.id)}
+                className={cn(
+                  "px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
+                  isSelected
+                    ? "bg-primary text-on-primary border-primary shadow-xs"
+                    : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+                )}
+              >
+                <MaterialSymbol
+                  name="groups"
+                  size={18}
+                  className={isSelected ? "text-on-primary" : "text-primary"}
+                />
+                <span>{group.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* HORÁRIO DA UNIDADE / GRUPO */}
       {selectedGroup ? (
@@ -477,20 +483,20 @@ export default function AtasPage() {
       ) : null}
 
       {/* HERO CARD: PRÓXIMO DOMINGO */}
-      <div className="space-y-3">
+      <div className="space-y-2 mt-0.5">
         <div className="flex items-center justify-between">
-          <h3 className="typography-title text-on-surface flex items-center gap-2">
+          <h3 className="typography-title text-on-surface text-base flex items-center gap-2">
             <MaterialSymbol name="event" size={20} className="text-primary" />
             Próxima Reunião Sacramental
           </h3>
         </div>
 
-        <Card className="overflow-hidden border border-primary/20 shadow-sm">
-          <div className="p-5 md:p-6 flex flex-col gap-5">
+        <Card className="overflow-hidden border border-outline-variant/30 shadow-card rounded-2xl">
+          <div className="p-4 sm:p-5 flex flex-col gap-4">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className="text-lg font-bold text-management">
+                  <span className="text-lg font-bold text-on-surface">
                     {formatAtaDate(nextSundayStr)}
                   </span>
                   {nextSundayAta ? (
@@ -499,7 +505,7 @@ export default function AtasPage() {
                     <StatusChip label="Ata Pendente" variant="attention" />
                   )}
                   {nextSundayAta?.isFastAndTestimony && (
-                    <StatusChip label="Jejum e Testemunho" variant="info" />
+                    <StatusChip label="Jejum e Testemunho" variant="attention" />
                   )}
                 </div>
                 <p className="text-xs text-on-surface-variant">
@@ -521,10 +527,10 @@ export default function AtasPage() {
               )}
             </div>
 
-            {/* BOTÃO REGISTRAR ATA CENTRALIZADO DENTRO DO CARD */}
+            {/* BOTÃO REGISTRAR ATA SE PENDENTE */}
             {!nextSundayAta && (
-              <div className="flex justify-center items-center w-full pt-1">
-                <PrimaryButton onClick={handleRegistrarAtaCard} iconLeft="edit_document" className="w-full sm:w-auto justify-center">
+              <div className="flex justify-start items-center w-full pt-1">
+                <PrimaryButton onClick={handleRegistrarAtaCard} iconLeft="edit_document" className="w-full sm:w-auto">
                   Registrar ata
                 </PrimaryButton>
               </div>
@@ -560,7 +566,7 @@ export default function AtasPage() {
       </div>
 
       {/* FILTROS E BUSCA (PADRONIZADO) */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mt-4">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 mt-2">
         <div className="relative flex-1">
           <Input 
             type="text"
@@ -572,21 +578,22 @@ export default function AtasPage() {
               <button 
                 type="button" 
                 onClick={() => setSearchQuery('')}
-                className="p-1 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
-                title="Limpar busca"
+                className="p-1 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                aria-label="Limpar busca"
               >
-                <MaterialSymbol name="close" size={16} />
+                <MaterialSymbol name="close" size={18} />
               </button>
             ) : undefined}
             className="w-full bg-surface"
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <select 
-            className="bg-surface border border-outline-variant rounded-xl px-3 py-2 text-xs font-medium text-on-surface outline-none focus:border-primary"
+            className="h-[44px] min-h-[44px] bg-surface border border-outline-variant/60 rounded-xl px-3 text-xs sm:text-sm font-semibold text-on-surface outline-none focus:border-primary cursor-pointer hover:bg-surface-container-low transition-colors shadow-2xs"
             value={filterYear}
             onChange={(e) => setFilterYear(Number(e.target.value))}
+            aria-label="Filtrar por ano"
           >
             {years.map(y => (
               <option key={y} value={y}>{y}</option>
@@ -594,9 +601,10 @@ export default function AtasPage() {
           </select>
           
           <select 
-            className="bg-surface border border-outline-variant rounded-xl px-3 py-2 text-xs font-medium text-on-surface outline-none focus:border-primary"
+            className="h-[44px] min-h-[44px] bg-surface border border-outline-variant/60 rounded-xl px-3 text-xs sm:text-sm font-semibold text-on-surface outline-none focus:border-primary cursor-pointer hover:bg-surface-container-low transition-colors shadow-2xs"
             value={filterMonth}
             onChange={(e) => setFilterMonth(Number(e.target.value))}
+            aria-label="Filtrar por mês"
           >
             <option value={-1}>Todos os meses</option>
             {Array.from({ length: 12 }).map((_, i) => (
@@ -907,12 +915,12 @@ export default function AtasPage() {
 
       {/* FUTURAS ATAS */}
       {futureAtas.length > 0 && (
-        <div className="space-y-3 mt-2">
+        <div className="space-y-2 mt-2">
           <h3 className="typography-title text-on-surface text-base flex items-center gap-2">
-            <MaterialSymbol name="update" size={18} className="text-on-surface-variant" />
+            <MaterialSymbol name="update" size={20} className="text-primary" />
             Futuras atas planejadas ({futureAtas.length})
           </h3>
-          <div className="space-y-2">
+          <div className="bg-surface rounded-2xl border border-outline-variant/30 divide-y divide-outline-variant/20 overflow-hidden shadow-card">
             {futureAtas.map(ata => (
               <AtaListItem key={ata.id} ata={ata} onClick={() => router.push(`/unidade/atas/${ata.id}`)} />
             ))}
@@ -921,13 +929,13 @@ export default function AtasPage() {
       )}
 
       {/* ATAS ANTERIORES */}
-      <div className="space-y-3 mt-2 mb-8">
+      <div className="space-y-2 mt-2 mb-8">
         <h3 className="typography-title text-on-surface text-base flex items-center gap-2">
-          <MaterialSymbol name="history" size={18} className="text-on-surface-variant" />
+          <MaterialSymbol name="history" size={20} className="text-primary" />
           Atas anteriores ({pastAtas.length})
         </h3>
         {pastAtas.length > 0 ? (
-          <div className="space-y-2">
+          <div className="bg-surface rounded-2xl border border-outline-variant/30 divide-y divide-outline-variant/20 overflow-hidden shadow-card">
             {pastAtas.map(ata => (
               <AtaListItem key={ata.id} ata={ata} onClick={() => router.push(`/unidade/atas/${ata.id}`)} />
             ))}
@@ -1463,7 +1471,7 @@ export default function AtasPage() {
                             "text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0",
                             item.slot === 'Abertura'
                               ? "bg-amber-500/10 text-amber-900 border-amber-500/20"
-                              : "bg-blue-500/10 text-blue-900 border-blue-500/20"
+                              : "bg-primary/10 text-primary border-primary/20"
                           )}>
                             {item.slot === 'Abertura' ? 'Oração de Abertura' : 'Oração de Encerramento'}
                           </span>
@@ -2053,47 +2061,62 @@ export default function AtasPage() {
   );
 }
 
-function AtaListItem({ ata, onClick }: { ata: SacramentalMeetingRecord; onClick: () => void }) {
+function AtaListItem({ 
+  ata, 
+  onClick,
+  isGrouped = true
+}: { 
+  ata: SacramentalMeetingRecord; 
+  onClick: () => void;
+  isGrouped?: boolean;
+}) {
   return (
-    <Card isClickable onClick={onClick} className="hover:border-primary/40 transition-colors">
-      <div className="p-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
-            <MaterialSymbol name="menu_book" size={20} className="text-primary" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="typography-body font-bold text-on-surface text-sm">
-                {formatAtaDate(ata.date)}
-              </span>
-              {ata.groupName && (
-                <span className="text-[10px] font-bold bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 rounded-full">
-                  {ata.groupName}
-                </span>
-              )}
-              {ata.isFastAndTestimony && (
-                <span className="text-[10px] font-extrabold uppercase bg-amber-500/10 text-amber-900 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                  Jejum e Testemunho
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant">
-              {ata.conductedBy && (
-                <span className="truncate">Dirigida: {ata.conductedBy}</span>
-              )}
-              {ata.presidedBy && (
-                <span className="truncate">Presidida: {ata.presidedBy}</span>
-              )}
-              <span>
-                {ata.isFastAndTestimony ? 'Testemunhos' : `${ata.messages?.length || 0} discursos`}
-              </span>
-            </div>
-          </div>
+    <div 
+      onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}
+      className={cn(
+        "flex items-center justify-between gap-3 p-3.5 sm:p-4 bg-surface transition-colors cursor-pointer hover:bg-surface-container-low/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary select-none",
+        !isGrouped && "rounded-2xl border border-outline-variant/30 shadow-card"
+      )}
+    >
+      <div className="flex items-center gap-3.5 min-w-0">
+        <div className="w-10 h-10 rounded-xl bg-primary-container/20 text-primary flex items-center justify-center shrink-0 border border-primary/20">
+          <MaterialSymbol name="menu_book" size={20} />
         </div>
-        <div className="shrink-0 text-on-surface-variant">
-          <MaterialSymbol name="chevron_right" size={22} />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+            <span className="text-sm font-bold text-on-surface">
+              {formatAtaDate(ata.date)}
+            </span>
+            {ata.groupName && (
+              <span className="text-[10px] font-bold bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 rounded-full">
+                {ata.groupName}
+              </span>
+            )}
+            {ata.isFastAndTestimony && (
+              <span className="text-[10px] font-extrabold uppercase bg-amber-500/10 text-amber-900 border border-amber-500/20 px-2 py-0.5 rounded-full">
+                Jejum e Testemunho
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant">
+            {ata.presidedBy && (
+              <span className="truncate">Presidida: {ata.presidedBy}</span>
+            )}
+            {ata.conductedBy && (
+              <span className="truncate">Dirigida: {ata.conductedBy}</span>
+            )}
+            <span>
+              {ata.isFastAndTestimony ? 'Testemunhos' : `${ata.messages?.length || 0} discursos`}
+            </span>
+          </div>
         </div>
       </div>
-    </Card>
+      <div className="shrink-0 text-on-surface-variant flex items-center">
+        <MaterialSymbol name="chevron_right" size={20} />
+      </div>
+    </div>
   );
 }

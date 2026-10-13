@@ -114,10 +114,12 @@ export function AttendanceDialogs({
                     type="button"
                     onClick={() => {
                       setInitBlockAction(null);
-                      const url = m.groupId
-                        ? `/unidade/frequencia/nova?groupId=${m.groupId}&date=${initBlockAction.date}`
-                        : `/unidade/frequencia/nova?date=${initBlockAction.date}`;
-                      router.replace(url);
+                      if (m.isMain || !m.groupId) {
+                        setDate(initBlockAction.date);
+                        router.replace(`/unidade/frequencia/nova?isMain=true&date=${initBlockAction.date}`);
+                      } else {
+                        router.replace(`/unidade/frequencia/nova?groupId=${m.groupId}&date=${initBlockAction.date}`);
+                      }
                     }}
                     className="w-full flex items-center justify-between p-3.5 rounded-xl border border-surface-border bg-surface hover:bg-surface-container-low transition-colors text-left group cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20"
                   >
@@ -228,6 +230,11 @@ export function AttendanceDialogs({
                       );
                     } else {
                       setDate(initBlockAction.prevDate);
+                      const isMain = !groupId;
+                      const targetUrl = isMain
+                        ? `/unidade/frequencia/nova?isMain=true&date=${initBlockAction.prevDate}`
+                        : `/unidade/frequencia/nova?groupId=${groupId}&date=${initBlockAction.prevDate}`;
+                      router.replace(targetUrl);
                     }
                   }}
                 >

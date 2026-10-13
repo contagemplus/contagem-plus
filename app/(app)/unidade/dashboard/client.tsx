@@ -3,12 +3,11 @@
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
 import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
-import { getTotalParticipationCount, isCompleted, isNoMeeting } from '@/lib/analytics/core';
+import { isCompleted, isNoMeeting } from '@/lib/analytics/core';
 import { DashboardService } from '@/lib/services/dashboard';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import React from 'react';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { format, parseISO, isSunday, startOfDay, previousSunday, nextSunday } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -16,17 +15,16 @@ import { ptBR } from 'date-fns/locale';
 // Design System
 import { MaterialSymbol } from '@/components/design-system';
 import { 
-  Card, InsightCard, SectionCard,
-  PrimaryButton, SecondaryButton, TextButton,
-  MemberListItem, AppBottomSheet, AppDialog,
-  StatusChip, FilterChip, ContactActionButton,
+  Card, InsightCard,
+  PrimaryButton, SecondaryButton,
+  MemberListItem, AppBottomSheet,
+  StatusChip, ContactActionButton,
   PageHeader, SectionHeader,
   FadeIn, SlideUp, EmptyState, SkeletonPage
 } from '@/components/design-system';
-import { AnimatePresence, motion } from 'motion/react';
 
 // Utils and types
-import { getBirthdaysForWeek, getBirthdaysForMonth, normalizeBrazilWhatsAppNumber, parseMemberBirthData, calculateAge } from '@/lib/utils';
+import { getBirthdaysForWeek, getBirthdaysForMonth, parseMemberBirthData, calculateAge } from '@/lib/utils';
 import { Member } from '@/lib/types';
 import { evaluateNewFrequencyFlow, NewFrequencyAction, MeetingFrequencyOption } from '@/lib/attendance-new-flow';
 
@@ -63,7 +61,7 @@ export default function UnidadeDashboardClient() {
     if (flow.type === 'navigate') {
       const url = flow.groupId 
         ? `/unidade/frequencia/nova?groupId=${flow.groupId}&date=${flow.date}`
-        : `/unidade/frequencia/nova?date=${flow.date}`;
+        : `/unidade/frequencia/nova?isMain=true&date=${flow.date}`;
       router.push(url);
     } else {
       setActionFlow(flow);
@@ -73,23 +71,27 @@ export default function UnidadeDashboardClient() {
   const handleSelectMeeting = (meeting: MeetingFrequencyOption, date: string) => {
     setActionFlow(null);
     if (meeting.isMain || !meeting.groupId) {
-      router.push(`/unidade/frequencia/nova?date=${date}`);
+      router.push(`/unidade/frequencia/nova?isMain=true&date=${date}`);
     } else {
       router.push(`/unidade/frequencia/nova?groupId=${meeting.groupId}&date=${date}`);
     }
   };
 
-  const handleAlreadyExistsEdit = (id: string, d: string) => {
+  const handleAlreadyExistsEdit = (id: string) => {
     setActionFlow(null);
     router.push(`/unidade/frequencia/${id}`);
   };
 
-  const handleRegisterPrevious = (prevDate: string, prevAction: 'edit' | 'new', prevId?: string) => {
+  const handleRegisterPrevious = (prevDate: string, prevAction: 'edit' | 'new', prevId?: string, flowGroupId?: string) => {
     setActionFlow(null);
     if (prevAction === 'edit' && prevId) {
       router.push(`/unidade/frequencia/${prevId}`);
     } else {
-      router.push(`/unidade/frequencia/nova?date=${prevDate}`);
+      const effectiveGroupId = flowGroupId || actionFlow?.groupId || undefined;
+      const url = effectiveGroupId
+        ? `/unidade/frequencia/nova?groupId=${effectiveGroupId}&date=${prevDate}`
+        : `/unidade/frequencia/nova?isMain=true&date=${prevDate}`;
+      router.push(url);
     }
   };
 
@@ -113,7 +115,6 @@ export default function UnidadeDashboardClient() {
   const [birthdayFilter, setBirthdayFilter] = useState<'week' | 'month'>('week');
   const [selectedMonthOffset, setSelectedMonthOffset] = useState<number>(0);
   const [mainCardState, setMainCardState] = useState<any>(null);
-  const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   
   const [nextSundayDateStr, setNextSundayDateStr] = useState<string>('');
   const [nextSundayAta, setNextSundayAta] = useState<SacramentalMeetingRecord | null>(null);
@@ -235,20 +236,20 @@ export default function UnidadeDashboardClient() {
     return <SkeletonPage />;
   }
 
-
   return (
     <>
-      <div className="flex flex-col gap-4">
-        <FadeIn delay={0.1}>
+      <div className="flex flex-col gap-5">
+        {/* Topo: Cabeçalho com contexto de acolhimento */}
+        <FadeIn delay={0.05}>
           <PageHeader 
             title="Visão Geral" 
             description="Acompanhe o engajamento e as reuniões da unidade." 
           />
         </FadeIn>
 
-        {/* 1. Alertas de Frequência Pendente */}
+        {/* 1. Alerta Prioritário: Frequência Pendente */}
         {mainCardState.type === 'state2' && (
-          <SlideUp delay={0.2}>
+          <SlideUp delay={0.1}>
             <InsightCard
               intent="warning"
               icon="calendar_month"
@@ -264,7 +265,7 @@ export default function UnidadeDashboardClient() {
         )}
         
         {mainCardState.type === 'state4' && (
-          <SlideUp delay={0.2}>
+          <SlideUp delay={0.1}>
             <InsightCard
               intent="info"
               icon="calendar_month"
@@ -279,274 +280,468 @@ export default function UnidadeDashboardClient() {
           </SlideUp>
         )}
 
-        {/* 2. CARD 1: Visão da última reunião */}
-        {data.lastSession && (
-          <SlideUp delay={0.3}>
-            <Card isClickable onClick={() => setIsMainCardSheetOpen(true)}>
-              <div className="p-5 md:p-6">
-                <div className="flex justify-between items-start mb-6">
-                  <div>
-                    <span className="typography-display text-primary">{data.lastSession.total}</span>
-                    <h3 className="typography-title text-on-surface">Participação total</h3>
-                    <p className="typography-body text-on-surface-variant">Última reunião: {format(parseISO(data.lastSession.date), "dd 'de' MMMM", { locale: ptBR })}</p>
-                  </div>
-                  <div className="w-12 h-12 rounded-full bg-primary-container flex items-center justify-center shrink-0">
-                    <MaterialSymbol name="event_available" size={24} className="text-on-primary-container" />
-                  </div>
-                </div>
-                
-                <div className="grid grid-cols-3 gap-2 md:gap-4 pt-4 border-t border-outline-variant/30">
-                  <div className="flex flex-col">
-                    <span className="typography-headline text-on-surface">{data.lastSession.membersPresent}</span>
-                    <span className="typography-caption text-on-surface-variant">Membros</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="typography-headline text-on-surface">{data.lastSession.visitors}</span>
-                    <span className="typography-caption text-on-surface-variant">Visitantes</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="typography-headline text-on-surface">{data.lastSession.online > 0 ? data.lastSession.online : 0}</span>
-                    <span className="typography-caption text-on-surface-variant">Transmissão</span>
-                  </div>
-                </div>
-              </div>
-            </Card>
-          </SlideUp>
-        )}
-
-        {/* 2.5. CARD: Ata Sacramental */}
-        <SlideUp delay={0.35}>
-          <Card>
-            <div className="p-5 md:p-6">
-              <div className="flex justify-between items-start mb-4">
+        {/* 2. Grid Responsivo: Reunião Anterior e Próxima Ata (2 Colunas no Desktop) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+          
+          {/* Card: Participação Total (Última Reunião) */}
+          {data.lastSession && (
+            <SlideUp delay={0.2} className="h-full">
+              <Card 
+                isClickable 
+                onClick={() => setIsMainCardSheetOpen(true)}
+                className="h-full flex flex-col justify-between p-5 md:p-6 group hover:border-primary/40 transition-colors"
+              >
                 <div>
-                  <h3 className="typography-title text-on-surface">Ata Sacramental</h3>
-                  <p className="typography-body text-on-surface-variant text-xs">
-                    Próxima reunião: {nextSundayDateStr ? format(parseISO(nextSundayDateStr.includes('T') ? nextSundayDateStr : `${nextSundayDateStr}T12:00:00`), "dd 'de' MMMM", { locale: ptBR }) : 'Próximo domingo'}
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-full bg-primary-container flex items-center justify-center shrink-0">
-                  <MaterialSymbol name="menu_book" size={24} className="text-on-primary-container" />
-                </div>
-              </div>
-              
-              <div className="mb-6">
-                {nextSundayAta ? (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-success flex items-center gap-1">
-                        <MaterialSymbol name="check_circle" size={16} />
-                        Ata registrada
+                  <div className="flex justify-between items-start mb-4">
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-primary bg-primary-container/40 px-2.5 py-0.5 rounded-full inline-block">
+                        Última Reunião
                       </span>
-                      {nextSundayAta.isFastAndTestimony && (
-                        <span className="text-[10px] font-extrabold uppercase bg-amber-500/10 text-amber-900 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                          Jejum e Testemunho
+                      <h3 className="text-lg font-bold text-on-surface">Participação total</h3>
+                      <p className="text-xs text-on-surface-variant font-medium">
+                        {format(parseISO(data.lastSession.date), "dd 'de' MMMM", { locale: ptBR })}
+                      </p>
+                    </div>
+                    <div className="w-11 h-11 rounded-2xl bg-primary-container flex items-center justify-center shrink-0 text-on-primary-container shadow-xs group-hover:scale-105 transition-transform">
+                      <MaterialSymbol name="event_available" size={24} />
+                    </div>
+                  </div>
+
+                  <div className="my-2 flex items-baseline gap-2">
+                    <span className="text-4xl md:text-5xl font-extrabold text-primary tracking-tight">
+                      {data.lastSession.total}
+                    </span>
+                    <span className="text-xs text-on-surface-variant font-medium">
+                      presentes na reunião sacramental
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-4 pt-4 border-t border-outline-variant/30">
+                  <div className="grid grid-cols-3 gap-2 text-center sm:text-left">
+                    <div className="bg-surface-container-low/60 rounded-xl p-2.5 border border-outline-variant/20">
+                      <span className="text-base sm:text-lg font-bold text-on-surface block leading-tight">
+                        {data.lastSession.membersPresent}
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant font-medium">Membros</span>
+                    </div>
+                    <div className="bg-surface-container-low/60 rounded-xl p-2.5 border border-outline-variant/20">
+                      <span className="text-base sm:text-lg font-bold text-on-surface block leading-tight">
+                        {data.lastSession.visitors}
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant font-medium">Visitantes</span>
+                    </div>
+                    <div className="bg-surface-container-low/60 rounded-xl p-2.5 border border-outline-variant/20">
+                      <span className="text-base sm:text-lg font-bold text-on-surface block leading-tight">
+                        {data.lastSession.online > 0 ? data.lastSession.online : 0}
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant font-medium">Transmissão</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between text-xs font-semibold text-primary">
+                    <span>Ver detalhes da contagem</span>
+                    <MaterialSymbol name="chevron_right" size={18} className="group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </div>
+              </Card>
+            </SlideUp>
+          )}
+
+          {/* Card: Ata Sacramental */}
+          <SlideUp delay={0.25} className="h-full">
+            <Card className="h-full flex flex-col justify-between p-5 md:p-6">
+              <div>
+                <div className="flex justify-between items-start mb-3">
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-primary bg-primary-container/40 px-2.5 py-0.5 rounded-full inline-block">
+                      Próximo Domingo
+                    </span>
+                    <h3 className="text-lg font-bold text-on-surface">Ata Sacramental</h3>
+                    <p className="text-xs text-on-surface-variant font-medium">
+                      {nextSundayDateStr ? format(parseISO(nextSundayDateStr.includes('T') ? nextSundayDateStr : `${nextSundayDateStr}T12:00:00`), "dd 'de' MMMM", { locale: ptBR }) : 'Próximo domingo'}
+                    </p>
+                  </div>
+                  <div className="w-11 h-11 rounded-2xl bg-primary-container flex items-center justify-center shrink-0 text-on-primary-container shadow-xs">
+                    <MaterialSymbol name="menu_book" size={24} />
+                  </div>
+                </div>
+
+                <div className="my-2">
+                  {nextSundayAta ? (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-success-deep bg-success-container/60 px-2.5 py-1 rounded-full flex items-center gap-1.5">
+                          <MaterialSymbol name="check_circle" size={16} />
+                          Ata registrada
                         </span>
-                      )}
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                      <div className="bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/20">
-                        <span className="text-[10px] uppercase font-bold text-on-surface-variant block">Presidida por</span>
-                        <span className="text-on-surface font-semibold truncate block">{nextSundayAta.presidedBy || 'A definir'}</span>
+                        {nextSundayAta.isFastAndTestimony && (
+                          <span className="text-[11px] font-extrabold uppercase bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 px-2 py-0.5 rounded-full">
+                            Jejum e Testemunho
+                          </span>
+                        )}
                       </div>
-                      <div className="bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/20">
-                        <span className="text-[10px] uppercase font-bold text-on-surface-variant block">Dirigida por</span>
-                        <span className="text-on-surface font-semibold truncate block">{nextSundayAta.conductedBy || 'A definir'}</span>
+                      
+                      <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                        <div className="bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/20">
+                          <span className="text-[10px] uppercase font-bold text-on-surface-variant block">Presidida por</span>
+                          <span className="text-on-surface font-semibold truncate block mt-0.5">{nextSundayAta.presidedBy || 'A definir'}</span>
+                        </div>
+                        <div className="bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/20">
+                          <span className="text-[10px] uppercase font-bold text-on-surface-variant block">Dirigida por</span>
+                          <span className="text-on-surface font-semibold truncate block mt-0.5">{nextSundayAta.conductedBy || 'A definir'}</span>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center justify-between text-xs text-on-surface-variant px-1 pt-0.5">
-                      <span className="flex items-center gap-1.5 truncate">
-                        <MaterialSymbol name="music_note" size={14} className="text-primary" />
-                        {nextSundayAta.openingHymn ? (nextSundayAta.openingHymnNumber ? `Hino ${nextSundayAta.openingHymnNumber}` : nextSundayAta.openingHymn) : 'Hino a definir'}
-                      </span>
-                      <span className="flex items-center gap-1.5 font-medium shrink-0">
-                        <MaterialSymbol name="record_voice_over" size={14} className="text-primary" />
-                        {nextSundayAta.isFastAndTestimony ? 'Testemunhos' : `${nextSundayAta.messages?.length || 0} discursos`}
+                      <div className="flex items-center justify-between text-xs text-on-surface-variant px-1 pt-0.5">
+                        <span className="flex items-center gap-1.5 truncate">
+                          <MaterialSymbol name="music_note" size={16} className="text-primary shrink-0" />
+                          <span className="truncate">
+                            {nextSundayAta.openingHymn ? (nextSundayAta.openingHymnNumber ? `Hino ${nextSundayAta.openingHymnNumber}` : nextSundayAta.openingHymn) : 'Hino a definir'}
+                          </span>
+                        </span>
+                        <span className="flex items-center gap-1.5 font-medium shrink-0 ml-2">
+                          <MaterialSymbol name="record_voice_over" size={16} className="text-primary" />
+                          {nextSundayAta.isFastAndTestimony ? 'Testemunhos' : `${nextSundayAta.messages?.length || 0} discursos`}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-surface-container-low/70 border border-outline-variant/30 rounded-xl p-3.5 flex items-center gap-3 text-on-surface-variant">
+                      <MaterialSymbol name="edit_note" size={22} className="shrink-0 text-primary" />
+                      <span className="text-xs sm:text-sm text-on-surface-variant leading-snug">
+                        Não há ata registrada para o próximo domingo.
                       </span>
                     </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2.5 py-1 text-on-surface-variant">
-                    <MaterialSymbol name="info" size={20} className="shrink-0 text-on-surface-variant" />
-                    <span className="typography-body text-sm text-on-surface-variant">Não há ata registrada para o próximo domingo</span>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-3">
+              <div className="mt-4 pt-3 border-t border-outline-variant/20 flex flex-col sm:flex-row gap-2.5">
                 {nextSundayAta ? (
-                  <PrimaryButton className="w-full sm:flex-1" onClick={() => router.push(`/unidade/atas/${nextSundayAta.id}`)} iconLeft="visibility">
+                  <PrimaryButton 
+                    className="w-full sm:flex-1 justify-center" 
+                    onClick={() => router.push(`/unidade/atas/${nextSundayAta.id}`)} 
+                    iconLeft="visibility"
+                  >
                     Ver ata
                   </PrimaryButton>
                 ) : (
-                  <PrimaryButton className="w-full sm:flex-1" onClick={handleRegistrarAtaClick} iconLeft="add">
+                  <PrimaryButton 
+                    className="w-full sm:flex-1 justify-center" 
+                    onClick={handleRegistrarAtaClick} 
+                    iconLeft="add"
+                  >
                     Registrar ata
                   </PrimaryButton>
                 )}
-                <SecondaryButton className="w-full sm:flex-1" onClick={() => router.push('/unidade/atas')} iconLeft="list">
-                  Ver atas sacramentais
+                <SecondaryButton 
+                  className="w-full sm:flex-1 justify-center" 
+                  onClick={() => router.push('/unidade/atas')} 
+                  iconLeft="list"
+                >
+                  Ver atas
                 </SecondaryButton>
               </div>
-            </div>
-          </Card>
-        </SlideUp>
+            </Card>
+          </SlideUp>
+        </div>
 
-        {/* 3. CARD 2: Acompanhamento da unidade */}
-        <section className="mt-8">
-          <FadeIn delay={0.4}>
-            <SectionHeader title="Acompanhamento da unidade" />
+        {/* 3. Seção: Acompanhamento da Unidade (Grid 3 Colunas no Desktop) */}
+        <section className="mt-3">
+          <FadeIn delay={0.3}>
+            <SectionHeader 
+              title="Acompanhamento da unidade" 
+              description="Identifique pessoas que retornaram ou necessitam de ministração e apoio."
+            />
           </FadeIn>
           
-          <div className="space-y-3">
-            <SlideUp delay={0.5}>
-              <InsightCard
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 mt-3">
+            {/* Card 1: Retornos Observados */}
+            <SlideUp delay={0.35}>
+              <Card
                 isClickable
                 onClick={() => setIsReturnedSheetOpen(true)}
-                intent="success"
-                icon="waving_hand"
-                title="Retornos observados"
-                description="Pessoas que retornaram após 4 ou mais ausências consecutivas."
-                action={<p className="typography-caption font-medium text-on-surface-variant">{data.alerts.returnedRecent} {data.alerts.returnedRecent === 1 ? 'pessoa identificada' : 'pessoas identificadas'}</p>}
-              />
+                className="p-4 sm:p-5 flex flex-col justify-between h-full group hover:border-success/50 transition-colors"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="w-10 h-10 rounded-xl bg-success-container text-success-deep flex items-center justify-center shrink-0 shadow-xs">
+                      <MaterialSymbol name="waving_hand" size={22} />
+                    </div>
+                    <span className="text-xs font-bold text-success-deep bg-success-container/80 px-2.5 py-1 rounded-full">
+                      {data.alerts.returnedRecent} {data.alerts.returnedRecent === 1 ? 'pessoa' : 'pessoas'}
+                    </span>
+                  </div>
+                  <h4 className="text-sm sm:text-base font-bold text-on-surface mb-1">
+                    Retornos observados
+                  </h4>
+                  <p className="text-xs text-on-surface-variant leading-snug">
+                    Pessoas que retornaram após 4 ou mais ausências consecutivas.
+                  </p>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-outline-variant/20 flex items-center justify-between text-xs font-semibold text-success-deep">
+                  <span>Toque para ver lista</span>
+                  <MaterialSymbol name="chevron_right" size={18} className="group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Card>
             </SlideUp>
 
-            <SlideUp delay={0.6}>
-              <InsightCard
+            {/* Card 2: Redução de Participação */}
+            <SlideUp delay={0.4}>
+              <Card
                 isClickable
                 onClick={() => setIsDropSheetOpen(true)}
-                intent="info"
-                icon="trending_down"
-                title="Redução de participação"
-                description="Comparação entre as últimas 4 reuniões concluídas e as 4 reuniões anteriores."
-                action={<p className="typography-caption font-medium text-on-surface-variant">{data.alerts.dropRecent} {data.alerts.dropRecent === 1 ? 'pessoa identificada' : 'pessoas identificadas'}</p>}
-              />
+                className="p-4 sm:p-5 flex flex-col justify-between h-full group hover:border-info/50 transition-colors"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="w-10 h-10 rounded-xl bg-info-container text-info-deep flex items-center justify-center shrink-0 shadow-xs">
+                      <MaterialSymbol name="trending_down" size={22} />
+                    </div>
+                    <span className="text-xs font-bold text-info-deep bg-info-container/80 px-2.5 py-1 rounded-full">
+                      {data.alerts.dropRecent} {data.alerts.dropRecent === 1 ? 'pessoa' : 'pessoas'}
+                    </span>
+                  </div>
+                  <h4 className="text-sm sm:text-base font-bold text-on-surface mb-1">
+                    Redução de participação
+                  </h4>
+                  <p className="text-xs text-on-surface-variant leading-snug">
+                    Comparação entre as últimas 4 reuniões concluídas e as 4 anteriores.
+                  </p>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-outline-variant/20 flex items-center justify-between text-xs font-semibold text-info-deep">
+                  <span>Toque para ver lista</span>
+                  <MaterialSymbol name="chevron_right" size={18} className="group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Card>
             </SlideUp>
 
-            <SlideUp delay={0.7}>
-              <InsightCard
+            {/* Card 3: Sem Presença Recente */}
+            <SlideUp delay={0.45}>
+              <Card
                 isClickable
                 onClick={() => setIsNoRecentSheetOpen(true)}
-                intent="warning"
-                icon="person_off"
-                title="Sem presença recente"
-                description="Pessoas sem registro de presença nas últimas 4 reuniões concluídas em que estavam na lista de frequência."
-                action={<p className="typography-caption font-medium text-on-surface-variant">{data.alerts.noRecentPresence} {data.alerts.noRecentPresence === 1 ? 'pessoa identificada' : 'pessoas identificadas'}</p>}
-              />
+                className="p-4 sm:p-5 flex flex-col justify-between h-full group hover:border-attention/50 transition-colors"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="w-10 h-10 rounded-xl bg-attention-container text-attention-deep flex items-center justify-center shrink-0 shadow-xs">
+                      <MaterialSymbol name="person_off" size={22} />
+                    </div>
+                    <span className="text-xs font-bold text-attention-deep bg-attention-container/80 px-2.5 py-1 rounded-full">
+                      {data.alerts.noRecentPresence} {data.alerts.noRecentPresence === 1 ? 'pessoa' : 'pessoas'}
+                    </span>
+                  </div>
+                  <h4 className="text-sm sm:text-base font-bold text-on-surface mb-1">
+                    Sem presença recente
+                  </h4>
+                  <p className="text-xs text-on-surface-variant leading-snug">
+                    Pessoas sem registro de presença nas últimas 4 reuniões concluídas.
+                  </p>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-outline-variant/20 flex items-center justify-between text-xs font-semibold text-attention-deep">
+                  <span>Toque para ver lista</span>
+                  <MaterialSymbol name="chevron_right" size={18} className="group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Card>
             </SlideUp>
           </div>
         </section>
 
-        {/* 4. Aniversariantes */}
-        <section className="mt-8">
-          <FadeIn delay={0.8}>
-            <SectionHeader title="Próximos aniversariantes" />
+        {/* 4. Seção: Próximos Aniversariantes */}
+        <section className="mt-3">
+          <FadeIn delay={0.5}>
+            <div className="flex items-center justify-between mb-2">
+              <SectionHeader title="Próximos aniversariantes" />
+              <button 
+                type="button"
+                onClick={() => setIsBottomSheetOpen(true)}
+                className="text-xs font-bold text-primary hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg px-2 py-1"
+              >
+                Ver todos
+                <MaterialSymbol name="arrow_forward" size={16} />
+              </button>
+            </div>
           </FadeIn>
-          <SlideUp delay={0.9}>
-            <Card isClickable onClick={() => setIsBottomSheetOpen(true)}>
-              <div className="p-4 md:p-6">
-                <div className="space-y-1 mb-2">
-                  {dashboardBirthdays.length > 0 ? (
-                    dashboardBirthdays.map(m => {
-                      const bDate = getMemberBirthday(m);
-                      const today = new Date();
-                      const tomorrow = new Date(today);
-                      tomorrow.setDate(today.getDate() + 1);
-                      const isToday = bDate.getDate() === today.getDate() && bDate.getMonth() === today.getMonth();
-                      const isTomorrow = bDate.getDate() === tomorrow.getDate() && bDate.getMonth() === tomorrow.getMonth();
-                      const displayDate = isToday ? 'Hoje' : (isTomorrow ? 'Amanhã' : format(bDate, "dd/MM"));
 
-                      return (
-                        <div key={m.id} className="flex justify-between items-center py-1.5 border-b border-outline-variant/30 last:border-0">
-                           <span className="typography-body font-medium text-on-surface truncate pr-2 flex-1">{m.fullName}</span>
-                           <div className="shrink-0 flex justify-center min-w-[70px]">
-                             <StatusChip label={displayDate} variant={isToday ? "info" : "neutral"} className="w-full justify-center" />
-                           </div>
-                        </div>
-                      );
-                    })
-                  ) : (
-                     <p className="typography-body text-on-surface-variant">Nenhum aniversariante.</p>
-                  )}
+          <SlideUp delay={0.55}>
+            <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+              {dashboardBirthdays.length > 0 ? (
+                dashboardBirthdays.map((m) => {
+                  const bDate = getMemberBirthday(m);
+                  const today = new Date();
+                  const tomorrow = new Date(today);
+                  tomorrow.setDate(today.getDate() + 1);
+                  const isToday = bDate.getDate() === today.getDate() && bDate.getMonth() === today.getMonth();
+                  const isTomorrow = bDate.getDate() === tomorrow.getDate() && bDate.getMonth() === tomorrow.getMonth();
+                  const displayDate = isToday ? 'Hoje' : (isTomorrow ? 'Amanhã' : format(bDate, "dd/MM"));
+                  const age = calculateAge(m);
+                  const firstName = m.fullName.split(' ')[0];
+
+                  return (
+                    <MemberListItem
+                      key={m.id}
+                      isGrouped={true}
+                      showChevron={true}
+                      name={m.fullName}
+                      subtitle={age ? `${age} anos` : undefined}
+                      chips={
+                        isToday ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-primary text-on-primary shadow-xs">
+                            <MaterialSymbol name="cake" size={14} />
+                            Hoje
+                          </span>
+                        ) : (
+                          <StatusChip 
+                            label={displayDate} 
+                            variant={isTomorrow ? "info" : "neutral"} 
+                          />
+                        )
+                      }
+                      onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
+                      actions={
+                        <ContactActionButton 
+                          phone={m.phone}
+                          whatsappText={`Olá, ${firstName}! Feliz aniversário! 🎉 Desejo a você um dia muito especial e cheio de bênçãos!`} 
+                        />
+                      }
+                    />
+                  );
+                })
+              ) : (
+                <div className="p-6 text-center text-xs text-on-surface-variant font-medium">
+                  Nenhum aniversariante próximo.
                 </div>
-                {hiddenCount > 0 && (
-                  <p className="typography-caption text-on-surface-variant text-center mt-3">+{hiddenCount} nesta semana</p>
-                )}
-              </div>
-            </Card>
+              )}
+
+              {hiddenCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsBottomSheetOpen(true)}
+                  className="w-full py-3 px-4 text-center text-xs font-bold text-primary hover:bg-surface-container-low transition-colors flex items-center justify-center gap-1"
+                >
+                  +{hiddenCount} {hiddenCount === 1 ? 'outro aniversariante' : 'outros aniversariantes'} nesta semana
+                </button>
+              )}
+            </div>
           </SlideUp>
         </section>
 
       </div>
 
-      {/* Sheets ============================================== */}
+      {/* ============================================================== */}
+      {/* BOTTOM SHEETS PADRONIZADOS (DESIGN SYSTEM APP-FIRST V2)       */}
+      {/* ============================================================== */}
       
-      {/* Bottom Sheet de Aniversariantes */}
+      {/* 1. Bottom Sheet: Aniversariantes */}
       {isBottomSheetOpen && (
-        <AppBottomSheet isOpen={isBottomSheetOpen} onClose={() => setIsBottomSheetOpen(false)} title="Aniversariantes">
-        <div className="mb-2">
-          
-          <div className="flex gap-2 mb-4">
-            <FilterChip 
-              isSelected={birthdayFilter === 'week'} 
-              onClick={() => { setBirthdayFilter('week'); setSelectedMonthOffset(0); }}
-              label="Esta semana"
-            />
-            <FilterChip 
-              isSelected={birthdayFilter === 'month'} 
-              onClick={() => setBirthdayFilter('month')}
-              label="Este mês"
-            />
-          </div>
-
-          {birthdayFilter === 'month' && (
-            <div className="flex justify-center mb-6">
-              <div className="inline-flex items-center justify-between bg-surface border border-outline-variant rounded-full py-1 px-2 h-[40px] w-full max-w-[320px]">
-                <button type="button" className="flex items-center gap-1 px-2 py-1 rounded-full hover:bg-surface-container-high text-on-surface-variant transition-colors disabled:opacity-30 disabled:pointer-events-none" onClick={() => setSelectedMonthOffset(prev => prev - 1)} disabled={selectedMonthOffset <= 0}>
-                  <MaterialSymbol name="chevron_left" size={18} />
-                  <span className="text-sm font-medium select-none">Anterior</span>
-                </button>
-                <span className="text-sm font-medium px-2 capitalize select-none text-on-surface text-center flex-1">
-                  {format(new Date(new Date().getFullYear(), new Date().getMonth() + selectedMonthOffset, 1), "MMMM", { locale: ptBR })}
-                </span>
-                <button type="button" className="flex items-center gap-1 px-2 py-1 rounded-full hover:bg-surface-container-high text-on-surface-variant transition-colors disabled:opacity-30 disabled:pointer-events-none" onClick={() => setSelectedMonthOffset(prev => prev + 1)} disabled={selectedMonthOffset >= 3}>
-                  <span className="text-sm font-medium select-none">Próximo</span>
-                  <MaterialSymbol name="chevron_right" size={18} />
-                </button>
-              </div>
+        <AppBottomSheet 
+          isOpen={isBottomSheetOpen} 
+          onClose={() => setIsBottomSheetOpen(false)} 
+          title="Aniversariantes"
+          subtitle={birthdayFilter === 'week' ? "Comemorações desta semana" : "Comemorações do mês"}
+        >
+          <div className="space-y-4">
+            {/* Segmented Pill Control */}
+            <div className="flex p-1 bg-surface-container-low rounded-xl border border-outline-variant/30 self-start text-xs font-semibold w-fit">
+              <button
+                type="button"
+                onClick={() => { setBirthdayFilter('week'); setSelectedMonthOffset(0); }}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  birthdayFilter === 'week' 
+                    ? "bg-surface text-primary shadow-xs font-bold" 
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                Esta semana
+              </button>
+              <button
+                type="button"
+                onClick={() => setBirthdayFilter('month')}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  birthdayFilter === 'month' 
+                    ? "bg-surface text-primary shadow-xs font-bold" 
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                Este mês
+              </button>
             </div>
-          )}
-          
-          <div className="space-y-1">
+
+            {/* Seletor de Mês */}
+            {birthdayFilter === 'month' && (
+              <div className="flex justify-center py-1">
+                <div className="inline-flex items-center justify-between bg-surface border border-outline-variant/60 rounded-full py-1 px-2 h-[42px] w-full max-w-[320px] shadow-xs">
+                  <button 
+                    type="button" 
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-full hover:bg-surface-container text-on-surface-variant transition-colors disabled:opacity-30 disabled:pointer-events-none text-xs font-bold" 
+                    onClick={() => setSelectedMonthOffset(prev => prev - 1)} 
+                    disabled={selectedMonthOffset <= 0}
+                  >
+                    <MaterialSymbol name="chevron_left" size={18} />
+                    <span>Anterior</span>
+                  </button>
+                  <span className="text-sm font-bold px-2 capitalize select-none text-on-surface text-center flex-1">
+                    {format(new Date(new Date().getFullYear(), new Date().getMonth() + selectedMonthOffset, 1), "MMMM", { locale: ptBR })}
+                  </span>
+                  <button 
+                    type="button" 
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-full hover:bg-surface-container text-on-surface-variant transition-colors disabled:opacity-30 disabled:pointer-events-none text-xs font-bold" 
+                    onClick={() => setSelectedMonthOffset(prev => prev + 1)} 
+                    disabled={selectedMonthOffset >= 3}
+                  >
+                    <span>Próximo</span>
+                    <MaterialSymbol name="chevron_right" size={18} />
+                  </button>
+                </div>
+              </div>
+            )}
+            
+            {/* Grouped Inset List */}
             {displayBirthdays.length > 0 ? (
-              displayBirthdays.map((m, index) => {
-                const bDate = getMemberBirthday(m);
-                const thisYearBDate = new Date(new Date().getFullYear(), bDate.getMonth(), bDate.getDate());
-                const isPast = thisYearBDate < startOfDay(new Date());
-                
-                const prevM = index > 0 ? displayBirthdays[index - 1] : null;
-                const prevBDate = prevM ? getMemberBirthday(prevM) : null;
-                const prevThisYearBDate = prevBDate ? new Date(new Date().getFullYear(), prevBDate.getMonth(), prevBDate.getDate()) : null;
-                const prevIsPast = prevThisYearBDate ? prevThisYearBDate < startOfDay(new Date()) : false;
+              <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+                {displayBirthdays.map((m, index) => {
+                  const bDate = getMemberBirthday(m);
+                  const thisYearBDate = new Date(new Date().getFullYear(), bDate.getMonth(), bDate.getDate());
+                  const isPast = thisYearBDate < startOfDay(new Date());
+                  
+                  const prevM = index > 0 ? displayBirthdays[index - 1] : null;
+                  const prevBDate = prevM ? getMemberBirthday(prevM) : null;
+                  const prevThisYearBDate = prevBDate ? new Date(new Date().getFullYear(), prevBDate.getMonth(), prevBDate.getDate()) : null;
+                  const prevIsPast = prevThisYearBDate ? prevThisYearBDate < startOfDay(new Date()) : false;
 
-                const showDivider = isPast && !prevIsPast && index > 0;
+                  const showPastHeader = isPast && !prevIsPast && index > 0;
+                  const isToday = bDate.getDate() === new Date().getDate() && bDate.getMonth() === new Date().getMonth();
+                  const displayDate = isToday ? 'Hoje' : format(bDate, "dd/MM");
+                  const age = calculateAge(m);
+                  const firstName = m.fullName.split(' ')[0];
 
-                const isToday = bDate.getDate() === new Date().getDate() && bDate.getMonth() === new Date().getMonth();
-                const displayDate = isToday ? 'Hoje' : format(bDate, "dd/MM");
-                const age = calculateAge(m);
-                
-                const firstName = m.fullName.split(' ')[0];
-                const message = encodeURIComponent(`Olá, ${firstName}! Feliz aniversário! 🎉 Desejo a você um dia muito especial e cheio de bênçãos!`);
-
-                return (
-                  <React.Fragment key={m.id}>
-                    {showDivider && <hr className="my-4 border-outline-variant/30" />}
-                    <SlideUp delay={index * 0.05}>
+                  return (
+                    <React.Fragment key={m.id}>
+                      {showPastHeader && (
+                        <div className="bg-surface-container-low px-4 py-2 text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                          Já comemorados este mês
+                        </div>
+                      )}
                       <MemberListItem
+                        isGrouped={true}
+                        showChevron={true}
                         name={m.fullName}
                         subtitle={age ? `${age} anos` : undefined}
-                        chips={isToday ? <StatusChip variant="info" label="Hoje" /> : <StatusChip variant="neutral" label={displayDate} />}
+                        chips={
+                          isToday ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-primary text-on-primary">
+                              <MaterialSymbol name="cake" size={14} />
+                              Hoje
+                            </span>
+                          ) : (
+                            <StatusChip variant={isPast ? "neutral" : "info"} label={displayDate} />
+                          )
+                        }
                         onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
                         actions={
                           <ContactActionButton 
@@ -555,10 +750,10 @@ export default function UnidadeDashboardClient() {
                           />
                         }
                       />
-                    </SlideUp>
-                  </React.Fragment>
-                );
-              })
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             ) : (
               <div className="py-8">
                 <EmptyState 
@@ -569,214 +764,294 @@ export default function UnidadeDashboardClient() {
               </div>
             )}
           </div>
-        </div>
-      </AppBottomSheet>
+        </AppBottomSheet>
       )}
 
-      {/* Main Card Sheet */}
+      {/* 2. Bottom Sheet: Detalhes da Reunião */}
       {isMainCardSheetOpen && (
-        <AppBottomSheet isOpen={isMainCardSheetOpen} onClose={() => setIsMainCardSheetOpen(false)} title="Detalhes da Reunião">
-        <div className="mb-2">
-          
-          {data.lastSession ? (
-            <div className="space-y-4">
-              <div className="flex justify-between items-center bg-surface-container-low p-4 rounded-xl border border-outline-variant/30">
-                <span className="typography-label text-on-surface">Data</span>
-                <div className="flex items-center gap-3">
-                  <span className="typography-label text-primary">{format(parseISO(data.lastSession.date), "dd 'de' MMMM, yyyy", { locale: ptBR })}</span>
-                </div>
-              </div>
-              
-              {data.lastSession.noSacrament ? (
-                <InsightCard
-                  intent="warning"
-                  icon="event_busy"
-                  title="Sem reunião sacramental"
-                  description="Foi registrado que não houve reunião sacramental nesta data."
-                />
-              ) : (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant/30 flex flex-col items-center">
-                    <span className="typography-headline text-on-surface">{data.lastSession.membersPresent}</span>
-                    <span className="typography-caption text-on-surface-variant uppercase mt-1">Membros identificados</span>
+        <AppBottomSheet 
+          isOpen={isMainCardSheetOpen} 
+          onClose={() => setIsMainCardSheetOpen(false)} 
+          title="Detalhes da Reunião"
+          subtitle={data.lastSession ? format(parseISO(data.lastSession.date), "dd 'de' MMMM, yyyy", { locale: ptBR }) : undefined}
+        >
+          <div>
+            {data.lastSession ? (
+              <div className="space-y-4">
+                {/* Resumo Consolidado */}
+                <div className="bg-surface-container-low p-4 sm:p-5 rounded-2xl border border-outline-variant/30 flex items-center justify-between">
+                  <div>
+                    <span className="text-xs uppercase font-bold text-on-surface-variant block tracking-wider">
+                      Participação Consolidada
+                    </span>
+                    <span className="text-3xl font-extrabold text-primary block mt-0.5">
+                      {data.lastSession.total} presentes
+                    </span>
                   </div>
-                  <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant/30 flex flex-col items-center">
-                    <span className="typography-headline text-on-surface">{data.lastSession.visitors}</span>
-                    <span className="typography-caption text-on-surface-variant uppercase mt-1">Visitantes</span>
-                  </div>
-                  <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant/30 flex flex-col items-center">
-                    <span className="typography-headline text-on-surface">{data.lastSession.online || 0}</span>
-                    <span className="typography-caption text-on-surface-variant uppercase mt-1">Transmissão</span>
-                  </div>
-                  <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant/30 flex flex-col items-center">
-                    <span className="typography-headline text-on-surface">{data.lastSession.numeric || 0}</span>
-                    <span className="typography-caption text-on-surface-variant uppercase mt-1">Manual</span>
+                  <div className="w-12 h-12 rounded-2xl bg-primary-container text-on-primary-container flex items-center justify-center">
+                    <MaterialSymbol name="event_available" size={26} />
                   </div>
                 </div>
-              )}
 
-              <div className="flex flex-col sm:flex-row gap-3 mt-4">
-                <SecondaryButton className="w-full sm:flex-1" onClick={() => setIsListaSheetOpen(true)} iconLeft="assignment">
-                  Ver lista
-                </SecondaryButton>
-                <PrimaryButton className="w-full sm:flex-1" onClick={() => router.push(`/unidade/frequencia/${data.lastSession.id}`)} iconLeft="edit">
-                  Editar frequência
-                </PrimaryButton>
-              </div>
-            </div>
-          ) : (
-            <div className="py-8">
-              <EmptyState 
-                icon="event_busy"
-                title="Nenhuma frequência"
-                description="Nenhum registro encontrado para esta unidade."
-                action={
-                  <PrimaryButton className="w-full justify-center" onClick={handleNewFrequencyGuard} iconLeft="checklist">
-                    Registrar frequência agora
+                {data.lastSession.noSacrament ? (
+                  <div className="bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3">
+                    <MaterialSymbol name="event_busy" size={22} className="shrink-0 mt-0.5 text-amber-900 dark:text-amber-200" />
+                    <div>
+                      <h4 className="text-sm font-bold">Sem reunião sacramental</h4>
+                      <p className="text-xs mt-0.5">Foi registrado que não houve reunião sacramental nesta data.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-surface rounded-2xl p-4 border border-outline-variant/30 flex flex-col shadow-xs">
+                      <div className="flex items-center justify-between text-on-surface-variant mb-1">
+                        <span className="text-xs font-semibold">Membros</span>
+                        <MaterialSymbol name="people" size={18} className="text-primary" />
+                      </div>
+                      <span className="text-2xl font-extrabold text-on-surface">{data.lastSession.membersPresent}</span>
+                      <span className="text-[11px] text-on-surface-variant mt-0.5">Na lista nominal</span>
+                    </div>
+
+                    <div className="bg-surface rounded-2xl p-4 border border-outline-variant/30 flex flex-col shadow-xs">
+                      <div className="flex items-center justify-between text-on-surface-variant mb-1">
+                        <span className="text-xs font-semibold">Visitantes</span>
+                        <MaterialSymbol name="person_add" size={18} className="text-primary" />
+                      </div>
+                      <span className="text-2xl font-extrabold text-on-surface">{data.lastSession.visitors}</span>
+                      <span className="text-[11px] text-on-surface-variant mt-0.5">Participantes avulsos</span>
+                    </div>
+
+                    <div className="bg-surface rounded-2xl p-4 border border-outline-variant/30 flex flex-col shadow-xs">
+                      <div className="flex items-center justify-between text-on-surface-variant mb-1">
+                        <span className="text-xs font-semibold">Transmissão</span>
+                        <MaterialSymbol name="videocam" size={18} className="text-primary" />
+                      </div>
+                      <span className="text-2xl font-extrabold text-on-surface">{data.lastSession.online || 0}</span>
+                      <span className="text-[11px] text-on-surface-variant mt-0.5">Participação online</span>
+                    </div>
+
+                    <div className="bg-surface rounded-2xl p-4 border border-outline-variant/30 flex flex-col shadow-xs">
+                      <div className="flex items-center justify-between text-on-surface-variant mb-1">
+                        <span className="text-xs font-semibold">Contagem Manual</span>
+                        <MaterialSymbol name="pin" size={18} className="text-primary" />
+                      </div>
+                      <span className="text-2xl font-extrabold text-on-surface">{data.lastSession.numeric || 0}</span>
+                      <span className="text-[11px] text-on-surface-variant mt-0.5">Registro numérico</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-3 pt-3">
+                  <SecondaryButton 
+                    className="w-full sm:flex-1 justify-center" 
+                    onClick={() => setIsListaSheetOpen(true)} 
+                    iconLeft="assignment"
+                  >
+                    Ver lista de membros
+                  </SecondaryButton>
+                  <PrimaryButton 
+                    className="w-full sm:flex-1 justify-center" 
+                    onClick={() => router.push(`/unidade/frequencia/${data.lastSession.id}`)} 
+                    iconLeft="edit"
+                  >
+                    Editar frequência
                   </PrimaryButton>
-                }
-              />
-            </div>
-          )}
-        </div>
-      </AppBottomSheet>
+                </div>
+              </div>
+            ) : (
+              <div className="py-8">
+                <EmptyState 
+                  icon="event_busy"
+                  title="Nenhuma frequência"
+                  description="Nenhum registro encontrado para esta unidade."
+                  action={
+                    <PrimaryButton className="w-full justify-center" onClick={handleNewFrequencyGuard} iconLeft="checklist">
+                      Registrar frequência agora
+                    </PrimaryButton>
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </AppBottomSheet>
       )}
 
-      {/* Participacao Sheet */}
-
-      {/* 1. Sheet: Retornos observados */}
+      {/* 3. Bottom Sheet: Retornos Observados */}
       {isReturnedSheetOpen && (
-        <AppBottomSheet isOpen={isReturnedSheetOpen} onClose={() => setIsReturnedSheetOpen(false)} title="Retornos observados">
-        <div className="flex flex-col w-full">
-          <p className="typography-body text-on-surface-variant mb-6">
-            Pessoas que retornaram após 4 ou mais ausências consecutivas.
-          </p>
-          <div className="space-y-1">
-            {data.alerts.returnedRecentMembers ? (
-              data.alerts.returnedRecentMembers.length > 0 ? (
-                data.alerts.returnedRecentMembers.map((m: any, index: number) => {
+        <AppBottomSheet 
+          isOpen={isReturnedSheetOpen} 
+          onClose={() => setIsReturnedSheetOpen(false)} 
+          title="Retornos observados"
+          subtitle="Pessoas que retornaram após 4 ou mais ausências consecutivas."
+        >
+          <div>
+            {data.alerts.returnedRecentMembers && data.alerts.returnedRecentMembers.length > 0 ? (
+              <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+                {data.alerts.returnedRecentMembers.map((m: any) => {
                   const firstName = m.fullName.split(' ')[0];
                   return (
-                    <SlideUp delay={index * 0.05} key={m.id}>
-                      <MemberListItem
-                        name={m.fullName}
-                        subtitle={m.lastPresenceDate ? `Última participação: ${format(parseISO(m.lastPresenceDate), 'dd/MM/yyyy')}` : 'Nunca houve presença registrada'}
-                        chips={<StatusChip variant="neutral" label={`Faltou ${m.priorAbsences || 0} ${m.priorAbsences === 1 ? 'domingo consecutivo' : 'domingos consecutivos'} antes de retornar`} />}
-                        onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
-                        actions={
-                          <ContactActionButton 
-                            phone={m.phone} 
-                            whatsappText={`Olá, ${firstName}! Foi muito bom ver você conosco no domingo. Esperamos que tenha se sentido bem-vindo. Como você está?`} 
-                          />
-                        }
-                      />
-                    </SlideUp>
+                    <MemberListItem
+                      key={m.id}
+                      isGrouped={true}
+                      showChevron={true}
+                      name={m.fullName}
+                      subtitle={
+                        <div className="flex flex-col gap-0.5 mt-0.5">
+                          <span className="text-xs font-semibold text-success-deep flex items-center gap-1">
+                            <MaterialSymbol name="check_circle" size={14} className="shrink-0" />
+                            Faltou {m.priorAbsences || 0} {m.priorAbsences === 1 ? 'domingo consecutivo' : 'domingos consecutivos'} antes de retornar
+                          </span>
+                          <span className="text-[12px] text-on-surface-variant font-medium">
+                            {m.lastPresenceDate ? `Última presença: ${format(parseISO(m.lastPresenceDate), 'dd/MM/yyyy')}` : 'Presença confirmada no último domingo'}
+                          </span>
+                        </div>
+                      }
+                      onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
+                      actions={
+                        <ContactActionButton 
+                          phone={m.phone} 
+                          whatsappText={`Olá, ${firstName}! Foi muito bom ver você conosco no domingo. Esperamos que tenha se sentido bem-vindo. Como você está?`} 
+                        />
+                      }
+                    />
                   );
-                })
-              ) : (
-                <div className="py-8">
-                  <EmptyState icon="group" title="Nenhuma pessoa" description="Não há pessoas com este perfil de participação no momento." />
-                </div>
-              )
-            ) : null}
+                })}
+              </div>
+            ) : (
+              <div className="py-8">
+                <EmptyState 
+                  icon="group" 
+                  title="Nenhum retorno recente" 
+                  description="Não há pessoas com este padrão de presença no momento." 
+                />
+              </div>
+            )}
           </div>
-        </div>
-      </AppBottomSheet>
+        </AppBottomSheet>
       )}
 
-      {/* 2. Sheet: Redução de participação */}
+      {/* 4. Bottom Sheet: Redução de Participação */}
       {isDropSheetOpen && (
-        <AppBottomSheet isOpen={isDropSheetOpen} onClose={() => setIsDropSheetOpen(false)} title="Redução de participação">
-        <div className="flex flex-col w-full">
-          <p className="typography-body text-on-surface-variant mb-6">
-            Comparação entre as últimas 4 reuniões concluídas e as 4 reuniões anteriores.
-          </p>
-          <div className="space-y-1">
-            {data.alerts.dropRecentMembers ? (
-              data.alerts.dropRecentMembers.length > 0 ? (
-                data.alerts.dropRecentMembers.map((m: any, index: number) => {
+        <AppBottomSheet 
+          isOpen={isDropSheetOpen} 
+          onClose={() => setIsDropSheetOpen(false)} 
+          title="Redução de participação"
+          subtitle="Comparação entre as últimas 4 reuniões concluídas e as 4 anteriores."
+        >
+          <div>
+            {data.alerts.dropRecentMembers && data.alerts.dropRecentMembers.length > 0 ? (
+              <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+                {data.alerts.dropRecentMembers.map((m: any) => {
                   const firstName = m.fullName.split(' ')[0];
                   return (
-                    <SlideUp delay={index * 0.05} key={m.id}>
-                      <MemberListItem
-                        name={m.fullName}
-                        subtitle={
-                          <div className="flex flex-col gap-0.5 mt-0.5">
-                            <span className="text-on-surface-variant font-medium text-sm">Participação anterior: {m.antesPresentes} de {m.antesSize} reuniões</span>
-                            <span className="text-attention font-medium text-sm">Participação atual: {m.agoraPresentes} de {m.agoraSize} reuniões</span>
+                    <MemberListItem
+                      key={m.id}
+                      isGrouped={true}
+                      showChevron={true}
+                      name={m.fullName}
+                      subtitle={
+                        <div className="flex flex-col gap-1 mt-0.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-semibold text-attention-deep bg-attention-container px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                              <MaterialSymbol name="trending_down" size={14} />
+                              Queda de presença
+                            </span>
+                            <span className="text-xs font-medium text-on-surface-variant">
+                              Anterior: <strong className="text-on-surface">{m.antesPresentes}/{m.antesSize}</strong> → Atual: <strong className="text-attention-deep">{m.agoraPresentes}/{m.agoraSize}</strong>
+                            </span>
                           </div>
-                        }
-                        onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
-                        actions={
-                          <ContactActionButton 
-                            phone={m.phone} 
-                            whatsappText={`Olá, ${firstName}! Como você está? Sentimos sua falta nas últimas reuniões e queríamos saber como você está. Podemos ajudar em algo?`} 
-                          />
-                        }
-                      />
-                    </SlideUp>
+                          <span className="text-[12px] text-on-surface-variant">
+                            Necessita atenção e acompanhamento fraterno
+                          </span>
+                        </div>
+                      }
+                      onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
+                      actions={
+                        <ContactActionButton 
+                          phone={m.phone} 
+                          whatsappText={`Olá, ${firstName}! Como você está? Sentimos sua falta nas últimas reuniões e queríamos saber como você está. Podemos ajudar em algo?`} 
+                        />
+                      }
+                    />
                   );
-                })
-              ) : (
-                <div className="py-8">
-                  <EmptyState icon="group" title="Nenhuma pessoa" description="Não há pessoas com este perfil de participação no momento." />
-                </div>
-              )
-            ) : null}
+                })}
+              </div>
+            ) : (
+              <div className="py-8">
+                <EmptyState 
+                  icon="group" 
+                  title="Nenhuma redução identificada" 
+                  description="A participação dos membros tem se mantido constante no período avaliado." 
+                />
+              </div>
+            )}
           </div>
-        </div>
-      </AppBottomSheet>
+        </AppBottomSheet>
       )}
 
-      {/* 3. Sheet: Sem presença recente */}
+      {/* 5. Bottom Sheet: Sem Presença Recente */}
       {isNoRecentSheetOpen && (
-        <AppBottomSheet isOpen={isNoRecentSheetOpen} onClose={() => setIsNoRecentSheetOpen(false)} title="Sem presença recente">
-        <div className="flex flex-col w-full">
-          <p className="typography-body text-on-surface-variant mb-6">
-            Pessoas sem registro de presença nas últimas 4 reuniões concluídas em que estavam na lista de frequência.
-          </p>
-          <div className="space-y-1">
-            {data.alerts.noRecentPresenceMembers ? (
-              data.alerts.noRecentPresenceMembers.length > 0 ? (
-                data.alerts.noRecentPresenceMembers.map((m: any, index: number) => {
+        <AppBottomSheet 
+          isOpen={isNoRecentSheetOpen} 
+          onClose={() => setIsNoRecentSheetOpen(false)} 
+          title="Sem presença recente"
+          subtitle="Pessoas sem registro de presença nas últimas 4 reuniões concluídas."
+        >
+          <div>
+            {data.alerts.noRecentPresenceMembers && data.alerts.noRecentPresenceMembers.length > 0 ? (
+              <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+                {data.alerts.noRecentPresenceMembers.map((m: any) => {
                   const firstName = m.fullName.split(' ')[0];
                   return (
-                    <SlideUp delay={index * 0.05} key={m.id}>
-                      <MemberListItem
-                        name={m.fullName}
-                        subtitle={
-                          <div className="flex flex-col gap-0.5 mt-0.5">
-                            <span className="text-attention font-medium text-sm">Sem presença há {m.consecutiveAbsences} reuniões</span>
-                            <span className="text-on-surface-variant text-xs">{m.lastPresenceDate ? `Última participação: ${format(parseISO(m.lastPresenceDate), 'dd/MM/yyyy')}` : 'Nunca houve presença registrada'}</span>
-                          </div>
-                        }
-                        onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
-                        actions={
-                          <ContactActionButton 
-                            phone={m.phone} 
-                            whatsappText={`Olá, ${firstName}! Como você está? Sentimos sua falta nas últimas reuniões e queríamos saber como você está. Podemos ajudar em algo?`} 
-                          />
-                        }
-                      />
-                    </SlideUp>
+                    <MemberListItem
+                      key={m.id}
+                      isGrouped={true}
+                      showChevron={true}
+                      name={m.fullName}
+                      subtitle={
+                        <div className="flex flex-col gap-0.5 mt-0.5">
+                          <span className="text-xs font-semibold text-attention-deep flex items-center gap-1">
+                            <MaterialSymbol name="person_off" size={14} className="shrink-0" />
+                            Sem presença há {m.consecutiveAbsences} reuniões
+                          </span>
+                          <span className="text-[12px] text-on-surface-variant font-medium">
+                            {m.lastPresenceDate ? `Última participação: ${format(parseISO(m.lastPresenceDate), 'dd/MM/yyyy')}` : 'Nunca houve presença registrada'}
+                          </span>
+                        </div>
+                      }
+                      onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
+                      actions={
+                        <ContactActionButton 
+                          phone={m.phone} 
+                          whatsappText={`Olá, ${firstName}! Como você está? Sentimos sua falta nas últimas reuniões e queríamos saber como você está. Podemos ajudar em algo?`} 
+                        />
+                      }
+                    />
                   );
-                })
-              ) : (
-                <div className="py-8">
-                  <EmptyState icon="group" title="Nenhuma pessoa" description="Não há pessoas com este perfil de participação no momento." />
-                </div>
-              )
-            ) : null}
+                })}
+              </div>
+            ) : (
+              <div className="py-8">
+                <EmptyState 
+                  icon="group" 
+                  title="Nenhuma ausência recente" 
+                  description="Todos os membros da lista possuem presença recente registrada." 
+                />
+              </div>
+            )}
           </div>
-        </div>
-      </AppBottomSheet>
+        </AppBottomSheet>
       )}
 
-      {/* Bottom Sheet da Lista da Reunião */}
+      {/* 6. Bottom Sheet: Lista de Membros Presentes */}
       {isListaSheetOpen && (
-        <AppBottomSheet isOpen={isListaSheetOpen} onClose={() => setIsListaSheetOpen(false)} title="Membros Presentes">
-        <div>
-          <div className="space-y-1">
+        <AppBottomSheet 
+          isOpen={isListaSheetOpen} 
+          onClose={() => setIsListaSheetOpen(false)} 
+          title="Membros Presentes"
+          subtitle={data.lastSession ? `${format(parseISO(data.lastSession.date), "dd 'de' MMMM", { locale: ptBR })}` : undefined}
+        >
+          <div>
             {(() => {
               if (!user?.unitId || !data.lastSession) {
                 return (
@@ -801,32 +1076,42 @@ export default function UnidadeDashboardClient() {
                   <div className="py-8">
                     <EmptyState 
                       icon="group_off" 
-                      title="Nenhum presente" 
-                      description="Nenhum membro nominal presente registrado nesta reunião." 
+                      title="Nenhum membro nominal" 
+                      description="Não foram registrados membros nominais presentes nesta reunião." 
                     />
                   </div>
                 );
               }
               
-              return presentMembers.map((m, index) => {
-                return (
-                  <SlideUp delay={index * 0.05} key={m.id}>
-                    <MemberListItem
-                      name={m.fullName}
-                      onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
-                      actions={
-                        <ContactActionButton phone={m.phone} />
-                      }
-                    />
-                  </SlideUp>
-                );
-              });
+              return (
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-on-surface-variant px-1">
+                    {presentMembers.length} {presentMembers.length === 1 ? 'membro identificado' : 'membros identificados'}
+                  </div>
+                  <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+                    {presentMembers.map((m) => {
+                      return (
+                        <MemberListItem
+                          key={m.id}
+                          isGrouped={true}
+                          showChevron={true}
+                          name={m.fullName}
+                          onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
+                          actions={
+                            <ContactActionButton phone={m.phone} />
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              );
             })()}
           </div>
-        </div>
-      </AppBottomSheet>
+        </AppBottomSheet>
       )}
 
+      {/* Diálogos modais de suporte */}
       {actionFlow && (
         <FrequencyLaunchDialog
           actionFlow={actionFlow}

@@ -350,7 +350,13 @@ export default function FrequenciaForm() {
   useEffect(() => {
     if (!user?.unitId) return;
 
-    const queryGroupId = searchParams?.get("groupId") || undefined;
+    const isMainExplicit =
+      searchParams?.get("isMain") === "true" ||
+      searchParams?.get("main") === "true" ||
+      searchParams?.get("groupId") === "main";
+
+    const rawGroupId = searchParams?.get("groupId");
+    const queryGroupId = (!isMainExplicit && rawGroupId && rawGroupId !== "main") ? rawGroupId : undefined;
     const editingGroupId = isEditing && sessionId
       ? db.getSessionForUnit(sessionId, user.unitId)?.groupId
       : undefined;
@@ -379,9 +385,12 @@ export default function FrequenciaForm() {
       const queryDate = searchParams?.get("date") || undefined;
       setGroupId(queryGroupId);
       if (!isRetroactive) {
-        const flow = evaluateNewFrequencyFlow(user.unitId, queryGroupId, queryDate);
+        const flowTargetGroup = isMainExplicit ? null : queryGroupId;
+        const flow = evaluateNewFrequencyFlow(user.unitId, flowTargetGroup, queryDate);
         if (flow.type !== "navigate") {
           setInitBlockAction(flow);
+        } else {
+          setInitBlockAction(null);
         }
       }
     }
@@ -473,7 +482,7 @@ export default function FrequenciaForm() {
         router.replace("/unidade/frequencia");
       }
     } else {
-      const queryGroupId = searchParams?.get("groupId") || undefined;
+      const targetLaunchGroupId = (!isMainExplicit && rawGroupId && rawGroupId !== "main") ? rawGroupId : undefined;
       const queryDate = searchParams?.get("date");
       let initialDate: string;
       if (queryDate) {
@@ -484,7 +493,7 @@ export default function FrequenciaForm() {
         const nextAvailable = getNextAvailableSundayFromToday(
           user.unitId,
           today,
-          queryGroupId
+          targetLaunchGroupId
         );
         initialDate = formatLocalDate(nextAvailable);
 
@@ -506,9 +515,9 @@ export default function FrequenciaForm() {
       const members = db
         .getMembersForUnitAtDate(user.unitId, initialDate)
         .filter((m) => m.participatesInAttendance);
-      const sorted = sortMembersForCallList(members, queryGroupId);
+      const sorted = sortMembersForCallList(members, targetLaunchGroupId);
       setActiveMembers(sorted);
-      setAllUnitMembers(sortMembersForCallList(db.getMembersForUnitAtDate(user.unitId, initialDate), queryGroupId));
+      setAllUnitMembers(sortMembersForCallList(db.getMembersForUnitAtDate(user.unitId, initialDate), targetLaunchGroupId));
     }
 
     setLoading(false);
