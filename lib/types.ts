@@ -259,6 +259,8 @@ export interface UnitCalling {
   title: string;
   memberId?: string;
   memberName?: string;
+  memberUnitId?: string;
+  memberUnitName?: string;
   dateAssigned?: string;
   order?: number;
   isCustom?: boolean;    // true se adicionado pelo líder ou marcado como (Chamado Personalizado)
@@ -396,9 +398,14 @@ export interface CouncilCallingAction {
   id?: string;
   personName: string;
   callingName: string;
+  gender?: 'M' | 'F';
   type: 'unit' | 'stake';
   unitId?: string;
   unitName?: string;
+  responsibleLeaderId?: string;
+  responsibleLeaderName?: string;
+  targetUnitIds?: string[];
+  targetUnitNames?: string[];
 }
 
 export interface CouncilMeetingScheduleItem {
@@ -414,6 +421,7 @@ export interface CouncilMeetingScheduleItem {
 export interface StakeCouncilRegularSchedule {
   stakeId: string;
   items: CouncilMeetingScheduleItem[];
+  defaultOnlineUrl?: string;
   updatedAt?: string;
 }
 
@@ -445,6 +453,10 @@ export interface StakeCouncilMeeting {
   minuteTopics?: CouncilMeetingTopicItem[];
   callingsSustained?: CouncilCallingAction[];
   callingsReleased?: CouncilCallingAction[];
+  releasesNote?: string;
+  sustainingsNote?: string;
+  simplifiedAffairs?: boolean;
+  announcements?: string[];
   conclusions?: string;
 }
 
@@ -486,11 +498,28 @@ export interface StakeConference {
   stakeId: string;
   title: string;
   year: number;
+  month?: number; // 5 (Maio) ou 11 (Novembro)
   semester?: 'first' | 'second';
   theme?: string;
   scripture?: string;
   presidingAuthority?: string;
+  presidingAuthorityRole?: string;
+  isPlanned?: boolean;
+  unitColors?: Record<string, string>; // unitId -> cor do adesivo (ex: 'Azul', 'Verde', 'Amarelo')
   status: StakeConferenceStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnitConference {
+  id: string;
+  stakeId: string;
+  unitId: string;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:mm
+  customLocation?: string;
+  customOnlineUrl?: string;
+  notes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -500,9 +529,20 @@ export type StakeConferenceSessionType =
   | 'youth_session'
   | 'leadership_session'
   | 'adult_session'
-  | 'general_session';
+  | 'general_session'
+  | 'custom';
 
-
+export interface StakeConferenceSessionHymn {
+  id: string;
+  sessionId: string;
+  type: 'opening' | 'sacrament' | 'intermediate' | 'closing' | 'special';
+  hymnNumber?: number;
+  hymnTitle: string;
+  hymnId?: string;
+  performerType: 'congregation' | 'choir' | 'solo';
+  performerName?: string;
+  order: number;
+}
 
 export interface StakeConferenceContent {
   id: string;
@@ -522,10 +562,42 @@ export interface StakeConferenceSessionSpeaker {
   name: string;
   role?: string;
   memberId?: string;
+  topic?: string;
   order: number;
   removed?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MelchizedekOrdinationCandidate {
+  id: string;
+  name: string;
+  office: 'elder' | 'high_priest' | string;
+  unitName?: string;
+  sustained?: boolean;
+}
+
+export interface StakeOfficerSustaining {
+  id: string;
+  name: string;
+  calling: string;
+  sustained?: boolean;
+}
+
+export interface StakeOfficerRelease {
+  id: string;
+  name: string;
+  calling: string;
+  voteOfThanks?: boolean;
+}
+
+export interface StakeConferenceSpeakerItem {
+  id: string;
+  name: string;
+  role?: string;
+  topic?: string;
+  expectedTime?: string;
+  block?: 'first' | 'second';
 }
 
 export interface StakeConferenceSession {
@@ -538,9 +610,50 @@ export interface StakeConferenceSession {
   location?: string;
   onlineUrl?: string;
   presidingAuthority?: string;
+  presidingAuthorityRole?: string;
+  conductingLeader?: string;
+  conductingLeaderRole?: string;
   theme?: string;
   scripture?: string;
   description?: string;
+  responsibleOrganizations?: string[]; // Para atividade de abertura (ex: Rapazes, Moças)
+  activityTheme?: string;
+
+  // Ata canônica da Sessão da Conferência da Estaca:
+  preludeMusic?: string; // Prelúdio
+  chorister?: string; // Regente
+  organist?: string; // Pianista / Organista
+  signLanguageInterpreter?: string; // Intérprete de sinais (LIBRAS)
+  
+  // Abertura
+  welcomeAndAnnouncements?: string;
+  openingHymnTitle?: string;
+  openingHymnNumber?: number;
+  openingPrayer?: string;
+
+  // Assuntos da Estaca / Apoios e Ordenações
+  hasStakeAffairs?: boolean;
+  generalOfficersSustained?: boolean; // Apoio às Autoridades Gerais e Setentas de Área
+  stakeOfficersSustained?: boolean; // Apoio aos Oficiais da Estaca
+  melchizedekOrdinations?: MelchizedekOrdinationCandidate[]; // Apoios para o Sacerdócio de Melquisedeque (Élderes e Sumos Sacerdotes)
+  stakeReleases?: StakeOfficerRelease[]; // Desobrigações e votos de agradecimento
+  stakeSustainings?: StakeOfficerSustaining[]; // Novos chamados apoiados na estaca
+
+  // Mensagens do Evangelho e Música
+  speakersList?: StakeConferenceSpeakerItem[]; // Oradores organizados
+  intermediateHymnTitle?: string;
+  intermediateHymnNumber?: number;
+  intermediateHymnType?: 'congregation' | 'choir' | 'special';
+  intermediatePerformer?: string; // Coral ou Solista (ex: Coral da Estaca)
+
+  // Encerramento
+  closingHymnTitle?: string; // Último hino
+  closingHymnNumber?: number;
+  closingPrayer?: string; // Oração de encerramento
+  postludeMusic?: string; // Pós-lúdio
+
+  minuteNotes?: string; // Ata/observações livres da reunião
+  hymns?: StakeConferenceSessionHymn[];
   createdAt: string;
   updatedAt: string;
 }
@@ -550,8 +663,10 @@ export interface ConferenceAssignment {
   conferenceId: string;
   /** Referência administrativa ao líder designado quando disponível. */
   leaderId?: string;
+  leaderIds?: string[];
   /** Nome do líder designado para exibição. */
   leaderName?: string;
+  leaderNames?: string[];
   /** Unidade relacionada à responsabilidade, quando aplicável. */
   unitId?: string;
   /** Tipo da responsabilidade administrativa (recepção, transmissão etc.). */
@@ -565,8 +680,9 @@ export interface ConferenceAssignment {
 export interface StakeConferenceTransmissionUnit {
   id: string;
   conferenceId: string;
-  sessionId: string;
+  sessionId?: string;
   unitId: string;
+  isTransmission: boolean; // true = capela própria por transmissão, false = presencial na sede da estaca
   responsibleLeaderId?: string;
   responsibleLeaderName?: string;
   createdAt: string;
@@ -590,6 +706,8 @@ export interface StakeSpeakingProgram {
   status: StakeScheduleStatus;
   topics?: StakeScheduleTopic[];
   generalNotes?: string;
+  specialType?: 'none' | 'general_conference' | 'stake_conference' | 'custom';
+  specialDescription?: string;
   createdAt: string;
   updatedAt: string;
   publishedAt?: string;
@@ -604,8 +722,10 @@ export interface StakeSpeakingAssignment {
   speakerLeaderId?: string;
   speakerMemberId?: string;
   speakerName?: string;
+  speakerRole?: string;
   assignmentNotes?: string;
   status: 'scheduled' | 'completed' | 'canceled';
+  isWardConference?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -632,6 +752,61 @@ export interface MissionaryCoordinationStatus {
   updatedAt: string;
 }
 
+export interface MissionaryMeetingParticipant {
+  memberId?: string;
+  name: string;
+  callingTitle?: string;
+  present: boolean;
+}
+
+export interface MissionaryCoordinationAction {
+  id: string;
+  stakeId: string;
+  unitId: string;
+  meetingId?: string; // Reunião de origem
+  what: string;       // Ação combinada
+  who: string;        // Responsável
+  whoId?: string;
+  how?: string;       // Forma de realização
+  when: string;       // Prazo (ISO ou textual)
+  whoFollowsUp?: string; // Quem acompanha
+  relatedPersonId?: string;
+  relatedPersonName?: string;
+  relatedCategory?: 'amigo' | 'novo_membro' | 'retornando' | 'geral';
+  status: 'planned' | 'in_progress' | 'completed' | 'reviewed' | 'cancelled';
+  outcome?: 'achieved' | 'needs_follow_up' | 'change_approach';
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+export interface MissionaryPersonDiscussion {
+  personId: string;
+  personName: string;
+  category: 'amigo' | 'novo_membro' | 'retornando';
+  answers: Record<string, string>; // Pergunta -> Resposta rápida selecionada
+  actionsCreatedIds?: string[];
+  notes?: string;
+}
+
+export interface MissionaryGeneralTopics {
+  progressReportUpdated?: 'sim' | 'nao' | 'nao_se_aplica';
+  newReferrals?: 'sim' | 'nao';
+  newReferralsDetail?: string;
+  convertReferral?: 'sim' | 'nao';
+  convertReferralDetail?: string;
+  visitingOpportunities?: 'sim' | 'nao';
+  visitingOpportunitiesDetail?: string;
+  youthInvolvement?: 'sim' | 'nao';
+  youthInvolvementDetail?: string;
+  wardCouncilMatters?: 'sim' | 'nao';
+  wardCouncilMattersDetail?: string;
+  stakeSupportNeeded?: 'sim' | 'nao';
+  stakeSupportNeededDetail?: string;
+  fiveNamesInitiative?: 'em_andamento' | 'pausada' | 'nao_utilizada';
+}
+
 /**
  * Entidade de registro individual de reunião de coordenação missionária (preparada para Supabase).
  */
@@ -652,6 +827,25 @@ export interface MissionaryCoordinationMeeting {
   createdBy?: string;
   createdAt: string;
   updatedAt?: string;
+
+  // Campos da Reunião Guiada
+  isDraft?: boolean;
+  participants?: MissionaryMeetingParticipant[];
+  reviewedActionUpdates?: Array<{
+    actionId: string;
+    status: MissionaryCoordinationAction['status'];
+    outcome?: MissionaryCoordinationAction['outcome'];
+    notes?: string;
+  }>;
+  discussions?: MissionaryPersonDiscussion[];
+  generalTopics?: MissionaryGeneralTopics;
+  newActionItemIds?: string[];
+  summarySnapshot?: {
+    totalDiscussed: number;
+    actionsPlanned: number;
+    actionsReviewed: number;
+    pendingActionsCount: number;
+  };
 }
 
 export interface SacramentalMeetingRecord {

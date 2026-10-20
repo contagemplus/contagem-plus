@@ -55,21 +55,30 @@ const DEFAULT_NAVIGATION_CARDS: StakeSumoNavigationCard[] = [
   },
   {
     id: 'escalas',
-    title: 'Escalas',
-    description: 'Escala de discursos de 4º Domingo.',
+    title: 'Oradores de 4° domingo',
+    description: 'Escala e temas de discursos de 4º Domingo nas unidades.',
     icon: 'record_voice_over',
     href: '/estaca/sumo/escalas',
-    available: false,
-    statusBadge: 'Em breve',
+    available: true,
+    statusBadge: 'Acessar',
   },
   {
     id: 'conferencias',
-    title: 'Conferências',
-    description: 'Planejamento e histórico das conferências.',
+    title: 'Conferências da Estaca',
+    description: 'Planejamento e histórico das conferências da Estaca.',
     icon: 'diversity_3',
     href: '/estaca/sumo/conferencias',
-    available: false,
-    statusBadge: 'Em breve',
+    available: true,
+    statusBadge: 'Acessar',
+  },
+  {
+    id: 'conferencias-unidades',
+    title: 'Conferências das Unidades',
+    description: 'Datas, horários e liderança das conferências das alas e ramos.',
+    icon: 'event',
+    href: '/estaca/sumo/conferencias-unidades',
+    available: true,
+    statusBadge: 'Acessar',
   },
   {
     id: 'guia',
@@ -79,15 +88,6 @@ const DEFAULT_NAVIGATION_CARDS: StakeSumoNavigationCard[] = [
     href: '/estaca/sumo/guia-atuacao',
     available: true,
     statusBadge: 'Acessar',
-  },
-  {
-    id: 'recursos',
-    title: 'Recursos',
-    description: 'Guias e referências administrativas.',
-    icon: 'menu_book',
-    href: '/estaca/sumo/recursos',
-    available: false,
-    statusBadge: 'Em breve',
   },
 ];
 
@@ -166,7 +166,7 @@ export default function SumoPage() {
     <div className="space-y-6 sm:space-y-8" id="stake-conselho-container">
       {/* 1. Cabeçalho Institucional */}
       <header className="space-y-1.5" id="stake-conselho-header">
-        <p className="text-sm font-medium text-primary">{stake?.name || 'Estaca Contagem'}</p>
+        <span className="sr-only">{stake?.name || 'Estaca Contagem'}</span>
         <h1 className="text-2xl sm:text-3xl font-bold text-management tracking-tight">
           Conselho da Estaca
         </h1>
@@ -175,29 +175,127 @@ export default function SumoPage() {
         </p>
       </header>
 
-      {/* 2. Reunião do Sumo Conselho (SEMPRE EXIBIDO) e Mordomias */}
-      <section aria-label="Eventos e Acompanhamento" className="space-y-4" id="stake-sumo-smart-cards">
-        <div className={`grid grid-cols-1 ${myAssignments ? 'lg:grid-cols-2' : ''} gap-4`}>
-          {/* Card: Reunião do Sumo Conselho (área toda clicável quando agendada, ou estado vazio com ação clara) */}
+      {/* 2. Cards Principais: Reunião do Sumo Conselho e Coordenação Missionária (Fixos no topo em 2 colunas) */}
+      <section aria-label="Acompanhamento e Reuniões" className="space-y-4" id="stake-sumo-main-cards">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+          {/* Card 1: Reunião do Sumo Conselho */}
           {nextMeeting ? (
-            <Card
-              id="smart-card-next-meeting"
-              isClickable
-              onClick={() => setSelectedMeetingDetailsOpen(true)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setSelectedMeetingDetailsOpen(true);
-                }
-              }}
-              className="p-5 sm:p-6 border border-management/20 hover:border-management bg-surface-container-lowest flex flex-col justify-between gap-4 cursor-pointer transition group"
+            <Link
+              href="/estaca/sumo/reunioes"
+              className="block no-underline group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl"
             >
-              <div className="space-y-3.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <div className="w-10 h-10 rounded-xl bg-management/10 text-management flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-management/15 transition-colors">
+              <Card
+                id="smart-card-next-meeting"
+                className="p-4 sm:p-5 border border-management/30 hover:border-management bg-surface-container-lowest rounded-2xl transition-all group h-full flex flex-col justify-between cursor-pointer space-y-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <div className="w-10 h-10 rounded-full bg-management/10 text-management flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-management/15 transition-colors">
+                        <MaterialSymbol name="calendar_month" size={22} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-bold text-on-surface text-base sm:text-lg tracking-tight group-hover:text-management transition-colors">
+                          Reunião do Sumo Conselho
+                        </h3>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-management">
+                          Próxima reunião
+                        </p>
+
+                        {/* Informações: Data, Horário e Formato */}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs sm:text-sm text-on-surface-variant">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface">
+                            <MaterialSymbol name="calendar_today" size={16} className="text-management" />
+                            <span>{nextMeeting.displayDate}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface">
+                            <MaterialSymbol name="schedule" size={16} className="text-management" />
+                            <span>{nextMeeting.time || '06:30'}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface">
+                            <MaterialSymbol
+                              name={nextMeeting.format === 'online' ? 'videocam' : 'location_on'}
+                              size={16}
+                              className="text-management"
+                            />
+                            <span>{nextMeeting.formatLabel || (nextMeeting.format === 'online' ? 'Online' : 'Presencial')}</span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Botão Copiar compacto alinhado no canto superior direito */}
+                    <div className="shrink-0 self-start">
+                      <button
+                        type="button"
+                        onClick={handleCopyCouncilMeeting}
+                        title="Copiar mensagem da reunião para WhatsApp"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border transition shadow-2xs active:scale-95 cursor-pointer ${
+                          copiedMeeting
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-surface-container-low hover:bg-surface-container text-management border-outline-variant/30 hover:border-management/40'
+                        }`}
+                      >
+                        <MaterialSymbol
+                          name={copiedMeeting ? 'check' : 'content_copy'}
+                          size={15}
+                          className={copiedMeeting ? 'text-emerald-600' : 'text-management'}
+                        />
+                        <span>{copiedMeeting ? 'Mensagem copiada' : 'Copiar'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Assuntos da reunião */}
+                  <div className="space-y-1.5 pt-1">
+                    <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">
+                      Assuntos da reunião
+                    </span>
+                    {nextMeeting.agendaTopics && nextMeeting.agendaTopics.length > 0 ? (
+                      <ul className="space-y-1">
+                        {nextMeeting.agendaTopics.slice(0, 3).map((topic, idx) => (
+                          <li
+                            key={idx}
+                            className="text-xs sm:text-sm text-on-surface flex items-start gap-2 bg-surface-container-low/60 p-2 rounded-lg"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-management mt-1.5 shrink-0" />
+                            <span className="line-clamp-2">{topic}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-on-surface-variant italic bg-surface-container-low/40 p-2 rounded-lg">
+                        Pauta em elaboração pela Presidência da Estaca.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Rodapé alinhado com seta */}
+                <div className="pt-2 border-t border-outline-variant/20 flex items-center justify-between text-xs">
+                  <span className="text-xs text-on-surface-variant">
+                    {nextMeeting.statusLabel || 'Agendada'}
+                  </span>
+                  <MaterialSymbol
+                    name="arrow_forward"
+                    size={16}
+                    className="text-management group-hover:translate-x-1 transition-transform shrink-0"
+                  />
+                </div>
+              </Card>
+            </Link>
+          ) : (
+            <Link
+              href="/estaca/sumo/reunioes"
+              className="block no-underline group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl"
+            >
+              <Card
+                id="smart-card-next-meeting-empty"
+                className="p-4 sm:p-5 border border-management/30 hover:border-management bg-surface-container-lowest rounded-2xl transition-all group h-full flex flex-col justify-between cursor-pointer space-y-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-full bg-management/10 text-management flex items-center justify-center shrink-0 mt-0.5">
                       <MaterialSymbol name="calendar_month" size={22} />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
@@ -207,191 +305,87 @@ export default function SumoPage() {
                       <p className="text-xs font-semibold uppercase tracking-wider text-management">
                         Próxima reunião
                       </p>
-
-                      {/* Informações: Data, Horário e Formato */}
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs sm:text-sm text-on-surface-variant">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface">
-                          <MaterialSymbol name="calendar_today" size={16} className="text-management" />
-                          <span>{nextMeeting.displayDate}</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface">
-                          <MaterialSymbol name="schedule" size={16} className="text-management" />
-                          <span>{nextMeeting.time || '06:30'}</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface">
-                          <MaterialSymbol
-                            name={nextMeeting.format === 'online' ? 'videocam' : 'location_on'}
-                            size={16}
-                            className="text-management"
-                          />
-                          <span>{nextMeeting.formatLabel || (nextMeeting.format === 'online' ? 'Online' : 'Presencial')}</span>
-                        </span>
-                      </div>
+                      <p className="text-sm text-on-surface-variant pt-0.5">
+                        Nenhuma reunião programada
+                      </p>
                     </div>
-                  </div>
-
-                  {/* Botão Copiar compacto alinhado no canto superior direito */}
-                  <div className="shrink-0 self-start">
-                    <button
-                      type="button"
-                      onClick={handleCopyCouncilMeeting}
-                      title="Copiar mensagem da reunião para WhatsApp"
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border transition shadow-2xs active:scale-95 cursor-pointer ${
-                        copiedMeeting
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-surface-container-low hover:bg-surface-container text-management border-outline-variant/30 hover:border-management/40'
-                      }`}
-                    >
-                      <MaterialSymbol
-                        name={copiedMeeting ? 'check' : 'content_copy'}
-                        size={15}
-                        className={copiedMeeting ? 'text-emerald-600' : 'text-management'}
-                      />
-                      <span>{copiedMeeting ? 'Mensagem copiada' : 'Copiar'}</span>
-                    </button>
                   </div>
                 </div>
 
-                {/* Assuntos da reunião */}
-                <div className="space-y-1.5 pt-1">
-                  <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">
-                    Assuntos da reunião
+                <div className="pt-2 border-t border-outline-variant/20 flex items-center justify-between text-xs">
+                  <span className="text-xs text-on-surface-variant">
+                    Conselho da Estaca
                   </span>
-                  {nextMeeting.agendaTopics && nextMeeting.agendaTopics.length > 0 ? (
-                    <ul className="space-y-1">
-                      {nextMeeting.agendaTopics.slice(0, 3).map((topic, idx) => (
-                        <li
-                          key={idx}
-                          className="text-xs sm:text-sm text-on-surface flex items-start gap-2 bg-surface-container-low/60 p-2 rounded-lg"
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-management mt-1.5 shrink-0" />
-                          <span className="line-clamp-2">{topic}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-on-surface-variant italic bg-surface-container-low/40 p-2 rounded-lg">
-                      Pauta em elaboração pela Presidência da Estaca.
-                    </p>
-                  )}
+                  <MaterialSymbol
+                    name="arrow_forward"
+                    size={16}
+                    className="text-management group-hover:translate-x-1 transition-transform shrink-0"
+                  />
                 </div>
-              </div>
-
-              {/* Rodapé com indicação clara à direita */}
-              <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-end text-xs">
-                <span className="font-semibold text-management flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                  Visualizar detalhes →
-                </span>
-              </div>
-            </Card>
-          ) : (
-            <Card
-              id="smart-card-next-meeting-empty"
-              className="p-5 sm:p-6 border border-management/20 bg-surface-container-lowest flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-3.5">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-management/10 text-management flex items-center justify-center shrink-0 mt-0.5">
-                    <MaterialSymbol name="calendar_month" size={22} />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <h3 className="font-bold text-on-surface text-base sm:text-lg tracking-tight">
-                      Reunião do Sumo Conselho
-                    </h3>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-management">
-                      Próxima reunião
-                    </p>
-                    <p className="text-sm text-on-surface-variant pt-0.5">
-                      Nenhuma reunião programada
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between gap-3">
-                <span className="text-xs text-on-surface-variant">
-                  Conselho da Estaca
-                </span>
-                <Link href="/estaca/sumo/reunioes?create=true" className="no-underline">
-                  <PrimaryButton iconLeft="add" className="text-xs">
-                    Programar reunião
-                  </PrimaryButton>
-                </Link>
-              </div>
-            </Card>
+              </Card>
+            </Link>
           )}
 
-          {/* Smart Card: Minhas Mordomias (Condicional para líderes com atribuição) */}
-          {myAssignments && (
-            <Card
-              id="smart-card-my-assignments"
-              className="p-5 sm:p-6 border border-outline-variant/30 bg-surface-container-lowest flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-primary-container/50 text-primary flex items-center justify-center shrink-0">
-                    <MaterialSymbol name="task_alt" size={20} />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-on-surface text-base">
-                      Minhas Mordomias
-                    </h3>
-                    <p className="text-xs text-on-surface-variant">
-                      Responsabilidades de {myAssignments.memberName}
-                    </p>
-                  </div>
-                </div>
+          {/* Card 2: Coordenação Missionária (Fixo ao lado da Reunião do Sumo) */}
+          <MissionaryCoordinationHomeCard stakeId={stake.id} />
+        </div>
 
-                <div className="space-y-2 pt-1">
-                  {myAssignments.assignments.map(a => (
-                    <div
-                      key={a.id}
-                      className="bg-surface-container-low/60 p-2.5 rounded-lg space-y-1"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs sm:text-sm font-semibold text-on-surface">
-                          {a.title}
-                        </span>
-                        <span className="text-[10px] font-medium text-on-surface-variant px-2 py-0.5 bg-surface-container rounded-full">
-                          {a.responsibilityType}
-                        </span>
-                      </div>
-                      {a.relatedUnitNames.length > 0 && (
-                        <p className="text-xs text-on-surface-variant">
-                          Unidades: {a.relatedUnitNames.join(', ')}
-                        </p>
-                      )}
+        {/* Minhas Mordomias (Se houver para o usuário conectado, exibido de forma complementar) */}
+        {myAssignments && (
+          <Card
+            id="smart-card-my-assignments"
+            className="p-4 sm:p-5 border border-outline-variant/30 bg-surface-container-lowest rounded-2xl flex flex-col justify-between gap-3"
+          >
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-primary-container/50 text-primary flex items-center justify-center shrink-0">
+                  <MaterialSymbol name="task_alt" size={20} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-on-surface text-base">
+                    Minhas Mordomias
+                  </h3>
+                  <p className="text-xs text-on-surface-variant">
+                    Responsabilidades de {myAssignments.memberName}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                {myAssignments.assignments.map(a => (
+                  <div
+                    key={a.id}
+                    className="bg-surface-container-low/60 p-2.5 rounded-lg space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs sm:text-sm font-semibold text-on-surface">
+                        {a.title}
+                      </span>
+                      <span className="text-[10px] font-medium text-on-surface-variant px-2 py-0.5 bg-surface-container rounded-full">
+                        {a.responsibilityType}
+                      </span>
                     </div>
-                  ))}
-                </div>
+                    {a.relatedUnitNames.length > 0 && (
+                      <p className="text-xs text-on-surface-variant">
+                        Unidades: {a.relatedUnitNames.join(', ')}
+                      </p>
+                    )}
+                  </div>
+                ))}
               </div>
+            </div>
 
-              <div className="pt-2 border-t border-outline-variant/20">
-                <span className="text-xs text-on-surface-variant">
-                  {myAssignments.assignments.length} designação(ões) ativa(s)
-                </span>
-              </div>
-            </Card>
-          )}
-        </div>
+            <div className="pt-2 border-t border-outline-variant/20">
+              <span className="text-xs text-on-surface-variant">
+                {myAssignments.assignments.length} designação(ões) ativa(s)
+              </span>
+            </div>
+          </Card>
+        )}
       </section>
 
-      {/* Card: Coordenação Missionária (Painel de acompanhamento mensal) */}
-      <section aria-label="Coordenação Missionária" className="space-y-3">
-        <MissionaryCoordinationHomeCard stakeId={stake.id} />
-      </section>
-
-      {/* 4. Cards Principais de Navegação (6 Cards Oficiais) */}
-      <section aria-label="Navegação administrativa do CONSELHO" className="space-y-3" id="stake-sumo-navigation">
-        <div>
-          <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-on-surface-variant">
-            Navegação do CONSELHO
-          </h2>
-          <p className="text-xs text-on-surface-variant mt-0.5">
-            Estrutura administrativa da liderança e deliberações da Estaca
-          </p>
-        </div>
-
+      {/* 3. Cards de Navegação da Estaca */}
+      <section aria-label="Navegação da Estaca" id="stake-sumo-navigation">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {navigationCards.map(card => {
             const cardContent = (
@@ -407,7 +401,7 @@ export default function SumoPage() {
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                         card.available
                           ? 'bg-management/10 text-management group-hover:bg-management/20'
                           : 'bg-surface-container-high text-on-surface-variant group-hover:bg-surface-container-highest'
@@ -416,15 +410,11 @@ export default function SumoPage() {
                       <MaterialSymbol name={card.icon} size={22} />
                     </div>
 
-                    <span
-                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border whitespace-nowrap ${
-                        card.available
-                          ? 'text-management bg-management/10 border-management/20'
-                          : 'text-on-surface-variant/80 bg-surface-container-low border-outline-variant/30'
-                      }`}
-                    >
-                      {card.statusBadge}
-                    </span>
+                    {!card.available && (
+                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border whitespace-nowrap text-on-surface-variant/80 bg-surface-container-low border-outline-variant/30">
+                        {card.statusBadge}
+                      </span>
+                    )}
                   </div>
 
                   <div className="space-y-1">
@@ -444,14 +434,8 @@ export default function SumoPage() {
                 </div>
 
                 <div className="pt-3 mt-2 border-t border-outline-variant/15 flex items-center justify-between text-xs">
-                  <span
-                    className={
-                      card.available
-                        ? 'font-medium text-management'
-                        : 'text-on-surface-variant/70'
-                    }
-                  >
-                    {card.available ? 'Abrir painel' : 'Módulo planejado'}
+                  <span className="text-on-surface-variant/70">
+                    {!card.available ? 'Módulo planejado' : ''}
                   </span>
                   <MaterialSymbol
                     name="arrow_forward"
@@ -497,30 +481,7 @@ export default function SumoPage() {
       </section>
 
 
-      {/* Smart Card: Próxima Conferência da Estaca */}
-      {upcomingConference && (
-        <section aria-label="Próxima Conferência da Estaca" className="space-y-3">
-          <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-on-surface-variant">
-            Próxima Conferência da Estaca
-          </h2>
-          <Link href={`/estaca/sumo/conferencias/${upcomingConference.id}`} className="block no-underline">
-            <Card className="p-5 border border-management/20 bg-surface-container-lowest flex gap-4 items-start">
-              <div className="w-10 h-10 rounded-xl bg-management/10 text-management flex items-center justify-center shrink-0">
-                <MaterialSymbol name="diversity_3" size={22} />
-              </div>
-              <div className="space-y-1">
-                <h3 className="font-bold text-on-surface">{upcomingConference.title}</h3>
-                {upcomingConference.date && (
-                  <p className="text-sm text-on-surface-variant">{upcomingConference.date}</p>
-                )}
-                {upcomingConference.theme && (
-                  <p className="text-sm text-on-surface-variant">Tema: {upcomingConference.theme}</p>
-                )}
-              </div>
-            </Card>
-          </Link>
-        </section>
-      )}
+
 
       {/* Diálogo de Detalhes da Próxima Reunião */}
       {nextMeeting && selectedMeetingDetailsOpen && (

@@ -16,7 +16,7 @@ export function ManagedUnitOverview({ details, onEdit, onInactivate, onReactivat
   return (
     <Card className="p-4 sm:p-6 space-y-5 border border-outline-variant/30">
       <div className="flex items-start gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-container text-primary">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-container text-primary">
           <UnitIcon size={22} />
         </span>
         <div className="min-w-0 flex-1">

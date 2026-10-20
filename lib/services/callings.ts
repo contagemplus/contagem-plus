@@ -662,7 +662,7 @@ export function groupCallingsByOrganization(callings: UnitCalling[]): CallingGro
 export function ensureMembrosDoSumoGroup(leadership: LeadershipGroup[], unitId?: string): LeadershipGroup[] {
   const list = [...leadership];
   const sumoIndex = list.findIndex(g => {
-    const n = g.groupName.trim().toLowerCase();
+    const n = (g.groupName || (g as any).name || '').trim().toLowerCase();
     return n === 'membros do sumo' || n === 'membros do sumo conselho' || n === 'sumo conselho';
   });
 

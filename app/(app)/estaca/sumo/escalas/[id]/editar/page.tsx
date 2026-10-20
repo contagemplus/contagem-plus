@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Card, PrimaryButton, Input, TextArea, toast } from '@/components/design-system';
+import { BackButton, Card, PrimaryButton, Input, TextArea, toast } from '@/components/design-system';
 import { getStakeScheduleUnits, getUnitGroupsForSchedule, addStakeSpeakingAssignmentForStake } from '@/lib/services/stake-schedules';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
 import { getStakeSpeakingScheduleDetails, updateStakeSpeakingProgram, publishStakeSpeakingProgram } from '@/lib/services/stake-schedules';
@@ -20,8 +20,10 @@ export default function EditSchedulePage() {
 
   if (!details || !stake) {
     return (
-      <div className="space-y-4">
-        <Link href="/estaca/sumo/escalas" className="text-sm">← Voltar para escalas</Link>
+      <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+        <div className="pt-1">
+          <BackButton href="/estaca/sumo/escalas" />
+        </div>
         <Card className="p-6 text-on-surface">
           <h1 className="text-xl font-semibold">Programação não encontrada</h1>
           <p className="mt-2 text-on-surface-variant">A programação solicitada para edição não foi encontrada ou não pertence a esta estaca.</p>
@@ -56,10 +58,12 @@ export default function EditSchedulePage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+      <div className="pt-1">
+        <BackButton href={`/estaca/sumo/escalas/${params.id}`} />
+      </div>
       <header>
-        <Link href={`/estaca/sumo/escalas/${params.id}`}>← Voltar</Link>
-        <h1 className="text-2xl font-bold mt-3">Editar escala de 4º Domingo</h1>
+        <h1 className="text-2xl font-bold mt-1 text-on-surface">Editar escala de 4º Domingo</h1>
       </header>
       <Card className="p-4 space-y-4">
         <Input label="Data" value={date} onChange={(e: any) => setDate(e.target.value)} />

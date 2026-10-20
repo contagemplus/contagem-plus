@@ -13,6 +13,7 @@ import {
   SecondaryButton,
   MaterialSymbol,
   ConfirmDialog,
+  BackButton,
   toast,
 } from "@/components/design-system";
 import { db } from "@/lib/storage";
@@ -425,16 +426,8 @@ export default function EditarUsuarioPage() {
   return (
     <div className="space-y-6 max-w-3xl mx-auto pb-16">
       {/* Navegação Superior */}
-      <div className="space-y-1">
-        <button
-          type="button"
-          onClick={handleBack}
-          className="inline-flex items-center gap-1.5 text-sm text-on-surface-variant hover:text-on-surface mb-1 transition-colors font-medium cursor-pointer"
-          id="btn-voltar-editar"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar</span>
-        </button>
+      <div className="space-y-3 pt-1">
+        <BackButton href="/estaca/gestao/contas" />
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface" id="title-editar-usuario">
           Editar Usuário Existente
         </h1>

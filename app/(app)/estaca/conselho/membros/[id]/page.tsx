@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { BackButton } from '@/components/design-system';
 import { notFound } from 'next/navigation';
 import { CouncilMemberProfile } from '@/components/stake/council/council-member-profile';
 import { CouncilMemberLeadershipProfileCard } from '@/components/stake/council/council-member-leadership-profile-card';
@@ -8,9 +8,13 @@ export default async function ConselhoMembroPerfil({ params }: { params: Promise
  const {id}=await params;
  const member=getCouncilMemberResponsibilities().find(m=>m.id===id);
  if(!member) return notFound();
- return <div className="space-y-6">
-  <Link href="/estaca/conselho/membros" className="text-sm font-semibold text-primary">Voltar para membros</Link>
-  <CouncilMemberLeadershipProfileCard member={member}/>
-  <CouncilMemberProfile member={member}/>
- </div>;
+ return (
+  <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+    <div className="pt-1">
+      <BackButton href="/estaca/conselho/membros" />
+    </div>
+    <CouncilMemberLeadershipProfileCard member={member}/>
+    <CouncilMemberProfile member={member}/>
+  </div>
+ );
 }

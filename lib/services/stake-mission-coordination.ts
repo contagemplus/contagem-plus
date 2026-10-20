@@ -188,27 +188,88 @@ export interface UnitMissionaryLeaderInfo {
  */
 export function getUnitMissionaryLeader(unitId: string): UnitMissionaryLeaderInfo | null {
   const profile = db.getUnitProfile(unitId);
-  if (!profile || !profile.leadership) return null;
+  const members = db.getMembers(unitId);
 
-  for (const group of profile.leadership) {
-    for (const pos of group.positions || []) {
-      const titleLower = (pos.title || '').toLowerCase();
-      if (
-        titleLower.includes('missionár') ||
-        titleLower.includes('missionar') ||
-        titleLower.includes('obra missionária') ||
-        titleLower.includes('obra missionaria')
-      ) {
-        if (pos.name || pos.phone || pos.nameSnapshot) {
-          const rawPhone = pos.phone || pos.phoneSnapshot || '';
-          const digits = rawPhone.replace(/\D/g, '');
-          return {
-            name: pos.name || pos.nameSnapshot || 'Líder da Obra Missionária',
-            phone: rawPhone || undefined,
-            cleanPhone: digits.length >= 10 ? digits : undefined,
-            title: pos.title || 'Líder da Obra Missionária',
-          };
+  // 1. Verificar em profile.leadership
+  if (profile && profile.leadership) {
+    for (const group of profile.leadership) {
+      for (const pos of group.positions || []) {
+        const titleLower = (pos.title || '').toLowerCase();
+        if (
+          titleLower.includes('missionár') ||
+          titleLower.includes('missionar') ||
+          titleLower.includes('obra missionária') ||
+          titleLower.includes('obra missionaria')
+        ) {
+          const leaderName = pos.name || pos.nameSnapshot;
+          if (leaderName) {
+            let rawPhone = pos.phone || pos.phoneSnapshot || '';
+            if (!rawPhone) {
+              const matchedMember = members.find(
+                m => m.fullName.trim().toLowerCase() === leaderName.trim().toLowerCase()
+              );
+              if (matchedMember?.phone) {
+                rawPhone = matchedMember.phone;
+              }
+            }
+            const digits = rawPhone.replace(/\D/g, '');
+            const cleanPhone =
+              digits.length >= 10
+                ? digits.startsWith('55') && (digits.length === 12 || digits.length === 13)
+                  ? digits.slice(2)
+                  : digits
+                : undefined;
+            return {
+              name: leaderName,
+              phone: rawPhone || undefined,
+              cleanPhone,
+              title: pos.title || 'Líder da Obra Missionária',
+            };
+          }
         }
+      }
+    }
+  }
+
+  // 2. Verificar em db.getUnitCallings
+  const callings = db.getUnitCallings(unitId);
+  for (const calling of callings) {
+    const titleLower = (calling.title || '').toLowerCase();
+    const orgLower = (calling.organization || '').toLowerCase();
+    if (
+      titleLower.includes('missionár') ||
+      titleLower.includes('missionar') ||
+      titleLower.includes('obra missionária') ||
+      titleLower.includes('obra missionaria') ||
+      orgLower.includes('missionár') ||
+      orgLower.includes('missionar')
+    ) {
+      const leaderName = calling.memberName;
+      if (leaderName || calling.memberId) {
+        let rawPhone = '';
+        if (calling.memberId) {
+          const m = db.getMember(calling.memberId);
+          if (m?.phone) rawPhone = m.phone;
+        }
+        if (!rawPhone && leaderName) {
+          const m = members.find(
+            mem => mem.fullName.trim().toLowerCase() === leaderName.trim().toLowerCase()
+          );
+          if (m?.phone) rawPhone = m.phone;
+        }
+        const digits = rawPhone.replace(/\D/g, '');
+        const cleanPhone =
+          digits.length >= 10
+            ? digits.startsWith('55') && (digits.length === 12 || digits.length === 13)
+              ? digits.slice(2)
+              : digits
+            : undefined;
+        return {
+          name: leaderName || 'Líder da Obra Missionária',
+          phone: rawPhone || undefined,
+          cleanPhone,
+          title: calling.title || 'Líder da Obra Missionária',
+        };
       }
     }
   }

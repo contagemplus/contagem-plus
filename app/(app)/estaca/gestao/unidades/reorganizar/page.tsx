@@ -12,6 +12,7 @@ import {
   Input,
   Select,
   ConfirmDialog,
+  BackButton,
   toast,
 } from "@/components/design-system";
 import { useStakeScope } from "@/components/stake/management/stake-scope-provider";
@@ -413,15 +414,8 @@ export default function ReorganizarUnidadesPage() {
       />
 
       {/* Cabeçalho */}
-      <div className="space-y-1">
-        <Link
-          href="/estaca/gestao/unidades"
-          className="inline-flex items-center gap-1.5 text-sm text-on-surface-variant hover:text-on-surface mb-1 transition-colors font-medium"
-          id="link-voltar-unidades"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar para Unidades da Estaca</span>
-        </Link>
+      <div className="space-y-3 pt-1">
+        <BackButton href="/estaca/gestao/unidades" />
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1

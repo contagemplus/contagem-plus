@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  BackButton,
   Card,
   ConfirmDialog,
   EmptyState,
@@ -13,32 +15,18 @@ import {
 } from '@/components/design-system';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
 import { useAuth } from '@/components/auth-provider';
-import { CouncilMeetingList } from '@/components/stake/council/council-meeting-list';
-import { CouncilRegularScheduleCard } from '@/components/stake/council/council-regular-schedule-card';
+import { CouncilHeaderScheduleWidget } from '@/components/stake/council/council-header-schedule-widget';
 import { CouncilNextMeetingCard } from '@/components/stake/council/council-next-meeting-card';
-import dynamic from 'next/dynamic';
-import type { CouncilMeetingInitialFormData } from '@/components/stake/council/council-meeting-create-modal';
-
-const CouncilMeetingCreateModal = dynamic(
-  () => import('@/components/stake/council/council-meeting-create-modal').then((mod) => mod.CouncilMeetingCreateModal),
-  { ssr: false }
-);
-
-const CouncilMeetingMinuteEditor = dynamic(
-  () => import('@/components/stake/council/council-meeting-minute-editor').then((mod) => mod.CouncilMeetingMinuteEditor),
-  { ssr: false }
-);
-import type { StakeCouncilMeeting } from '@/lib/types';
+import { CouncilMeetingList } from '@/components/stake/council/council-meeting-list';
+import type { Member, StakeCouncilMeeting } from '@/lib/types';
+import { db } from '@/lib/storage';
 import {
   cancelStakeCouncilMeeting,
   canManageCouncilMeetings,
   completeStakeCouncilMeeting,
-  createStakeCouncilMeeting,
+  deleteStakeCouncilMeeting,
   getCouncilPotentialAttendees,
-  getStakeCouncilMeeting,
   getStakeCouncilMeetingOverview,
-  updateStakeCouncilMeeting,
-  type UpdateStakeCouncilMeetingInput,
 } from '@/lib/services/stake-council';
 
 function useSafeAuth() {
@@ -49,22 +37,34 @@ function useSafeAuth() {
   }
 }
 
+function useSafeRouter() {
+  try {
+    return useRouter();
+  } catch {
+    return { push: () => {}, replace: () => {}, back: () => {} };
+  }
+}
+
+function useSafeSearchParams() {
+  try {
+    return useSearchParams();
+  } catch {
+    return { get: () => null };
+  }
+}
+
 export default function StakeCouncilMeetingsPage() {
+  const router = useSafeRouter();
+  const searchParams = useSafeSearchParams();
   const { stake, units } = useStakeScope();
   const { user } = useSafeAuth();
+  const stakeId = stake?.id || 's1';
 
   const [mounted, setMounted] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  const refresh = () => setRefreshKey(v => v + 1);
+  const refresh = useCallback(() => setRefreshKey((v) => v + 1), []);
 
-  // Estados de modais
-  const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [editingMeetingInitial, setEditingMeetingInitial] = useState<Partial<CouncilMeetingInitialFormData> | null>(null);
-
-  const [minuteEditorMeeting, setMinuteEditorMeeting] = useState<StakeCouncilMeeting | null>(null);
-  const [isSavingMinute, setIsSavingMinute] = useState(false);
-  const [isSavingCreate, setIsSavingCreate] = useState(false);
-
+  // Confirmações
   const [pendingCompletion, setPendingCompletion] = useState<StakeCouncilMeeting | null>(null);
   const [pendingCancellation, setPendingCancellation] = useState<StakeCouncilMeeting | null>(null);
 
@@ -76,27 +76,25 @@ export default function StakeCouncilMeetingsPage() {
     setMounted(true);
   }, []);
 
-  // Abrir editor de ata ou modal de criação automaticamente se query params estiverem presentes
+  // Monitora query params legados para redirecionar para as novas rotas dedicadas
   useEffect(() => {
-    if (!mounted || !stake?.id || typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const minuteMeetingId = params.get('minuteMeetingId');
+    if (!mounted || !stakeId || typeof window === 'undefined') return;
+    const minuteMeetingId = searchParams.get('minuteMeetingId');
     if (minuteMeetingId) {
-      const targetMeeting = getStakeCouncilMeeting(stake.id, minuteMeetingId);
-      if (targetMeeting) {
-        setMinuteEditorMeeting(targetMeeting);
-      }
+      router.push(`/estaca/sumo/reunioes/${minuteMeetingId}`);
+      return;
     }
-    const create = params.get('create');
+    const create = searchParams.get('create');
     if (create === 'true') {
-      setEditingMeetingInitial(null);
-      setCreateModalOpen(true);
+      router.push('/estaca/sumo/reunioes/nova');
+      return;
     }
-  }, [mounted, stake?.id]);
+  }, [mounted, stakeId, searchParams, router]);
 
+  // Carrega visão geral das reuniões
   const overview = useMemo(() => {
     void refreshKey;
-    if (!mounted || !stake.id) {
+    if (!mounted || !stakeId) {
       return {
         upcomingMeetings: [],
         completedMeetings: [],
@@ -104,152 +102,36 @@ export default function StakeCouncilMeetingsPage() {
         nextMeeting: undefined,
       };
     }
-    return getStakeCouncilMeetingOverview(stake.id);
-  }, [mounted, stake.id, refreshKey]);
+    return getStakeCouncilMeetingOverview(stakeId);
+  }, [mounted, stakeId, refreshKey]);
 
-  const canManage = mounted ? (user ? canManageCouncilMeetings(user, stake.id) : true) : true;
+  const canManage = mounted ? (user ? canManageCouncilMeetings(user, stakeId) : true) : true;
 
   // Mapa de nomes de participantes para exibição no histórico
   const attendeeNamesMap = useMemo(() => {
-    if (!mounted || !stake.id) return {};
-    const attendees = getCouncilPotentialAttendees(stake.id);
+    if (!mounted || !stakeId) return {};
+    const attendees = getCouncilPotentialAttendees(stakeId);
     const map: Record<string, string> = {};
     for (const item of attendees) {
       map[item.memberId] = item.name;
     }
     return map;
-  }, [mounted, stake.id]);
+  }, [mounted, stakeId]);
 
-  // Abertura do modal de criação inicial
-  const handleOpenCreateModal = () => {
-    setEditingMeetingInitial(null);
-    setCreateModalOpen(true);
-  };
-
-  // Abertura da edição de dados básicos/programação da reunião agendada
-  const handleEditScheduledMeeting = (meeting: StakeCouncilMeeting) => {
-    setEditingMeetingInitial({
-      meetingId: meeting.id,
-      date: meeting.date,
-      time: meeting.time || '',
-      format: meeting.meetingFormat || (meeting.onlineUrl && !meeting.location ? 'online' : 'in_person'),
-      location: meeting.location || '',
-      onlineUrl: meeting.onlineUrl || '',
-      topics: meeting.agendaTopics || [],
-    });
-    setCreateModalOpen(true);
-  };
-
-  // Salvamento do formulário de criação/edição inicial
-  const handleSaveInitialMeeting = (data: CouncilMeetingInitialFormData) => {
-    setIsSavingCreate(true);
-    try {
-      if (data.meetingId) {
-        updateStakeCouncilMeeting(stake.id, data.meetingId, {
-          date: data.date,
-          time: data.time,
-          location: data.location,
-          onlineUrl: data.onlineUrl,
-          meetingFormat: data.format,
-          agendaTopics: data.topics,
-        });
-        toast.success('Pauta da reunião atualizada com sucesso.');
-      } else {
-        createStakeCouncilMeeting(stake.id, {
-          date: data.date,
-          time: data.time,
-          location: data.location,
-          onlineUrl: data.onlineUrl,
-          meetingFormat: data.format,
-          agendaTopics: data.topics,
-          status: 'scheduled',
-        });
-        toast.success('Reunião do Sumo Conselho agendada.');
-      }
-      setCreateModalOpen(false);
-      setEditingMeetingInitial(null);
-      refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Não foi possível salvar a reunião.');
-    } finally {
-      setIsSavingCreate(false);
-    }
-  };
-
-  // Abertura do editor da ata completa
-  const handleOpenMinute = (meeting: StakeCouncilMeeting) => {
-    setMinuteEditorMeeting(meeting);
-  };
-
-  // Salvamento da ata completa
-  const handleSaveMinute = (meetingId: string, changes: UpdateStakeCouncilMeetingInput) => {
-    setIsSavingMinute(true);
-    try {
-      updateStakeCouncilMeeting(stake.id, meetingId, changes);
-      toast.success('Ata do Sumo Conselho salva com sucesso.');
-      setMinuteEditorMeeting(null);
-      refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Não foi possível salvar a ata.');
-    } finally {
-      setIsSavingMinute(false);
-    }
-  };
-
-  const completeMeeting = () => {
-    if (!pendingCompletion) return;
-    try {
-      completeStakeCouncilMeeting(stake.id, pendingCompletion.id);
-      setPendingCompletion(null);
-      refresh();
-      toast.success('Reunião concluída e mantida no histórico institucional.');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Não foi possível concluir a reunião.');
-    }
-  };
-
-  const cancelMeeting = () => {
-    if (!pendingCancellation) return;
-    try {
-      cancelStakeCouncilMeeting(stake.id, pendingCancellation.id);
-      setPendingCancellation(null);
-      refresh();
-      toast.success('Reunião cancelada e preservada no histórico.');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Não foi possível cancelar a reunião.');
-    }
-  };
-
+  // Anos disponíveis para filtro
   const availableYears = useMemo(() => {
     const years = new Set<string>();
-    const currentYear = new Date().getFullYear().toString();
-    years.add(currentYear);
     for (const m of overview.completedMeetings) {
       if (m.date) {
-        years.add(m.date.slice(0, 4));
+        const y = m.date.slice(0, 4);
+        if (y) years.add(y);
       }
     }
-    return Array.from(years).sort((a, b) => b.localeCompare(a));
+    return Array.from(years).sort().reverse();
   }, [overview.completedMeetings]);
 
-  const monthOptions = [
-    { value: 'all', label: 'Mês' },
-    { value: '01', label: 'Janeiro' },
-    { value: '02', label: 'Fevereiro' },
-    { value: '03', label: 'Março' },
-    { value: '04', label: 'Abril' },
-    { value: '05', label: 'Maio' },
-    { value: '06', label: 'Junho' },
-    { value: '07', label: 'Julho' },
-    { value: '08', label: 'Agosto' },
-    { value: '09', label: 'Setembro' },
-    { value: '10', label: 'Outubro' },
-    { value: '11', label: 'Novembro' },
-    { value: '12', label: 'Dezembro' },
-  ];
-
   const filteredCompletedMeetings = useMemo(() => {
-    return overview.completedMeetings.filter(m => {
+    return overview.completedMeetings.filter((m) => {
       if (!m.date) return false;
       const [year, month] = m.date.split('-');
       if (selectedYear !== 'all' && year !== selectedYear) return false;
@@ -261,73 +143,114 @@ export default function StakeCouncilMeetingsPage() {
   const nextMeeting = overview.nextMeeting;
   const otherUpcomingMeetings = useMemo(() => {
     return nextMeeting
-      ? overview.upcomingMeetings.filter(m => m.id !== nextMeeting.id)
+      ? overview.upcomingMeetings.filter((m) => m.id !== nextMeeting.id)
       : overview.upcomingMeetings;
   }, [nextMeeting, overview.upcomingMeetings]);
 
+  // Navegação para criação em página separada
+  const handleOpenCreatePage = () => {
+    router.push('/estaca/sumo/reunioes/nova');
+  };
+
+  // Navegação para edição em página separada
+  const handleEditMeeting = (m: StakeCouncilMeeting) => {
+    router.push(`/estaca/sumo/reunioes/${m.id}/editar`);
+  };
+
+  // Navegação para ata interativa em página separada
+  const handleOpenMinute = (m: StakeCouncilMeeting) => {
+    router.push(`/estaca/sumo/reunioes/${m.id}`);
+  };
+
+  // Concluir reunião
+  const handleConfirmComplete = () => {
+    if (!pendingCompletion) return;
+    try {
+      completeStakeCouncilMeeting(stakeId, pendingCompletion.id);
+      toast.success('Reunião concluída e arquivada com sucesso.');
+      setPendingCompletion(null);
+      refresh();
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao concluir reunião.');
+    }
+  };
+
+  // Cancelar reunião
+  const handleConfirmCancel = () => {
+    if (!pendingCancellation) return;
+    try {
+      cancelStakeCouncilMeeting(stakeId, pendingCancellation.id);
+      toast.info('Reunião cancelada preservando histórico.');
+      setPendingCancellation(null);
+      refresh();
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao cancelar reunião.');
+    }
+  };
+
   return (
-    <div className="space-y-6 sm:space-y-8">
-      {/* Cabeçalho da página */}
-      <header className="space-y-4">
-        <Link
-          href="/estaca/sumo"
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl text-sm font-semibold text-management hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <MaterialSymbol name="arrow_back" size={19} />
-          Voltar
-        </Link>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1.5">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-management">
+    <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+      {/* Cabeçalho Top App-First */}
+      <div className="space-y-3 pt-1">
+        <BackButton href="/estaca/sumo" />
+
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">
               Reuniões do Sumo Conselho
             </h1>
-            <p className="text-sm sm:text-base text-on-surface-variant">
-              Agenda, atas e histórico das reuniões
+            <p className="text-xs sm:text-sm text-on-surface-variant font-medium mt-1">
+              Planejamento de pautas, atas interativas de púlpito e deliberações do Sumo Conselho da Estaca.
             </p>
           </div>
+
           {canManage && (
-            <div className="w-full sm:w-auto flex justify-center sm:justify-end">
+            <div className="shrink-0 w-full sm:w-auto">
               <PrimaryButton
                 iconLeft="add"
-                onClick={handleOpenCreateModal}
-                className="w-full sm:w-auto min-w-[170px] justify-center"
+                onClick={handleOpenCreatePage}
+                className="w-full sm:w-auto min-h-[44px] justify-center px-5 shadow-xs"
               >
-                Nova reunião
+                Nova Ata / Reunião
               </PrimaryButton>
             </div>
           )}
         </div>
-      </header>
+      </div>
 
-      {/* 1. HIERARQUIA: Programação fixa das reuniões do Sumo Conselho (sempre visível) */}
-      <section aria-label="Programação das reuniões">
-        <CouncilRegularScheduleCard
-          stakeId={stake.id}
+      {/* 1. HORÁRIOS PADRÕES POR DOMINGO E LINK DE TRANSMISSÃO PADRÃO (SINGELO) */}
+      <section aria-label="Programação padrão e link de transmissão">
+        <CouncilHeaderScheduleWidget
+          stakeId={stakeId}
           canEdit={canManage}
-          onUpdated={() => refresh()}
         />
       </section>
 
-      {/* 2. HIERARQUIA: Próxima reunião (principal ponto de acesso) */}
-      <section aria-label="Próxima reunião" className="space-y-3">
+      {/* 2. PRÓXIMA REUNIÃO EM DESTAQUE */}
+      <section aria-label="Próxima reunião" className="space-y-2.5">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-primary" />
+          Próxima Reunião
+        </h2>
+
         {!mounted ? (
-          <Card className="p-5 text-sm text-on-surface-variant">Carregando agenda...</Card>
+          <Card className="p-4 text-xs text-on-surface-variant">Carregando...</Card>
         ) : nextMeeting ? (
           <CouncilNextMeetingCard
             meeting={nextMeeting}
             canManage={canManage}
-            onEdit={handleEditScheduledMeeting}
+            onEdit={handleEditMeeting}
             onOpenMinute={handleOpenMinute}
           />
         ) : (
           <EmptyState
             icon="event_available"
-            title="Nenhuma reunião agendada"
-            description="Quando uma reunião for agendada, ela aparecerá aqui com sua pauta e link/local."
+            title="Nenhuma reunião agendada no momento"
+            description="Crie uma nova ata para agendar a próxima reunião do Sumo Conselho."
             action={
               canManage ? (
-                <PrimaryButton iconLeft="add" onClick={handleOpenCreateModal}>
-                  Agendar reunião
+                <PrimaryButton iconLeft="add" onClick={handleOpenCreatePage}>
+                  Criar Ata da Reunião
                 </PrimaryButton>
               ) : undefined
             }
@@ -335,139 +258,107 @@ export default function StakeCouncilMeetingsPage() {
         )}
       </section>
 
-      {/* Reuniões agendadas adicionais (caso haja mais de uma no futuro além da próxima) */}
+      {/* 3. OUTRAS REUNIÕES AGENDADAS FUTURAS */}
       {mounted && otherUpcomingMeetings.length > 0 && (
-        <section aria-label="Outras reuniões agendadas" className="space-y-3 pt-2">
+        <section aria-label="Outras reuniões agendadas" className="space-y-2.5 pt-2">
           <CouncilMeetingList
-            title="Outras reuniões agendadas"
+            title="Outras Reuniões Agendadas"
             meetings={otherUpcomingMeetings}
-            emptyTitle="Nenhuma outra reunião agendada"
-            emptyDescription="Não há reuniões futuras além da próxima reunião em destaque."
             operational
             canManage={canManage}
-            onEdit={handleEditScheduledMeeting}
+            onEdit={handleEditMeeting}
             onOpenMinute={handleOpenMinute}
-            onComplete={setPendingCompletion}
-            onCancel={setPendingCancellation}
+            onComplete={(m) => setPendingCompletion(m)}
+            onCancel={(m) => setPendingCancellation(m)}
+            attendeeNamesMap={attendeeNamesMap}
+            units={units}
           />
         </section>
       )}
 
-      {/* 3. HIERARQUIA: Histórico das reuniões (concluídas, com atas expansíveis) */}
-      {mounted && (
-        <section aria-label="Histórico das reuniões" className="space-y-4 pt-2">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold text-on-surface">Histórico das reuniões</h2>
-              <p className="text-xs text-on-surface-variant">Atas, deliberações e memórias anteriores</p>
-            </div>
-
-            {/* Filtros: Ano e Mês */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-36">
-                <Select
-                  value={selectedYear}
-                  onChange={e => setSelectedYear(e.target.value)}
-                  options={[
-                    { value: 'all', label: 'Ano' },
-                    ...availableYears.map(y => ({ value: y, label: y })),
-                  ]}
-                />
-              </div>
-              <div className="w-44">
-                <Select
-                  value={selectedMonth}
-                  onChange={e => setSelectedMonth(e.target.value)}
-                  options={monthOptions}
-                />
-              </div>
-            </div>
+      {/* 4. HISTÓRICO DE REUNIÕES REALIZADAS */}
+      <section aria-label="Histórico de reuniões" className="space-y-3 pt-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+              <MaterialSymbol name="history" size={16} className="text-management" />
+              Histórico de Reuniões Realizadas ({filteredCompletedMeetings.length})
+            </h2>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              Arquivo oficial de atas passadas e registros litúrgicos da Estaca.
+            </p>
           </div>
 
-          <CouncilMeetingList
-            title=""
-            meetings={filteredCompletedMeetings}
-            emptyTitle="Nenhuma reunião concluída no período"
-            emptyDescription="Não há reuniões concluídas registradas para os filtros selecionados."
-            canManage={canManage}
-            onOpenMinute={handleOpenMinute}
-            attendeeNamesMap={attendeeNamesMap}
-          />
-        </section>
-      )}
-
-      {/* Reuniões canceladas (exibição discreta apenas quando existirem) */}
-      {mounted && overview.canceledMeetings.length > 0 && (
-        <section aria-label="Reuniões canceladas" className="pt-2">
-          <details className="group rounded-xl border border-outline-variant/30 overflow-hidden bg-surface-container-lowest">
-            <summary className="p-3.5 sm:p-4 cursor-pointer hover:bg-surface-container-low/40 transition flex items-center justify-between gap-2 list-none select-none [&::-webkit-details-marker]:hidden">
-              <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
-                <MaterialSymbol name="cancel" size={16} className="text-on-surface-variant" />
-                Reuniões canceladas ({overview.canceledMeetings.length})
-              </span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface-container text-on-surface-variant transition-transform duration-200 group-open:rotate-180">
-                <MaterialSymbol name="expand_more" size={18} />
-              </span>
-            </summary>
-            <div className="p-4 border-t border-outline-variant/30">
-              <CouncilMeetingList
-                title="Canceladas"
-                meetings={overview.canceledMeetings}
-                emptyTitle="Nenhuma reunião cancelada"
-                emptyDescription="Reuniões canceladas são preservadas e aparecerão aqui."
+          {/* Filtros de Ano e Mês */}
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {availableYears.length > 0 && (
+              <Select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(e.target.value)}
+                options={[
+                  { label: 'Todos os anos', value: 'all' },
+                  ...availableYears.map((y) => ({ label: y, value: y })),
+                ]}
+                className="w-32 text-xs"
               />
-            </div>
-          </details>
-        </section>
-      )}
+            )}
 
-      {/* ALTERAÇÃO 3: Modal de Criação / Edição inicial da reunião */}
-      {createModalOpen && (
-        <CouncilMeetingCreateModal
-          isOpen={createModalOpen}
-          onClose={() => {
-            setCreateModalOpen(false);
-            setEditingMeetingInitial(null);
-          }}
-          onSave={handleSaveInitialMeeting}
-          isLoading={isSavingCreate}
-          initialData={editingMeetingInitial}
-        />
-      )}
+            <Select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              options={[
+                { label: 'Todos os meses', value: 'all' },
+                { label: 'Janeiro', value: '01' },
+                { label: 'Fevereiro', value: '02' },
+                { label: 'Março', value: '03' },
+                { label: 'Abril', value: '04' },
+                { label: 'Maio', value: '05' },
+                { label: 'Junho', value: '06' },
+                { label: 'Julho', value: '07' },
+                { label: 'Agosto', value: '08' },
+                { label: 'Setembro', value: '09' },
+                { label: 'Outubro', value: '10' },
+                { label: 'Novembro', value: '11' },
+                { label: 'Dezembro', value: '12' },
+              ]}
+              className="w-36 text-xs"
+            />
+          </div>
+        </div>
 
-      {/* ALTERAÇÕES 4, 5 e 6: Editor completo de Ata, Chamados e Participantes */}
-      {minuteEditorMeeting !== null && (
-        <CouncilMeetingMinuteEditor
-          stakeId={stake.id}
-          meeting={minuteEditorMeeting}
+        <CouncilMeetingList
+          title="Histórico de Reuniões"
+          meetings={filteredCompletedMeetings}
+          emptyTitle="Nenhuma reunião concluída encontrada"
+          emptyDescription="As atas finalizadas aparecerão aqui com todos os registros e presenças."
+          operational={false}
+          canManage={canManage}
+          onOpenMinute={handleOpenMinute}
+          attendeeNamesMap={attendeeNamesMap}
           units={units}
-          isOpen={minuteEditorMeeting !== null}
-          onClose={() => setMinuteEditorMeeting(null)}
-          onSave={handleSaveMinute}
-          isLoading={isSavingMinute}
         />
-      )}
+      </section>
 
-      {/* Diálogos de confirmação */}
-      {pendingCompletion !== null && (
+      {/* DIÁLOGOS DE CONFIRMAÇÃO */}
+      {pendingCompletion && (
         <ConfirmDialog
-          isOpen={pendingCompletion !== null}
-          title="Finalizar reunião?"
-          description="A reunião será movida para o histórico como concluída. Todos os registros de ata, pauta e deliberações serão preservados."
-          confirmText="Finalizar reunião"
-          onConfirm={completeMeeting}
+          isOpen={Boolean(pendingCompletion)}
+          title="Finalizar reunião do Sumo Conselho?"
+          description="A reunião será marcada como concluída. Todos os registros de ata, deliberações e presença serão preservados."
+          confirmText="Concluir Reunião"
+          onConfirm={handleConfirmComplete}
           onCancel={() => setPendingCompletion(null)}
         />
       )}
 
-      {pendingCancellation !== null && (
+      {pendingCancellation && (
         <ConfirmDialog
-          isOpen={pendingCancellation !== null}
-          title="Cancelar reunião?"
-          description="Nenhum registro será apagado. A reunião continuará disponível na seção Canceladas para consulta institucional."
-          confirmText="Cancelar reunião"
+          isOpen={Boolean(pendingCancellation)}
+          title="Cancelar reunião do Sumo Conselho?"
+          description="A reunião continuará no histórico como cancelada, preservando os registros institucionais."
+          confirmText="Cancelar Reunião"
           isDestructive
-          onConfirm={cancelMeeting}
+          onConfirm={handleConfirmCancel}
           onCancel={() => setPendingCancellation(null)}
         />
       )}

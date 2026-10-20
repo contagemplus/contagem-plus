@@ -4,10 +4,11 @@ import { cn } from '@/lib/utils';
 export interface SwitchProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
   label?: string;
   description?: string;
+  onCheckedChange?: (checked: boolean) => void;
 }
 
 export const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
-  ({ className, label, description, disabled, id, ...props }, ref) => {
+  ({ className, label, description, disabled, id, onCheckedChange, onChange, ...props }, ref) => {
     const generatedId = useId();
     const switchId = id || generatedId;
 
@@ -50,6 +51,10 @@ export const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
             disabled={disabled}
             id={switchId}
             ref={ref}
+            onChange={(e) => {
+              onChange?.(e);
+              onCheckedChange?.(e.target.checked);
+            }}
             {...props} 
           />
           <div className={cn(

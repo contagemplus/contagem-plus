@@ -9,6 +9,7 @@ import {
   SecondaryButton,
   ConfirmDialog,
   AppDialog,
+  BackButton,
   toast,
 } from "@/components/design-system";
 import { db } from "@/lib/storage";
@@ -96,15 +97,8 @@ export default function GerenciamentoContasPage() {
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-12">
       {/* Navegação e Cabeçalho */}
-      <div className="space-y-1">
-        <Link
-          href="/estaca/gestao"
-          className="inline-flex items-center gap-1.5 text-sm text-on-surface-variant hover:text-on-surface mb-1 transition-colors font-medium"
-          id="link-voltar-gestao"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar</span>
-        </Link>
+      <div className="space-y-3 pt-1">
+        <BackButton href="/estaca/gestao" />
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface" id="title-gerenciamento-contas">
           Gerenciamento de Contas
         </h1>

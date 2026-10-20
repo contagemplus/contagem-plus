@@ -2,7 +2,7 @@
 
 import { use } from 'react';
 import Link from 'next/link';
-import { Card } from '@/components/design-system';
+import { BackButton, Card } from '@/components/design-system';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
 import { getStakeSpeakingScheduleDetails } from '@/lib/services/stake-schedules';
 
@@ -13,8 +13,10 @@ export default function ScheduleDetailPage({ params }: { params: Promise<{ id: s
 
   if (!data) {
     return (
-      <div className="space-y-4">
-        <Link href="/estaca/sumo/escalas" className="text-sm">← Voltar para escalas</Link>
+      <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+        <div className="pt-1">
+          <BackButton href="/estaca/sumo/escalas" />
+        </div>
         <Card className="p-6 text-on-surface">
           <h1 className="text-xl font-semibold">Programação não encontrada</h1>
           <p className="mt-2 text-on-surface-variant">A programação de escala solicitada não foi encontrada ou não pertence a esta estaca.</p>
@@ -25,13 +27,16 @@ export default function ScheduleDetailPage({ params }: { params: Promise<{ id: s
 
  const program=data.program;
 
- return <div className="space-y-5">
-  <Link href="/estaca/sumo/escalas" className="text-sm">← Voltar para escalas</Link>
+ return (
+  <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+    <div className="pt-1">
+      <BackButton href="/estaca/sumo/escalas" />
+    </div>
 
-  <header>
-   <h1 className="text-2xl font-bold mt-3">Escala de 4º Domingo</h1>
-   <p className="text-on-surface-variant">{program.date}</p>
-  </header>
+    <header>
+      <h1 className="text-2xl font-bold mt-1 text-on-surface">Escala de 4º Domingo</h1>
+      <p className="text-on-surface-variant text-sm">{program.date}</p>
+    </header>
 
   {program.topics?.length ? (
     <Card className="p-4">
@@ -66,4 +71,5 @@ export default function ScheduleDetailPage({ params }: { params: Promise<{ id: s
    )}
   </Card>
  </div>
+ );
 }

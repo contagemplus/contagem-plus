@@ -12,6 +12,8 @@ import {
   generateMonthSummaryCopyText,
   formatWeekdayDate,
   getMissionaryHomeSummary,
+  getUnitMissionaryLeader,
+  getUnitMissionarySchedule,
 } from '../stake-mission-coordination';
 import { createStakeCalling } from '../stake-callings';
 import { createStakeAssignment } from '../stake-assignments';
@@ -204,6 +206,67 @@ describe('Stake Missionary Coordination Service', () => {
     assert.ok(monthText.includes('3: ✅'));
     assert.ok(monthText.includes('4: ❔'));
     assert.ok(monthText.includes('Legenda:'));
+  });
+
+  it('10. deve recuperar dados do líder missionário tanto de profile.leadership quanto de unitCallings com telefone', () => {
+    const units = db.getUnitsByStake(CONTAGEM_STAKE_ID);
+    const u1 = units[0];
+
+    const member = {
+      id: 'member-missionario-test',
+      unitId: u1.id,
+      fullName: 'Irmão Missionário Silva',
+      phone: '(31) 98765-4321',
+      active: true,
+      gender: 'M',
+      status: 'membro',
+    };
+    db.saveMember(member as any);
+
+    // Salva chamado em unitCallings
+    db.saveUnitCalling({
+      id: 'calling-missionario-test',
+      unitId: u1.id,
+      organization: 'Quórum de Élderes',
+      title: 'Líder da Obra Missionária da Ala',
+      memberId: member.id,
+      memberName: member.fullName,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    const leader = getUnitMissionaryLeader(u1.id);
+    assert.ok(leader);
+    assert.equal(leader.name, 'Irmão Missionário Silva');
+    assert.equal(leader.cleanPhone, '31987654321');
+    assert.ok(leader.title.includes('Missionária'));
+  });
+
+  it('11. deve retornar null se não houver líder cadastrado e schedule vazio se unidade não tiver programação', () => {
+    const units = db.getUnitsByStake(CONTAGEM_STAKE_ID);
+    const u2 = units[1];
+
+    // Limpa liderança e chamados da unidade 2 para testar estado vazio
+    const profile = db.getUnitProfile(u2.id);
+    if (profile) {
+      profile.leadership = [];
+      delete (profile as any).missionaryCoordination;
+      db.saveUnitProfile(profile);
+    }
+    const callings = db.getUnitCallings(u2.id);
+    for (const c of callings) {
+      if (c.title.toLowerCase().includes('missionár') || c.organization.toLowerCase().includes('missionár')) {
+        c.memberName = undefined;
+        c.memberId = undefined;
+        db.saveUnitCalling(c);
+      }
+    }
+
+    const leader = getUnitMissionaryLeader(u2.id);
+    assert.equal(leader, null);
+
+    const schedule = getUnitMissionarySchedule(u2.id);
+    assert.equal(schedule, null);
   });
 });
 

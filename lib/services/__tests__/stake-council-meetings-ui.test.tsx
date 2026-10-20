@@ -28,6 +28,7 @@ import { createStakeCalling } from '../stake-callings';
 import { CouncilRegularScheduleCard } from '@/components/stake/council/council-regular-schedule-card';
 import { CouncilNextMeetingCard } from '@/components/stake/council/council-next-meeting-card';
 import { CouncilMeetingMinuteEditor } from '@/components/stake/council/council-meeting-minute-editor';
+import { CouncilMeetingInteractiveMinute } from '@/components/stake/council/council-meeting-interactive-minute';
 import { stakeNavigation } from '../../../components/layout/navigation-items';
 
 const noop = () => {};
@@ -142,11 +143,10 @@ describe('SUMO - módulo Reuniões do Sumo Conselho', () => {
       <StakeScopeProvider scope={scope}><StakeCouncilMeetingsPage /></StakeScopeProvider>
     );
     assert.match(html, /Reuniões do Sumo Conselho/);
-    assert.match(html, /Agenda, atas e histórico das reuniões/);
-    assert.match(html, />Voltar</);
-    assert.doesNotMatch(html, /Voltar para SUMO/);
-    assert.match(html, /Nova reunião/);
-    assert.match(html, /Programação das reuniões/);
+    assert.doesNotMatch(html, /Ata interativa, pauta, deliberações e presença/);
+    assert.match(html, /Voltar/);
+    assert.match(html, /Nova Ata \/ Reunião/);
+    assert.match(html, /1º Domingo/);
   });
 
   it('opera apenas em entidades administrativas e mantém o domínio das unidades intacto', () => {
@@ -225,9 +225,11 @@ describe('SUMO - módulo Reuniões do Sumo Conselho', () => {
       <CouncilNextMeetingCard meeting={meeting} onEdit={noop} />
     );
     assert.match(html, /Próximo Sumo Conselho/);
-    assert.match(html, /Domingo/);
+    assert.doesNotMatch(html, /Domingo/);
+    assert.doesNotMatch(html, /Agendada/);
     assert.match(html, /27\/09\/2026/);
     assert.match(html, /06:30/);
+    assert.match(html, /Copiar/);
     assert.match(html, /Online/);
     assert.match(html, /Entrar na reunião/);
     assert.match(html, /Acompanhamento das unidades/);
@@ -546,6 +548,69 @@ describe('SUMO - módulo Reuniões do Sumo Conselho', () => {
     assert.match(listHtml, /Orou no encerramento:/);
     assert.doesNotMatch(listHtml, /Primeira oração:/);
     assert.doesNotMatch(listHtml, /Última oração:/);
+  });
+
+  it('REQUISITO: visualização da ata exibe texto inteligente de unidades para desobrigações e apoios e botão de copiar no topo dos cards', () => {
+    const units = [
+      { id: 'u1', name: 'Ala Barreiro', active: true, stakeId: CONTAGEM_STAKE_ID },
+      { id: 'u2', name: 'Ala Eldorado', active: true, stakeId: CONTAGEM_STAKE_ID },
+      { id: 'u3', name: 'Ala Industrial', active: true, stakeId: CONTAGEM_STAKE_ID },
+      { id: 'u4', name: 'Ala Riacho', active: true, stakeId: CONTAGEM_STAKE_ID },
+      { id: 'u5', name: 'Ramo Amazonas', active: true, stakeId: CONTAGEM_STAKE_ID },
+      { id: 'u6', name: 'Ala Central', active: true, stakeId: CONTAGEM_STAKE_ID },
+    ];
+
+    // Reunião com desobrigação anunciada em quase todas as alas (exceto Barreiro e Riacho)
+    // e apoio anunciado somente na Ala Barreiro e Ala Riacho
+    const meeting = createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
+      date: '2026-11-22',
+      time: '16:00',
+      meetingFormat: 'in_person',
+      location: 'Centro da Estaca',
+      releasesNote: 'Aprovadas em conselho.',
+      callingsReleased: [
+        {
+          personName: 'Irmão Carlos',
+          callingName: 'Consultor de História da Família',
+          gender: 'M',
+          type: 'stake',
+          targetUnitNames: ['Ala Eldorado', 'Ala Industrial', 'Ramo Amazonas', 'Ala Central'],
+        },
+      ],
+      sustainingsNote: 'Apoios propostos.',
+      callingsSustained: [
+        {
+          personName: 'Irmã Beatriz',
+          callingName: 'Presidente das Moças da Estaca',
+          gender: 'F',
+          type: 'stake',
+          responsibleLeaderName: 'Presidente da Silva',
+          targetUnitNames: ['Ala Barreiro', 'Ala Riacho'],
+        },
+      ],
+    });
+
+    const html = renderToStaticMarkup(
+      <CouncilMeetingInteractiveMinute
+        meeting={meeting}
+        units={units}
+        stakeId={CONTAGEM_STAKE_ID}
+        onEdit={() => {}}
+      />
+    );
+
+    // 1. Desobrigações: maioria selecionada => "Anunciar em: todas as alas, exceto Ala Barreiro e Ala Riacho"
+    assert.match(html, /Anunciar em:/);
+    assert.match(html, /todas as alas, exceto Ala Barreiro e Ala Riacho/);
+
+    // 2. Apoios: minoria selecionada => "Anunciar somente em: Ala Barreiro e Ala Riacho"
+    assert.match(html, /Anunciar somente em:/);
+    assert.match(html, /Ala Barreiro e Ala Riacho/);
+
+    // 3. Botão de copiar no topo de cada card da área de visualização
+    assert.match(html, /Copiar somente desobrigações/);
+    assert.match(html, /Copiar somente apoios/);
+    assert.match(html, /content_copy/);
   });
 });
 

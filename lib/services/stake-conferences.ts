@@ -6,65 +6,221 @@ import {
   StakeConferenceStatus,
   StakeConferenceContent,
   StakeConferenceSessionSpeaker,
+  StakeConferenceSessionHymn,
   StakeConferenceTransmissionUnit,
   ConferenceAssignment,
   ConferenceAttendance,
+  AttendanceSession,
 } from '../types';
+import { getCouncilPotentialAttendees } from './stake-council';
 
 export type CreateConferenceAssignmentInput = Omit<ConferenceAssignment, 'id' | 'createdAt' | 'updatedAt'>;
 export type CreateConferenceAttendanceInput = Omit<ConferenceAttendance, 'id' | 'createdAt' | 'updatedAt'>;
 
 function generateId(prefix: string) {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export const DEFAULT_UNIT_STICKER_COLORS = [
+  { name: 'Azul', hex: '#2563eb', bgClass: 'bg-blue-50 text-blue-900 border-blue-200' },
+  { name: 'Verde', hex: '#16a34a', bgClass: 'bg-emerald-50 text-emerald-900 border-emerald-200' },
+  { name: 'Amarelo', hex: '#ca8a04', bgClass: 'bg-amber-50 text-amber-950 border-amber-200' },
+  { name: 'Vermelho', hex: '#dc2626', bgClass: 'bg-red-50 text-red-900 border-red-200' },
+  { name: 'Roxo', hex: '#9333ea', bgClass: 'bg-purple-50 text-purple-900 border-purple-200' },
+  { name: 'Laranja', hex: '#ea580c', bgClass: 'bg-orange-50 text-orange-900 border-orange-200' },
+  { name: 'Rosa', hex: '#db2777', bgClass: 'bg-pink-50 text-pink-900 border-pink-200' },
+  { name: 'Ciano', hex: '#0891b2', bgClass: 'bg-cyan-50 text-cyan-900 border-cyan-200' },
+  { name: 'Cinza', hex: '#64748b', bgClass: 'bg-slate-100 text-slate-800 border-slate-300' },
+  { name: 'Prata', hex: '#94a3b8', bgClass: 'bg-zinc-100 text-zinc-800 border-zinc-300' },
+  { name: 'Dourado', hex: '#d97706', bgClass: 'bg-amber-100 text-amber-900 border-amber-300' },
+  { name: 'Preto', hex: '#0f172a', bgClass: 'bg-neutral-100 text-neutral-950 border-neutral-400 font-bold' },
+  { name: 'Marrom', hex: '#78350f', bgClass: 'bg-amber-50 text-amber-950 border-amber-900/30' },
+  { name: 'Azul claro', hex: '#38bdf8', bgClass: 'bg-sky-50 text-sky-900 border-sky-300' },
+  { name: 'Branco', hex: '#f8fafc', bgClass: 'bg-white text-neutral-900 border-neutral-300 shadow-2xs' },
+  { name: 'Lilás', hex: '#c084fc', bgClass: 'bg-purple-50 text-purple-900 border-purple-300' },
+];
+
+export const STANDARD_CONFERENCE_RESPONSIBILITIES = [
+  'Registro de frequência',
+  'Organização das cadeiras',
+  'Recepção e orientação dos participantes',
+  'Limpeza e organização dos espaços',
+  'Estacionamento e segurança',
+  'Disponibilização de água e copos',
+  'Acompanhamento das unidades que assistirão por transmissão',
+];
+
+/**
+ * Retorna as conferências canônicas do ano (Maio e Novembro).
+ * Se alguma ainda não foi cadastrada no banco, retorna um objeto com isPlanned: false.
+ */
+export function getYearlyConferences(stakeId: string, year: number) {
+  const allConferences = db.getStakeConferences(stakeId);
+  
+  // Maio (mês 5 / primeiro semestre)
+  const mayConf = allConferences.find(
+    (c) => c.year === year && (c.month === 5 || c.semester === 'first')
+  );
+
+  // Novembro (mês 11 / segundo semestre)
+  const novConf = allConferences.find(
+    (c) => c.year === year && (c.month === 11 || c.semester === 'second')
+  );
+
+  return {
+    may: mayConf
+      ? { ...mayConf, isPlanned: true }
+      : {
+          id: `virtual_may_${year}`,
+          stakeId,
+          title: `Conferência da Estaca — Maio de ${year}`,
+          year,
+          month: 5,
+          semester: 'first' as const,
+          status: 'draft' as StakeConferenceStatus,
+          isPlanned: false,
+          createdAt: '',
+          updatedAt: '',
+        },
+    november: novConf
+      ? { ...novConf, isPlanned: true }
+      : {
+          id: `virtual_nov_${year}`,
+          stakeId,
+          title: `Conferência da Estaca — Novembro de ${year}`,
+          year,
+          month: 11,
+          semester: 'second' as const,
+          status: 'draft' as StakeConferenceStatus,
+          isPlanned: false,
+          createdAt: '',
+          updatedAt: '',
+        },
+  };
 }
 
 export function getStakeConferenceOverview(stakeId: string) {
-  const conferences = db.getStakeConferences(stakeId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
-  const upcoming = conferences.filter(c => c.status === 'scheduled' || c.status === 'draft');
+  const conferences = db.getStakeConferences(stakeId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const upcoming = conferences.filter((c) => c.status === 'scheduled' || c.status === 'draft');
   return {
-    nextConference: upcoming.sort((a,b)=>a.createdAt.localeCompare(b.createdAt))[0],
+    nextConference: upcoming.sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0],
     upcomingConferences: upcoming,
-    history: conferences.filter(c => c.status === 'completed'),
-    canceled: conferences.filter(c => c.status === 'canceled'),
-    metrics: { total: conferences.length }
+    history: conferences.filter((c) => c.status === 'completed'),
+    canceled: conferences.filter((c) => c.status === 'canceled'),
+    metrics: { total: conferences.length },
+  };
+}
+
+export function getStakeConferenceDetail(conferenceId: string) {
+  const conference = db.getStakeConferenceById(conferenceId);
+  const rawSessions = db.getStakeConferenceSessions(conferenceId);
+  
+  // Normalização automática caso haja sessão legada com o título antigo
+  const sessions = rawSessions.map((s) => {
+    if (s.type === 'opening_event' && s.title === 'Musical dos Jovens e Atividade de Abertura') {
+      const updated = { ...s, title: 'Atividade de Abertura' };
+      try {
+        db.saveStakeConferenceSession(updated);
+      } catch {
+        // Fallback silencioso
+      }
+      return updated;
+    }
+    return s;
+  }).sort((a, b) => {
+    return `${a.date} ${a.startTime || ''}`.localeCompare(`${b.date} ${b.startTime || ''}`);
+  });
+  const assignments = db.getConferenceAssignments(conferenceId);
+  const attendances = db.getConferenceAttendances(conferenceId);
+  const transmissions = db.getStakeConferenceTransmissions(conferenceId);
+
+  return {
+    conference,
+    sessions,
+    assignments,
+    attendances,
+    transmissions,
   };
 }
 
 export function createStakeConference(stakeId: string, input: Partial<StakeConference>) {
   const now = new Date().toISOString();
+  const year = input.year || new Date().getFullYear();
+  const month = input.month || 11;
+  const monthName = month === 5 ? 'Maio' : 'Novembro';
+
+  // Cores padrão para as unidades ativas da estaca
+  const activeUnits = db.getUnits().filter((u) => u.active !== false);
+  const unitColors: Record<string, string> = { ...input.unitColors };
+  activeUnits.forEach((u, idx) => {
+    if (!unitColors[u.id]) {
+      const colorOption = DEFAULT_UNIT_STICKER_COLORS[idx % DEFAULT_UNIT_STICKER_COLORS.length];
+      unitColors[u.id] = colorOption.name;
+    }
+  });
+
   const conference: StakeConference = {
-    id: generateId('conference'),
+    id: input.id && !input.id.startsWith('virtual_') ? input.id : generateId('conference'),
     stakeId,
-    title: input.title || `Conferência da Estaca`,
-    year: input.year || new Date().getFullYear(),
-    status: input.status || 'draft',
-    theme: input.theme,
-    scripture: input.scripture,
-    presidingAuthority: input.presidingAuthority,
+    title: input.title || `Conferência da Estaca — ${monthName} de ${year}`,
+    year,
+    month,
+    semester: month === 5 ? 'first' : 'second',
+    status: input.status || 'scheduled',
+    theme: input.theme || '',
+    scripture: input.scripture || '',
+    presidingAuthority: input.presidingAuthority || '',
+    presidingAuthorityRole: input.presidingAuthorityRole || '',
+    unitColors,
+    isPlanned: true,
     createdAt: now,
     updatedAt: now,
   };
+
   db.saveStakeConference(conference);
   return conference;
 }
 
 export function updateStakeConference(conference: StakeConference) {
-  db.saveStakeConference({...conference, updatedAt: new Date().toISOString()});
-  return conference;
+  const updated = {
+    ...conference,
+    isPlanned: true,
+    updatedAt: new Date().toISOString(),
+  };
+  db.saveStakeConference(updated);
+  return updated;
 }
 
+export function deleteStakeConference(conferenceId: string) {
+  db.deleteStakeConference(conferenceId);
+}
+
+// ==========================================
+// SESSÕES DA CONFERÊNCIA
+// ==========================================
 
 export function createStakeConferenceSession(conferenceId: string, input: Partial<StakeConferenceSession>) {
   const now = new Date().toISOString();
   const session: StakeConferenceSession = {
-    id: generateId('conference_session'),
+    id: generateId('conf_session'),
     conferenceId,
     type: input.type || 'general_session',
     title: input.title || 'Sessão da Conferência',
-    date: input.date || now.slice(0,10),
-    startTime: input.startTime,
-    location: input.location,
-    description: input.description,
+    date: input.date || now.slice(0, 10),
+    startTime: input.startTime || '10:00',
+    location: input.location || 'Sede da Estaca',
+    onlineUrl: input.onlineUrl || '',
+    presidingAuthority: input.presidingAuthority || '',
+    presidingAuthorityRole: input.presidingAuthorityRole || '',
+    conductingLeader: input.conductingLeader || '',
+    conductingLeaderRole: input.conductingLeaderRole || '',
+    theme: input.theme || '',
+    scripture: input.scripture || '',
+    description: input.description || '',
+    activityTheme: input.activityTheme || '',
+    responsibleOrganizations: input.responsibleOrganizations || [],
+    minuteNotes: input.minuteNotes || '',
+    hymns: input.hymns || [],
     createdAt: now,
     updatedAt: now,
   };
@@ -73,216 +229,45 @@ export function createStakeConferenceSession(conferenceId: string, input: Partia
 }
 
 export function updateStakeConferenceSession(session: StakeConferenceSession) {
-  const updated = { ...session, updatedAt: new Date().toISOString() };
-  db.saveStakeConferenceSession(updated);
-  return updated;
-}
-
-export function getStakeConferenceDetail(conferenceId: string) {
-  const conference = db.getStakeConferenceById(conferenceId);
-  return {
-    conference,
-    sessions: db.getStakeConferenceSessions(conferenceId),
-    assignments: db.getConferenceAssignments(conferenceId),
-    attendances: db.getConferenceAttendances(conferenceId),
-  };
-}
-
-export function createConferenceAssignment(input: CreateConferenceAssignmentInput): ConferenceAssignment {
-  const now = new Date().toISOString();
-  const assignment: ConferenceAssignment = {
-    id: generateId('conference_assignment'),
-    createdAt: now,
-    updatedAt: now,
-    ...input,
-  };
-  db.saveConferenceAssignment(assignment);
-  return assignment;
-}
-
-export function createConferenceAttendance(input: CreateConferenceAttendanceInput): ConferenceAttendance {
-  const now = new Date().toISOString();
-  const attendance: ConferenceAttendance = {
-    id: generateId('conference_attendance'),
-    createdAt: now,
-    updatedAt: now,
-    ...input,
-  };
-  db.saveConferenceAttendance(attendance);
-  return attendance;
-}
-
-export function getConferenceAttendanceSummary(conferenceId: string) {
-  return db.getConferenceAttendances(conferenceId);
-}
-
-export function getConferenceAssignments(conferenceId: string) {
-  return db.getConferenceAssignments(conferenceId);
-}
-
-
-
-export function createStakeConferenceTransmission(input: Omit<StakeConferenceTransmissionUnit, 'id'|'createdAt'|'updatedAt'>) {
-  const now = new Date().toISOString();
-  const item: StakeConferenceTransmissionUnit = {
-    id: generateId('conference_transmission'),
-    ...input,
-    createdAt: now,
-    updatedAt: now,
-  };
-  db.saveStakeConferenceTransmission(item);
-  return item;
-}
-
-export function updateStakeConferenceTransmission(item: StakeConferenceTransmissionUnit) {
-  const updated = { ...item, updatedAt: new Date().toISOString() };
-  db.saveStakeConferenceTransmission(updated);
-  return updated;
-}
-
-export function getStakeConferenceTransmissionOverview(conferenceId: string) {
-  return db.getStakeConferenceTransmissions(conferenceId);
-}
-
-
-export function completeStakeConference(conference: StakeConference) {
-  return updateStakeConference({ ...conference, status: 'completed' });
-}
-
-export function cancelStakeConference(conference: StakeConference) {
-  return updateStakeConference({ ...conference, status: 'canceled' });
-}
-
-export function publishStakeConference(conference: StakeConference) {
-  return updateStakeConference({ ...conference, status: 'scheduled' });
-}
-
-
-export function updateConferenceAssignment(assignment: ConferenceAssignment): ConferenceAssignment {
-  const updated: ConferenceAssignment = { ...assignment, updatedAt: new Date().toISOString() };
-  db.saveConferenceAssignment(updated);
-  return updated;
-}
-
-export function updateConferenceAttendance(attendance: ConferenceAttendance): ConferenceAttendance {
-  const updated: ConferenceAttendance = { ...attendance, updatedAt: new Date().toISOString() };
-  db.saveConferenceAttendance(updated);
-  return updated;
-}
-
-
-export function getConferenceAdministrativeSummary(conferenceId: string) {
-  const detail = getStakeConferenceDetail(conferenceId);
-  return {
-    conference: detail.conference,
-    sessionsCount: detail.sessions.length,
-    assignmentsCount: detail.assignments.length,
-    attendanceCount: detail.attendances.length,
-    sessions: detail.sessions,
-    assignments: detail.assignments,
-    attendances: detail.attendances,
-  };
-}
-
-/**
- * Retorna a visão administrativa das sessões de uma conferência.
- * Mantém a página desacoplada do storage e permite futura evolução para API.
- */
-export function getStakeConferenceSessionOverview(conferenceId: string) {
-  const sessions = db.getStakeConferenceSessions(conferenceId).sort((a, b) =>
-    `${a.date} ${a.startTime || ''}`.localeCompare(`${b.date} ${b.startTime || ''}`)
-  );
-
-  return {
-    sessions,
-    total: sessions.length,
-    upcoming: sessions.filter((session) => session.date >= new Date().toISOString().slice(0, 10)),
-    completed: sessions.filter((session) => session.date < new Date().toISOString().slice(0, 10)),
-  };
-}
-
-/**
- * Atualização administrativa de sessão de conferência.
- * Não remove histórico.
- */
-export function updateStakeConferenceSessionData(
-  session: StakeConferenceSession,
-  changes: Partial<StakeConferenceSession>
-) {
   const updated: StakeConferenceSession = {
     ...session,
-    ...changes,
-    id: session.id,
-    conferenceId: session.conferenceId,
     updatedAt: new Date().toISOString(),
   };
-
   db.saveStakeConferenceSession(updated);
   return updated;
 }
 
-
-/**
- * Conteúdo administrativo da ata da conferência.
- * Mantém informações opcionais: campos vazios não precisam aparecer na visualização.
- */
-export function getStakeConferenceContent(conferenceId: string) {
-  return db.getStakeConferenceContent(conferenceId);
+export function deleteStakeConferenceSession(sessionId: string) {
+  db.deleteStakeConferenceSession(sessionId);
 }
 
-export function updateStakeConferenceContent(conferenceId: string, input: Partial<StakeConferenceContent>) {
-  const current = db.getStakeConferenceContent(conferenceId);
-  const now = new Date().toISOString();
+// ==========================================
+// ORADORES DAS SESSÕES
+// ==========================================
 
-  const content: StakeConferenceContent = {
-    id: current?.id || generateId('conference_content'),
-    conferenceId,
-    openingPrayer: input.openingPrayer ?? current?.openingPrayer,
-    closingPrayer: input.closingPrayer ?? current?.closingPrayer,
-    devotionalSpeaker: input.devotionalSpeaker ?? current?.devotionalSpeaker,
-    devotionalSummary: input.devotionalSummary ?? current?.devotionalSummary,
-    generalNotes: input.generalNotes ?? current?.generalNotes,
-    createdAt: current?.createdAt || now,
-    updatedAt: now,
-  };
-
-  db.saveStakeConferenceContent(content);
-  return content;
+export function getStakeConferenceSessionSpeakers(sessionId: string) {
+  return db
+    .getStakeConferenceSessionSpeakers(sessionId)
+    .filter((s) => !s.removed)
+    .sort((a, b) => a.order - b.order);
 }
-
-export function getStakeConferencePublishedView(conferenceId: string) {
-  const detail = getStakeConferenceDetail(conferenceId);
-  return {
-    conference: detail.conference,
-    sessions: detail.sessions,
-    content: db.getStakeConferenceContent(conferenceId),
-    assignments: detail.assignments,
-    attendances: detail.attendances,
-  };
-}
-
-
 
 export function addStakeConferenceSessionSpeaker(sessionId: string, input: Partial<StakeConferenceSessionSpeaker>) {
   const now = new Date().toISOString();
+  const currentSpeakers = getStakeConferenceSessionSpeakers(sessionId);
   const speaker: StakeConferenceSessionSpeaker = {
-    id: generateId('conference_speaker'),
+    id: generateId('conf_speaker'),
     sessionId,
     name: input.name || 'Orador',
-    role: input.role,
-    memberId: input.memberId,
-    order: input.order ?? 0,
+    role: input.role || '',
+    memberId: input.memberId || '',
+    topic: input.topic || '',
+    order: input.order ?? currentSpeakers.length + 1,
     createdAt: now,
     updatedAt: now,
   };
-
   db.saveStakeConferenceSessionSpeaker(speaker);
   return speaker;
-}
-
-export function getStakeConferenceSessionSpeakers(sessionId: string) {
-  return db.getStakeConferenceSessionSpeakers(sessionId)
-    .sort((a,b) => a.order - b.order);
 }
 
 export function updateStakeConferenceSessionSpeaker(speaker: StakeConferenceSessionSpeaker) {
@@ -291,124 +276,128 @@ export function updateStakeConferenceSessionSpeaker(speaker: StakeConferenceSess
   return updated;
 }
 
-
 export function removeStakeConferenceSessionSpeaker(speakerId: string) {
-  const speaker = db.getStakeConferenceSessionSpeakers().find((item: StakeConferenceSessionSpeaker) => item.id === speakerId);
+  const speaker = db.getStakeConferenceSessionSpeakers().find((item) => item.id === speakerId);
   if (!speaker) return null;
-  // Preserva histórico: apenas marca remoção administrativa quando suportado.
   const updated: StakeConferenceSessionSpeaker = { ...speaker, updatedAt: new Date().toISOString(), removed: true };
   db.saveStakeConferenceSessionSpeaker(updated);
   return updated;
 }
 
-export function reorderStakeConferenceSessionSpeakers(sessionId: string, speakerIds: string[]) {
-  const speakers = db.getStakeConferenceSessionSpeakers(sessionId);
-  speakerIds.forEach((id, index) => {
-    const speaker = speakers.find((item: StakeConferenceSessionSpeaker) => item.id === id);
-    if (speaker) {
-      db.saveStakeConferenceSessionSpeaker({
-        ...speaker,
-        order: index + 1,
-        updatedAt: new Date().toISOString(),
-      });
-    }
-  });
-  return getStakeConferenceSessionSpeakers(sessionId);
+// ==========================================
+// RESPONSABILIDADES DO SUMO CONSELHO
+// ==========================================
+
+export function getConferenceAssignments(conferenceId: string) {
+  return db.getConferenceAssignments(conferenceId);
 }
 
-export function getStakeConferenceProgramPreview(conferenceId: string) {
-  const detail = getStakeConferenceDetail(conferenceId);
-  return {
-    conference: detail.conference,
-    sessions: detail.sessions.map((session: StakeConferenceSession) => ({
-      ...session,
-      speakers: getStakeConferenceSessionSpeakers(session.id),
-    })),
-    content: db.getStakeConferenceContent(conferenceId),
+export function saveConferenceAssignment(assignment: Partial<ConferenceAssignment> & { conferenceId: string; type: string }): ConferenceAssignment {
+  const now = new Date().toISOString();
+  const item: ConferenceAssignment = {
+    id: assignment.id || generateId('conf_assign'),
+    conferenceId: assignment.conferenceId,
+    type: assignment.type,
+    leaderId: assignment.leaderId,
+    leaderIds: assignment.leaderIds || (assignment.leaderId ? [assignment.leaderId] : []),
+    leaderName: assignment.leaderName,
+    leaderNames: assignment.leaderNames || (assignment.leaderName ? [assignment.leaderName] : []),
+    unitId: assignment.unitId,
+    notes: assignment.notes || '',
+    createdAt: assignment.createdAt || now,
+    updatedAt: now,
   };
+  db.saveConferenceAssignment(item);
+  return item;
 }
 
-
-export function getPublishedStakeConferencePreview(stakeId: string) {
-  const overview = getStakeConferenceOverview(stakeId);
-  const published = (overview.upcomingConferences || [])
-    .filter((conference: StakeConference) => conference.status === 'scheduled')
-    .sort((a: StakeConference, b: StakeConference) => {
-      const ay = `${a.year || ''}-${a.createdAt || ''}`;
-      const by = `${b.year || ''}-${b.createdAt || ''}`;
-      return ay.localeCompare(by);
-    });
-
-  if (!published.length) {
-    return null;
-  }
-
-  return getStakeConferenceProgramPreview(published[0].id);
+export function deleteConferenceAssignment(assignmentId: string) {
+  db.deleteConferenceAssignment(assignmentId);
 }
 
-export function canViewStakeConferenceDraft(role: string | undefined) {
-  // Backwards compatible signature: converts role to a mock user object
-  return Policies.canManageConferences({ role } as any);
+// ==========================================
+// UNIDADES POR TRANSMISSÃO
+// ==========================================
+
+export function getStakeConferenceTransmissions(conferenceId: string) {
+  return db.getStakeConferenceTransmissions(conferenceId);
 }
 
-export function canEditStakeConference(role: string | undefined) {
-  return Policies.canManageConferences({ role } as any);
+export function saveStakeConferenceTransmission(item: Partial<StakeConferenceTransmissionUnit> & { conferenceId: string; unitId: string }): StakeConferenceTransmissionUnit {
+  const now = new Date().toISOString();
+  const existing = db.getStakeConferenceTransmissions(item.conferenceId).find((t) => t.unitId === item.unitId);
+  const transmission: StakeConferenceTransmissionUnit = {
+    id: existing?.id || item.id || generateId('conf_trans'),
+    conferenceId: item.conferenceId,
+    sessionId: item.sessionId || '',
+    unitId: item.unitId,
+    isTransmission: item.isTransmission ?? true,
+    responsibleLeaderId: item.responsibleLeaderId,
+    responsibleLeaderName: item.responsibleLeaderName,
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+  db.saveStakeConferenceTransmission(transmission);
+  return transmission;
 }
 
+export function deleteStakeConferenceTransmission(id: string) {
+  db.deleteStakeConferenceTransmission(id);
+}
 
+// ==========================================
+// FREQUÊNCIA DA CONFERÊNCIA E INTEGRAÇÃO DOMINICAL
+// ==========================================
 
-/**
- * Resumo administrativo da frequência numérica das sessões da Conferência.
- * Não utiliza AttendanceSession e não interfere na frequência nominal das unidades.
- */
 export function getStakeConferenceAttendanceOverview(conferenceId: string) {
   const conference = db.getStakeConferenceById(conferenceId);
   const sessions = db.getStakeConferenceSessions(conferenceId);
   const attendances = db.getConferenceAttendances(conferenceId);
+  const transmissions = db.getStakeConferenceTransmissions(conferenceId);
 
-  const bySession = sessions.map(session => ({
-    session,
-    attendances: attendances.filter(item => item.sessionId === session.id),
-    total: attendances
-      .filter(item => item.sessionId === session.id)
-      .reduce((sum, item) => sum + item.quantity, 0),
-  }));
+  const bySession = sessions.map((session) => {
+    const sessionAttendances = attendances.filter((item) => item.sessionId === session.id);
+    const total = sessionAttendances.reduce((sum, item) => sum + (item.quantity || 0), 0);
+    return {
+      session,
+      attendances: sessionAttendances,
+      total,
+      unitsCount: sessionAttendances.filter((a) => (a.quantity || 0) > 0).length,
+    };
+  });
 
-  const total = attendances.reduce((sum, item) => sum + item.quantity, 0);
+  const total = attendances.reduce((sum, item) => sum + (item.quantity || 0), 0);
 
   return {
     conference,
     sessions: bySession,
     attendances,
+    transmissions,
     total,
-    totalAttendance: total,
-    unitsCount: new Set(attendances.map(item => item.unitId)).size,
+    unitsCount: new Set(attendances.map((item) => item.unitId)).size,
   };
 }
 
-/**
- * Lança ou atualiza a quantidade numérica de participantes de uma unidade
- * em uma sessão de conferência.
- */
 export function saveStakeConferenceAttendance(input: {
   conferenceId: string;
-  sessionId?: string;
+  sessionId: string;
   unitId: string;
   quantity: number;
 }) {
-  const existing = db.getConferenceAttendances(input.conferenceId)
-    .find(item => item.unitId === input.unitId && item.sessionId === input.sessionId);
+  const existing = db
+    .getConferenceAttendances(input.conferenceId)
+    .find((item) => item.unitId === input.unitId && item.sessionId === input.sessionId);
 
   const now = new Date().toISOString();
 
-  const attendance = existing
-    ? { ...existing, quantity: input.quantity, updatedAt: now }
+  const attendance: ConferenceAttendance = existing
+    ? { ...existing, quantity: Math.max(0, input.quantity), updatedAt: now }
     : {
-        id: generateId('conference_attendance'),
+        id: generateId('conf_att'),
         conferenceId: input.conferenceId,
         sessionId: input.sessionId,
         unitId: input.unitId,
-        quantity: input.quantity,
+        quantity: Math.max(0, input.quantity),
         createdAt: now,
         updatedAt: now,
       };
@@ -417,29 +406,266 @@ export function saveStakeConferenceAttendance(input: {
   return attendance;
 }
 
+/**
+ * APLICA MODIFICAÇÕES (DELTAS) DE FORMA COLABORATIVA:
+ * Permite que mais de um líder realize a frequência em dispositivos diferentes
+ * ao mesmo tempo. Ex: se um líder colocou 3 pessoas e o outro 6 pessoas em
+ * alas coincidentes, os acréscimos são somados no salvamento sem sobrescrita.
+ */
+export function applyStakeConferenceAttendanceDeltas(input: {
+  conferenceId: string;
+  sessionId: string;
+  deltas: Record<string, number>;
+}): Record<string, number> {
+  const resultValues: Record<string, number> = {};
+  const now = new Date().toISOString();
 
-export function getStakeConferenceAdministrativeSummary(conferenceId: string) {
-  const detail = getStakeConferenceDetail(conferenceId);
-  const transmissions = getStakeConferenceTransmissionOverview(conferenceId);
-  const program = getStakeConferenceProgramPreview(conferenceId);
-  const attendance = getStakeConferenceAttendanceOverview(conferenceId);
+  for (const [unitId, delta] of Object.entries(input.deltas)) {
+    if (delta === 0) continue;
+
+    // Busca o registro mais recente no instante do salvamento
+    const existing = db
+      .getConferenceAttendances(input.conferenceId)
+      .find((item) => item.unitId === unitId && item.sessionId === input.sessionId);
+
+    const currentQty = existing?.quantity || 0;
+    const newQty = Math.max(0, currentQty + delta);
+
+    const attendance: ConferenceAttendance = existing
+      ? { ...existing, quantity: newQty, updatedAt: now }
+      : {
+          id: generateId('conf_att'),
+          conferenceId: input.conferenceId,
+          sessionId: input.sessionId,
+          unitId,
+          quantity: newQty,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+    db.saveConferenceAttendance(attendance);
+    resultValues[unitId] = newQty;
+  }
+
+  return resultValues;
+}
+
+/**
+ * SINCRONIZAÇÃO SEGURA DA SESSÃO GERAL COM A FREQUÊNCIA DAS UNIDADES:
+ * 
+ * Regra:
+ * - A sessão geral da conferência é integrada ao histórico dominical de cada unidade.
+ * - Ao salvar ou atualizar a contagem, o sistema registra na frequência da unidade correspondente:
+ *   - Data da conferência (session.date).
+ *   - Quantidade de participantes daquela unidade.
+ *   - Identificação "Conferência da Estaca" em notes.
+ * - Funciona tanto para quem esteve na sede quanto para quem assistiu por transmissão.
+ * - Idempotente: atualiza o registro correspondente sem duplicar o domingo.
+ * - Pode ser salvo ou editado a qualquer momento, independente se hoje é domingo ou não.
+ */
+export function syncSundayConferenceAttendance(conferenceId: string, sessionId: string) {
+  const conference = db.getStakeConferenceById(conferenceId);
+  const session = db.getStakeConferenceSession(sessionId);
+
+  if (!conference || !session) {
+    throw new Error('Conferência ou sessão não encontrada para sincronização.');
+  }
+
+  // Verifica se a sessão é a geral ou cai em domingo
+  let isSunday = false;
+  try {
+    const [y, m, d] = session.date.split('-').map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    isSunday = dateObj.getDay() === 0;
+  } catch {
+    // Fallback
+  }
+
+  // Permite salvar e sincronizar independente de hoje ser domingo
+  if (!isSunday && session.type !== 'general_session') {
+    return {
+      synced: false,
+      reason: 'A sincronização com o histórico dominical é realizada para a Sessão Geral da conferência.',
+      count: 0,
+    };
+  }
+
+  const attendances = db.getConferenceAttendances(conferenceId).filter((a) => a.sessionId === sessionId);
+  const transmissions = db.getStakeConferenceTransmissions(conferenceId);
+  const transmissionMap = new Map<string, boolean>();
+  transmissions.forEach((t) => transmissionMap.set(t.unitId, t.isTransmission));
+
+  let syncedUnitsCount = 0;
+  const now = new Date().toISOString();
+
+  for (const att of attendances) {
+    const unitId = att.unitId;
+    const quantity = att.quantity || 0;
+
+    // Busca sessão já existente para esta unidade nesta data de domingo
+    const existingSession = db.getSessionByDate(unitId, session.date);
+    const isTransmission = transmissionMap.get(unitId) ?? false;
+
+    if (existingSession) {
+      // Atualiza in-place mantendo integridade
+      const existingRecords = db.getRecordsForSession(existingSession.id);
+      const updatedSession: AttendanceSession = {
+        ...existingSession,
+        numericCount: quantity,
+        onlineCount: isTransmission ? quantity : (existingSession.onlineCount || 0),
+        status: 'completed',
+        notes: existingSession.notes?.includes('Conferência da Estaca')
+          ? existingSession.notes
+          : existingSession.notes
+          ? `${existingSession.notes} · Conferência da Estaca`
+          : 'Conferência da Estaca',
+        updatedAt: now,
+      };
+
+      db.saveSession(updatedSession, existingRecords);
+      syncedUnitsCount++;
+    } else {
+      // Cria novo registro dominical exclusivo para esta unidade
+      const newSession: AttendanceSession = {
+        id: `s_conf_${conferenceId}_${unitId}`,
+        unitId,
+        sessionDate: session.date,
+        visitorsCount: 0,
+        numericCount: quantity,
+        onlineCount: isTransmission ? quantity : 0,
+        status: 'completed',
+        notes: 'Conferência da Estaca',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      db.saveSession(newSession, []);
+      syncedUnitsCount++;
+    }
+  }
 
   return {
-    conference: detail.conference,
-    sessionsCount: detail.sessions.length,
-    assignmentsCount: detail.assignments.length,
-    transmissionCount: transmissions?.length || 0,
-    attendanceTotal: attendance?.total || 0,
-    sessions: detail.sessions,
-    publishedProgram: program,
+    synced: true,
+    count: syncedUnitsCount,
+    sessionDate: session.date,
   };
 }
 
+/**
+ * Criação assistida com as sessões recomendadas pelo Manual Geral (29.3.1).
+ */
+export function createConferenceWithStandardSessions(stakeId: string, input: Partial<StakeConference>) {
+  const conf = createStakeConference(stakeId, input);
+  const year = conf.year;
+  const month = conf.month || 11;
 
-export function getConferenceAttendanceOverview(conferenceId: string) {
-  const attendances = db.getConferenceAttendances(conferenceId);
+  // Final de semana de exemplo para o mês (dias 13 a 15)
+  const defaultDay = 13;
+  const fridayDate = `${year}-${String(month).padStart(2, '0')}-${String(defaultDay).padStart(2, '0')}`;
+  const saturdayDate = `${year}-${String(month).padStart(2, '0')}-${String(defaultDay + 1).padStart(2, '0')}`;
+  const sundayDate = `${year}-${String(month).padStart(2, '0')}-${String(defaultDay + 2).padStart(2, '0')}`;
+
+  // 1. Sexta: Atividade de Abertura
+  createStakeConferenceSession(conf.id, {
+    type: 'opening_event',
+    title: 'Atividade de Abertura',
+    date: fridayDate,
+    startTime: '19:30',
+    location: 'Capela da Sede da Estaca',
+    theme: conf.theme || 'Prosseguir com Firmeza em Cristo',
+    activityTheme: 'Noite de Louvor e Testemunho dos Jovens',
+    responsibleOrganizations: ['Rapazes', 'Moças', 'Jovens Adultos'],
+    description: 'Apresentação musical e momento de integração dos jovens e famílias da estaca.',
+  });
+
+  // 2. Sábado à tarde: Sessão de Liderança do Sacerdócio / Conselhos
+  createStakeConferenceSession(conf.id, {
+    type: 'leadership_session',
+    title: 'Sessão de Treinamento da Liderança',
+    date: saturdayDate,
+    startTime: '16:00',
+    location: 'Capela da Sede da Estaca',
+    presidingAuthority: conf.presidingAuthority,
+    presidingAuthorityRole: conf.presidingAuthorityRole,
+    description: 'Instrução para membros dos conselhos das alas, ramos e estaca.',
+  });
+
+  // 3. Sábado à noite: Sessão para Adultos
+  createStakeConferenceSession(conf.id, {
+    type: 'adult_session',
+    title: 'Sessão para Adultos',
+    date: saturdayDate,
+    startTime: '19:00',
+    location: 'Capela da Sede da Estaca',
+    presidingAuthority: conf.presidingAuthority,
+    presidingAuthorityRole: conf.presidingAuthorityRole,
+    description: 'Sessão destinada a todos os membros adultos e jovens adultos da estaca.',
+  });
+
+  // 4. Domingo de manhã: Sessão Geral
+  createStakeConferenceSession(conf.id, {
+    type: 'general_session',
+    title: 'Sessão Geral',
+    date: sundayDate,
+    startTime: '10:00',
+    location: 'Capela da Sede da Estaca',
+    presidingAuthority: conf.presidingAuthority,
+    presidingAuthorityRole: conf.presidingAuthorityRole,
+    theme: conf.theme,
+    scripture: conf.scripture,
+    description: 'Sessão geral para todos os membros, pesquisadores e visitantes.',
+  });
+
+  // Cria responsabilidades padrão
+  STANDARD_CONFERENCE_RESPONSIBILITIES.forEach((resp) => {
+    saveConferenceAssignment({
+      conferenceId: conf.id,
+      type: resp,
+      notes: '',
+    });
+  });
+
+  // Cria unidades de transmissão pré-mapeadas com as unidades ativas
+  const units = db.getUnits().filter((u) => u.active !== false);
+  units.forEach((u) => {
+    saveStakeConferenceTransmission({
+      conferenceId: conf.id,
+      unitId: u.id,
+      isTransmission: false, // por padrão presencial, líder pode alternar para transmissão
+    });
+  });
+
+  return conf;
+}
+
+export function canManageStakeConference(user: any) {
+  return Policies.canManageConferences(user);
+}
+
+export function getStakeConferenceProgramPreview(conferenceId: string) {
+  const detail = getStakeConferenceDetail(conferenceId);
   return {
-    total: attendances.reduce((sum, item) => sum + (item.quantity || 0), 0),
-    byUnit: attendances,
+    conference: detail.conference,
+    sessions: detail.sessions.map((session) => ({
+      ...session,
+      speakers: getStakeConferenceSessionSpeakers(session.id),
+    })),
   };
+}
+
+export function getPublishedStakeConferencePreview(stakeId: string) {
+  const allConferences = db.getStakeConferences(stakeId);
+  const planned = allConferences
+    .filter((c) => c.status === 'scheduled' || c.status === 'draft')
+    .sort((a, b) => {
+      const ay = `${a.year}-${String(a.month || 11).padStart(2, '0')}`;
+      const by = `${b.year}-${String(b.month || 11).padStart(2, '0')}`;
+      return ay.localeCompare(by);
+    });
+
+  if (!planned.length) {
+    return null;
+  }
+
+  return getStakeConferenceProgramPreview(planned[0].id);
 }

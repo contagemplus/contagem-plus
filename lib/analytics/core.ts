@@ -26,6 +26,10 @@ export function getPhysicalPresentCount(session: AttendanceSession, sessionRecor
     }
     return true;
   }).length;
+  // Se não há lista nominal registrada mas há contagem numérica (ex: Conferência da Estaca)
+  if (nominalPresent === 0 && sessionRecords.length === 0 && (session.numericCount || 0) > 0) {
+    return session.numericCount || 0;
+  }
   return nominalPresent + (session.visitorsCount || 0);
 }
 

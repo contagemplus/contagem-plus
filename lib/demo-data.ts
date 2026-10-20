@@ -1,7 +1,7 @@
 import {
   AttendanceRecord, AttendanceSession, Member, Unit, UnitGroup, User, UnitProfile,
   StakeOrganization, StakeCalling, StakeAssignment, StakeCouncilMeeting,
-  UnitFamily,
+  UnitFamily, UnitConference,
 } from './types';
 import { CONTAGEM_STAKE_ID, createContagemStake } from './services/stakes';
 import { subDays, format, subYears, parseISO } from 'date-fns';
@@ -273,6 +273,45 @@ export function seedDemoData() {
     });
   }
 
+  const unitConferences: UnitConference[] = [
+    {
+      id: 'uc_barreiro_2026',
+      stakeId: CONTAGEM_STAKE_ID,
+      unitId: 'u1', // Ala Barreiro
+      date: '2026-03-15',
+      time: '10:00',
+      createdAt: seedTimestamp,
+      updatedAt: seedTimestamp,
+    },
+    {
+      id: 'uc_eldorado_2026',
+      stakeId: CONTAGEM_STAKE_ID,
+      unitId: 'u2', // Ala Eldorado
+      date: '2026-03-22',
+      time: '09:00',
+      createdAt: seedTimestamp,
+      updatedAt: seedTimestamp,
+    },
+    {
+      id: 'uc_industrial_2026',
+      stakeId: CONTAGEM_STAKE_ID,
+      unitId: 'u3', // Ala Industrial
+      date: '2026-04-12',
+      time: '10:00',
+      createdAt: seedTimestamp,
+      updatedAt: seedTimestamp,
+    },
+    {
+      id: 'uc_amazonas_2026',
+      stakeId: CONTAGEM_STAKE_ID,
+      unitId: 'u5', // Ramo Amazonas
+      date: '2026-05-17',
+      time: '09:30',
+      createdAt: seedTimestamp,
+      updatedAt: seedTimestamp,
+    },
+  ];
+
   return {
     stakes,
     units,
@@ -287,5 +326,6 @@ export function seedDemoData() {
     stakeAssignments,
     stakeCouncilMeetings,
     families,
+    unitConferences,
   };
 }

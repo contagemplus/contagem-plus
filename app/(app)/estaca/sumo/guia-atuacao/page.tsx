@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Card, MaterialSymbol } from '@/components/design-system';
+import { BackButton, Card, MaterialSymbol } from '@/components/design-system';
 import { useAuth } from '@/components/auth-provider';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
 import { db } from '@/lib/storage';
@@ -22,14 +22,22 @@ export default function GuiaAtuacaoPage() {
  const responsibilities = profile?.responsibilities || [];
  const topics = getGuideTopicsForResponsibilities(responsibilities);
 
- return <div className="space-y-6">
-  <header>
-   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-management/10 text-management text-xs font-semibold">
-    <MaterialSymbol name="menu_book" size={16}/> Guia de Atuação
-   </div>
-   <h1 className="text-2xl font-bold mt-3">Meu Guia de Atuação</h1>
-   <p className="text-sm text-on-surface-variant">Orientações conforme as responsabilidades cadastradas no perfil do SUMO.</p>
-  </header>
+ return (
+  <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+    <div className="space-y-3 pt-1">
+      <BackButton href="/estaca/sumo" />
+      <div>
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-management/10 text-management text-xs font-semibold">
+          <MaterialSymbol name="menu_book" size={16}/> Guia de Atuação
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface mt-2">
+          Meu Guia de Atuação
+        </h1>
+        <p className="text-xs sm:text-sm text-on-surface-variant font-medium mt-1">
+          Orientações conforme as responsabilidades cadastradas no perfil do SUMO.
+        </p>
+      </div>
+    </div>
 
   <Card className="p-5 space-y-3">
    <h2 className="font-bold text-lg">Minhas responsabilidades</h2>
@@ -82,4 +90,5 @@ export default function GuiaAtuacaoPage() {
    </div>
   </details>
  </div>
+ );
 }

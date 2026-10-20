@@ -1,6 +1,6 @@
 import CouncilMigrationTestStrategyCard from '@/components/stake/council/council-migration-test-strategy-card';
 import CouncilModuleMigrationOrderCard from '@/components/stake/council/council-module-migration-order-card';
-import { MaterialSymbol } from '@/components/design-system';
+import { BackButton, MaterialSymbol } from '@/components/design-system';
 import CouncilOverviewCard from '@/components/stake/council/council-overview-card';
 import CouncilResponsibilitiesOverviewCard from '@/components/stake/council/council-responsibilities-overview-card';
 import CouncilMembersListCard from '@/components/stake/council/council-members-list-card';
@@ -34,10 +34,8 @@ import CouncilMigrationRollbackPlanCard from '@/components/stake/council/council
 export default function ConselhoPage() {
   return (
     <div className="space-y-6 sm:space-y-8">
-      <header className="space-y-2">
-        <Link href="/estaca" className="inline-flex items-center gap-2 text-sm font-semibold text-primary">
-          <MaterialSymbol name="arrow_back" size={18} /> Voltar para Estaca
-        </Link>
+      <header className="space-y-3 pt-1">
+        <BackButton href="/estaca/inicio" />
         <h1 className="text-2xl font-bold text-management">Conselho</h1>
         <p className="text-sm text-on-surface-variant">
           Espaço para apoiar os líderes da Estaca em suas responsabilidades, mordomias e acompanhamento das unidades.
@@ -75,7 +73,6 @@ export default function ConselhoPage() {
       <CouncilResponsibilityBaseManager />
       <CouncilGuideOverviewCard />
       <UnitFollowUpHistoryCard />
-      <Link href="/estaca/conselho/conferencias"><StakeConferenceManagementPanel /></Link>
     </div>
   );
 }

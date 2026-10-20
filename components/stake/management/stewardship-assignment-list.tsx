@@ -41,7 +41,7 @@ export function StewardshipAssignmentList({
         return (
           <Card key={assignment.id} className="p-4 sm:p-5 border border-outline-variant/30 space-y-4">
             <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-container/50 text-primary">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-container/50 text-primary">
                 <MaterialSymbol name="assignment_ind" size={21} />
               </span>
               <div className="min-w-0 flex-1">

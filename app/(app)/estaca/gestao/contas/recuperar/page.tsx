@@ -8,6 +8,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   MaterialSymbol,
+  BackButton,
   toast,
 } from "@/components/design-system";
 import { db } from "@/lib/storage";
@@ -132,15 +133,8 @@ export default function RecuperarContaPage() {
   return (
     <div className="space-y-6 max-w-3xl mx-auto pb-16">
       {/* Navegação Superior */}
-      <div className="space-y-1">
-        <Link
-          href="/estaca/gestao/contas"
-          className="inline-flex items-center gap-1.5 text-sm text-on-surface-variant hover:text-on-surface mb-1 transition-colors font-medium cursor-pointer"
-          id="link-voltar-contas"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar</span>
-        </Link>
+      <div className="space-y-3 pt-1">
+        <BackButton href="/estaca/gestao/contas" />
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface" id="title-recuperacao-conta">
           Recuperação de Acesso e Senha
         </h1>

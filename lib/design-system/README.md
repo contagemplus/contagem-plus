@@ -23,8 +23,9 @@ Exemplo CORRETO:
 ## Tokens Disponíveis (Resumo)
 
 ### Cores de Marca
-- **Primary (Turquesa):** `bg-primary`, `text-primary`, `bg-primary-container`, `text-on-primary`
-- **Management (Azul Estaca):** `bg-management`, `text-management`, `bg-management-container`
+- **Primary (Turquesa - Base Unidade):** `bg-primary` (`#0D9488`), `text-primary`, `bg-primary-container` (`#CCFBF1`), `text-primary-hover` (`#0F766E`), `text-on-primary` (`#FFFFFF`)
+- **Management / Base Estaca (Azul Estaca):** `bg-management` (`#004F92`), `bg-management-container` (`#BBD2EC` - cor secundária da pílula), `bg-management-soft` (`#D3E2F4`), `bg-management-hover` (`#003B6F`), `text-management-deep` (`#002D57`), `text-on-management` (`#FFFFFF`)
+  - *Escopo Temático da Estaca (`data-theme="estaca"` / `.theme-estaca`):* Na Base da Estaca (`/estaca`), onde a cor turquesa é utilizada na base da unidade, ela é substituída dinamicamente pelo Azul Estaca (`#004F92`), com a pílula/container secundária em `#BBD2EC`. Na Base da Unidade (`/unidade`), permanece a cor turquesa original.
 - **Care (Verde Complementar):** `bg-care`, `text-care`
 
 ### Cores Semânticas (Feedback e Acessibilidade WCAG AA)
@@ -63,6 +64,15 @@ Pesos: `.font-weight-regular`, `.font-weight-medium`, `.font-weight-bold`.
 ### Outros Tokens
 - **Sombras:** `shadow-card`, `shadow-floating`, `shadow-modal`
 - **Radius:** `rounded-sm`, `rounded-md`, `rounded-lg`, `rounded-xl`, `rounded-full`
+
+### Emblemas e Recipientes de Ícones (`<IconBadge />`)
+**REGRA DE OURO:** Todo ícone que possua fundo ou recipiente decorativo **DEVE ser um círculo perfeito** (`rounded-full`) com o ícone rigorosamente centralizado (`flex items-center justify-center`). É **estritamente proibido** criar fundos quadrados ou retangulares com cantos arredondados (`rounded-xl`, `rounded-lg`, `rounded-2xl`, etc.) para ícones. Utilize sempre o componente oficial:
+```tsx
+import { IconBadge } from '@/components/design-system';
+
+<IconBadge icon="calendar_month" size="md" variant="management" />
+```
+Tamanhos disponíveis: `xs` (28px), `sm` (32px), `md` (40px), `lg` (48px), `xl` (56px). Variantes semânticas: `management`, `primary`, `care`, `success`, `warning`, `error`, `info`, `amber`, `purple`, `neutral`.
 
 ## Motion Design System
 
@@ -217,6 +227,7 @@ Todos os botões suportam `isLoading` nativo, que inibe cliques e exibe um spinn
 - **`AppBottomSheet`**: Padrão oficial de modal para celular. Sobe a partir da parte inferior da tela, ocupando a largura total (`w-full`) e apresentando comportamento contido (máx. `md:max-w-xl`) no desktop. É a solução oficial para filtros, edições rápidas e menus de contexto no Contagem+.
 
 ### Cabeçalhos de Navegação (`components/design-system/navigation`)
+- **`BackButton`**: Botão de retorno padronizado para ergonomia em dispositivos pequenos (360px+). Utiliza estritamente o ícone `arrow_back` (22px) e o texto conciso "Voltar" com área de toque mínima de 44px (`min-h-[44px]`), tipografia `text-sm sm:text-base font-bold` e suporte automático a `href`, `onClick` ou `router.back()`.
 - **`PageHeader`**: Topo principal das telas de primeiro e segundo nível. Exibe o título grande (`typography-headline`), descrição, e acomoda o botão de ação principal da página (ex: "Novo membro"). Adaptado para não quebrar a tela em `360px`.
 - **`SectionHeader`**: Divisor horizontal para seções em páginas longas (ex: "Participação recente"). Adiciona hierarquia visual sem o ruído de um "Card" inteiro para títulos.
 

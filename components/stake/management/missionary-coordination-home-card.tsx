@@ -50,12 +50,12 @@ export function MissionaryCoordinationHomeCard({ stakeId }: MissionaryCoordinati
     >
       <Card
         id="smart-card-mission-coordination"
-        className="p-4 sm:p-6 border border-management/20 bg-surface-container-lowest transition hover:border-management/40 hover:shadow-sm space-y-4 cursor-pointer"
+        className="p-4 sm:p-5 border border-management/30 hover:border-management bg-surface-container-lowest rounded-2xl transition-all group h-full flex flex-col justify-between cursor-pointer space-y-4"
       >
         {/* Topo do Card com Cabeçalho e Botão Copiar */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0 flex-1">
-            <div className="w-10 h-10 rounded-xl bg-management/10 text-management flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-management/15 transition-colors">
+            <div className="w-10 h-10 rounded-full bg-management/10 text-management flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-management/15 transition-colors">
               <MaterialSymbol name="groups" size={22} />
             </div>
             <div className="min-w-0 flex-1">
@@ -90,10 +90,6 @@ export function MissionaryCoordinationHomeCard({ stakeId }: MissionaryCoordinati
               />
               <span>{copied ? 'Mensagem copiada' : 'Copiar'}</span>
             </button>
-
-            <div className="text-on-surface-variant group-hover:text-management transition-colors">
-              <MaterialSymbol name="chevron_right" size={22} />
-            </div>
           </div>
         </div>
 
@@ -150,10 +146,11 @@ export function MissionaryCoordinationHomeCard({ stakeId }: MissionaryCoordinati
               <span className="w-2.5 h-2.5 rounded-full bg-surface-container-high border border-outline-variant/60 inline-block" /> Não informado
             </span>
           </div>
-
-          <span className="text-[11px] font-semibold text-management group-hover:underline flex items-center gap-0.5 self-end sm:self-auto">
-            Ver detalhes →
-          </span>
+          <MaterialSymbol
+            name="arrow_forward"
+            size={16}
+            className="text-management group-hover:translate-x-1 transition-transform self-end sm:self-center shrink-0"
+          />
         </div>
       </Card>
     </Link>

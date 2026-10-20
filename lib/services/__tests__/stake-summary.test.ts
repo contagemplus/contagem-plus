@@ -119,11 +119,11 @@ describe('SUMO - Painel Executivo e Métricas (Stake Summary)', () => {
 
     // Cria duas reuniões agendadas futuras
     createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
-      date: '2026-11-20',
+      date: '2026-12-20',
       agendaTopics: ['Aprovação orçamentária'],
     });
     const nearestFutureMeeting = createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
-      date: '2026-10-15',
+      date: '2026-11-15',
       agendaTopics: ['Apoio de lideranças'],
       notes: 'Sala do Sumo Conselho às 08h',
     });
@@ -132,9 +132,9 @@ describe('SUMO - Painel Executivo e Métricas (Stake Summary)', () => {
 
     assert.ok(metrics.nextScheduledMeeting);
     assert.equal(metrics.nextScheduledMeeting.id, nearestFutureMeeting.id);
-    assert.equal(metrics.nextScheduledMeeting.date, '2026-10-15');
+    assert.equal(metrics.nextScheduledMeeting.date, '2026-11-15');
     assert.equal(metrics.nextScheduledMeeting.status, 'scheduled');
-    assert.equal(formatMeetingDateDisplay(metrics.nextScheduledMeeting.date), '15/10/2026');
+    assert.equal(formatMeetingDateDisplay(metrics.nextScheduledMeeting.date), '15/11/2026');
   });
 
   it('5. Não deve modificar nem interferir em frequência (sessões e registros permanecem intactos)', () => {

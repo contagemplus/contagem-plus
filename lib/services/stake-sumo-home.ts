@@ -43,7 +43,7 @@ export interface StakeSumoHomeMetrics {
 }
 
 export interface StakeSumoNavigationCard {
-  id: 'lideranca' | 'reunioes' | 'mordomias' | 'guia' | 'escalas' | 'conferencias' | 'recursos';
+  id: 'lideranca' | 'reunioes' | 'mordomias' | 'guia' | 'escalas' | 'conferencias' | 'conferencias-unidades' | 'recursos';
   title: string;
   description: string;
   icon: string;
@@ -290,21 +290,30 @@ export function getStakeSumoHomeOverview(
     },
     {
       id: 'escalas',
-      title: 'Escalas',
-      description: 'Escala de discursos de 4º Domingo.',
+      title: 'Oradores de 4° domingo',
+      description: 'Escala e temas de discursos de 4º Domingo nas unidades.',
       icon: 'record_voice_over',
       href: '/estaca/sumo/escalas',
-      available: false,
-      statusBadge: 'Em breve',
+      available: true,
+      statusBadge: 'Acessar',
     },
     {
       id: 'conferencias',
-      title: 'Conferências',
-      description: 'Planejamento e histórico das conferências.',
+      title: 'Conferências da Estaca',
+      description: 'Planejamento e histórico das conferências da Estaca.',
       icon: 'diversity_3',
       href: '/estaca/sumo/conferencias',
-      available: false,
-      statusBadge: 'Em breve',
+      available: true,
+      statusBadge: 'Acessar',
+    },
+    {
+      id: 'conferencias-unidades',
+      title: 'Conferências das Unidades',
+      description: 'Datas, horários e liderança das conferências das alas e ramos.',
+      icon: 'event',
+      href: '/estaca/sumo/conferencias-unidades',
+      available: true,
+      statusBadge: 'Acessar',
     },
     {
       id: 'guia',
@@ -314,15 +323,6 @@ export function getStakeSumoHomeOverview(
       href: '/estaca/sumo/guia-atuacao',
       available: true,
       statusBadge: 'Acessar',
-    },
-    {
-      id: 'recursos',
-      title: 'Recursos',
-      description: 'Guias e referências administrativas.',
-      icon: 'menu_book',
-      href: '/estaca/sumo/recursos',
-      available: false,
-      statusBadge: 'Em breve',
     },
   ];
 

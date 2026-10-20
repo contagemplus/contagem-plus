@@ -31,7 +31,7 @@ export function ManagedUnitList({ units, status }: ManagedUnitListProps) {
             className="flex items-center gap-3 p-4 min-h-[104px] hover:bg-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl"
             aria-label={'Ver detalhes de ' + unit.name}
           >
-            <span className="w-11 h-11 shrink-0 rounded-xl bg-primary-container text-primary flex items-center justify-center">
+            <span className="w-11 h-11 shrink-0 rounded-full bg-primary-container text-primary flex items-center justify-center">
               <UnitIcon size={22} />
             </span>
             <span className="min-w-0 flex-1">

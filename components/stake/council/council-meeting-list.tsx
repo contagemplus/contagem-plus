@@ -8,9 +8,9 @@ import {
   StatusChip,
   TextButton,
 } from '@/components/design-system';
-import type { StakeCouncilMeeting, StakeCouncilMeetingStatus } from '@/lib/types';
+import type { StakeCouncilMeeting, StakeCouncilMeetingStatus, Unit } from '@/lib/types';
 import { formatMeetingDateDisplay } from '@/lib/services/stake-summary';
-import { getDayOfWeekName } from '@/lib/services/stake-council';
+import { formatAnnouncementUnits, getDayOfWeekName } from '@/lib/services/stake-council';
 
 interface CouncilMeetingListProps {
   title: string;
@@ -24,6 +24,7 @@ interface CouncilMeetingListProps {
   onCancel?: (meeting: StakeCouncilMeeting) => void;
   onOpenMinute?: (meeting: StakeCouncilMeeting) => void;
   attendeeNamesMap?: Record<string, string>;
+  units?: Unit[];
 }
 
 const statusPresentation: Record<StakeCouncilMeetingStatus, {
@@ -61,11 +62,13 @@ function HistoricalMeetingCard({
   canManage = false,
   onOpenMinute,
   attendeeNamesMap,
+  units,
 }: {
   meeting: StakeCouncilMeeting;
   canManage?: boolean;
   onOpenMinute?: (meeting: StakeCouncilMeeting) => void;
   attendeeNamesMap?: Record<string, string>;
+  units?: Unit[];
 }) {
   const dayOfWeek = getDayOfWeekName(meeting.date);
   const formatLabel = formatMeetingFormatLabel(meeting);
@@ -104,7 +107,7 @@ function HistoricalMeetingCard({
       {/* Cabeçalho do Card Expansível */}
       <summary className="p-4 sm:p-5 cursor-pointer hover:bg-surface-container-low/40 transition flex items-start justify-between gap-3 list-none select-none [&::-webkit-details-marker]:hidden">
         <div className="flex items-start gap-3 min-w-0 flex-1">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-management/10 text-management">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-management/10 text-management">
             <MaterialSymbol name="history_edu" size={22} />
           </span>
           <div className="min-w-0 flex-1">
@@ -304,22 +307,42 @@ function HistoricalMeetingCard({
                     Apoios ({meeting.callingsSustained!.length})
                   </span>
                   <ul className="space-y-2 pt-1">
-                    {meeting.callingsSustained!.map((calling, i) => (
-                      <li
-                        key={`calling-sustained-${i}`}
-                        className="p-2.5 rounded-lg bg-surface border border-outline-variant/20 text-xs sm:text-sm"
-                      >
-                        <p className="font-bold text-on-surface">{calling.personName}</p>
-                        <p className="text-on-surface-variant font-medium">
-                          {calling.callingName}
-                        </p>
-                        <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded bg-management/10 text-management font-semibold">
-                          {calling.type === 'unit'
-                            ? calling.unitName || 'Unidade'
-                            : 'Estaca'}
-                        </span>
-                      </li>
-                    ))}
+                    {meeting.callingsSustained!.map((calling, i) => {
+                      const allUnitNames = units?.map((u) => u.name) || [];
+                      const ann = formatAnnouncementUnits(calling.targetUnitNames, allUnitNames);
+                      return (
+                        <li
+                          key={`calling-sustained-${i}`}
+                          className="p-2.5 rounded-lg bg-surface border border-outline-variant/20 text-xs sm:text-sm space-y-1.5"
+                        >
+                          <p className="font-bold text-on-surface">{calling.personName}</p>
+                          <p className="text-on-surface-variant font-medium">
+                            {calling.callingName}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span className="text-xs px-2 py-0.5 rounded bg-management/10 text-management font-semibold">
+                              {calling.type === 'unit'
+                                ? calling.unitName || 'Unidade'
+                                : 'Estaca'}
+                            </span>
+                            {calling.responsibleLeaderName && (
+                              <span className="text-xs px-2 py-0.5 rounded bg-primary/10 text-primary font-medium">
+                                Designação: {calling.responsibleLeaderName}
+                              </span>
+                            )}
+                            {ann && (
+                              <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-medium">
+                                <MaterialSymbol name="campaign" size={13} className="text-management shrink-0" />
+                                <span>
+                                  {ann.prefix}
+                                  <strong className="text-on-surface">{ann.body}</strong>
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
@@ -332,22 +355,37 @@ function HistoricalMeetingCard({
                     Desobrigações ({meeting.callingsReleased!.length})
                   </span>
                   <ul className="space-y-2 pt-1">
-                    {meeting.callingsReleased!.map((calling, i) => (
-                      <li
-                        key={`calling-released-${i}`}
-                        className="p-2.5 rounded-lg bg-surface border border-outline-variant/20 text-xs sm:text-sm"
-                      >
-                        <p className="font-bold text-on-surface">{calling.personName}</p>
-                        <p className="text-on-surface-variant font-medium">
-                          {calling.callingName}
-                        </p>
-                        <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold">
-                          {calling.type === 'unit'
-                            ? calling.unitName || 'Unidade'
-                            : 'Estaca'}
-                        </span>
-                      </li>
-                    ))}
+                    {meeting.callingsReleased!.map((calling, i) => {
+                      const allUnitNames = units?.map((u) => u.name) || [];
+                      const ann = formatAnnouncementUnits(calling.targetUnitNames, allUnitNames);
+                      return (
+                        <li
+                          key={`calling-released-${i}`}
+                          className="p-2.5 rounded-lg bg-surface border border-outline-variant/20 text-xs sm:text-sm space-y-1.5"
+                        >
+                          <p className="font-bold text-on-surface">{calling.personName}</p>
+                          <p className="text-on-surface-variant font-medium">
+                            {calling.callingName}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span className="text-xs px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold">
+                              {calling.type === 'unit'
+                                ? calling.unitName || 'Unidade'
+                                : 'Estaca'}
+                            </span>
+                            {ann && (
+                              <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-300 font-medium">
+                                <MaterialSymbol name="campaign" size={13} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                                <span>
+                                  {ann.prefix}
+                                  <strong className="text-on-surface">{ann.body}</strong>
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
@@ -380,10 +418,10 @@ function HistoricalMeetingCard({
         )}
 
         {/* 6. Ações do histórico: somente para líderes com permissão */}
-        {canManage && onOpenMinute && (
+        {onOpenMinute && (
           <div className="pt-3 border-t border-outline-variant/30 flex justify-end">
             <TextButton onClick={() => onOpenMinute(meeting)}>
-              Editar ata desta reunião
+              {canManage ? 'Editar ata desta reunião' : 'Ver ata completa'}
             </TextButton>
           </div>
         )}
@@ -404,6 +442,7 @@ export function CouncilMeetingList({
   onCancel,
   onOpenMinute,
   attendeeNamesMap,
+  units,
 }: CouncilMeetingListProps) {
   const isHistoryList = title.toLowerCase().includes('histórico');
 
@@ -428,6 +467,7 @@ export function CouncilMeetingList({
                   canManage={canManage}
                   onOpenMinute={onOpenMinute}
                   attendeeNamesMap={attendeeNamesMap}
+                  units={units}
                 />
               );
             }
@@ -440,7 +480,7 @@ export function CouncilMeetingList({
             return (
               <Card key={meeting.id} className="p-4 sm:p-5 border border-outline-variant/30 space-y-4">
                 <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-management/10 text-management">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-management/10 text-management">
                     <MaterialSymbol name="calendar_month" size={21} />
                   </span>
                   <div className="min-w-0 flex-1">

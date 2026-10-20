@@ -1,1029 +1,789 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
+import { db } from '@/lib/storage';
+import { Member, Unit, UnitCalling } from '@/lib/types';
 import {
-  Card,
-  MaterialSymbol,
-  PageHeader,
-  EmptyState,
-  AppBottomSheet,
-  ConfirmDialog,
-  Input,
-  Select,
-  TextArea,
+  BackButton,
   PrimaryButton,
   SecondaryButton,
-  StatusChip,
+  Input,
+  MaterialSymbol,
+  Card,
+  AppBottomSheet,
   toast,
 } from '@/components/design-system';
-import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
+import { SkeletonPage } from '@/components/design-system/skeletons';
+import { cn } from '@/lib/utils';
+import { format, parseISO } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
 import {
-  getStakeLeadershipSummary,
-  formatLeadershipDateDisplay,
-  getStakeEligibleMembers,
-  getStakeUnitsList,
-  type StakeLeadershipSummary,
-  type PresidencyCallingItem,
-  type HighCouncilCallingItem,
-  type LeadershipAssignmentItem,
-  type StakeEligibleMemberOption,
-  type StakeUnitOption,
-} from '@/lib/services/stake-leadership';
-import {
-  listStakeOrganizations,
-} from '@/lib/services/stake-organizations';
-import {
-  createStakeCalling,
-  releaseStakeCalling,
-} from '@/lib/services/stake-callings';
-import {
-  createStakeAssignment,
-  completeStakeAssignment,
-} from '@/lib/services/stake-assignments';
-import type { StakeOrganization } from '@/lib/types';
-
-export type StakeResponsibilityType = 'unidade' | 'organizacao' | 'projeto' | 'outro';
-
-type LeadershipTabFilter = 'all' | 'presidency' | 'highCouncil' | 'assignments';
+  groupStakeCallingsHierarchical,
+  getStakeOrganizationIcon,
+  StakeCallingGroupHierarchical,
+} from '@/lib/services/stake-leadership-callings';
+import { adjustCallingTitleGender, calculateCallingOrder } from '@/lib/services/callings';
+import { StakeCallingEditSheet } from '@/components/stake/StakeCallingEditSheet';
 
 export default function StakeLeadershipPage() {
   const router = useRouter();
   const { stake } = useStakeScope();
+  const stakeId = stake?.id || 's1';
+
+  const [callings, setCallings] = useState<UnitCalling[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [searchTerm, setSearchTerm] = useState('');
   const [mounted, setMounted] = useState(false);
 
-  // Dados consolidados da liderança
-  const [summary, setSummary] = useState<StakeLeadershipSummary>({
-    presidency: [],
-    highCouncil: [],
-    assignments: [],
-  });
-  const [organizations, setOrganizations] = useState<StakeOrganization[]>([]);
-  const [eligibleMembers, setEligibleMembers] = useState<StakeEligibleMemberOption[]>([]);
-  const [stakeUnits, setStakeUnits] = useState<StakeUnitOption[]>([]);
+  // Set de tópicos expandidos
+  const [expandedTopics, setExpandedTopics] = useState<Set<string>>(new Set());
 
-  // Filtros e busca
-  const [activeTab, setActiveTab] = useState<LeadershipTabFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  // Set de subtópicos expandidos (chave: `${topic}:::${subtopic}`)
+  const [expandedSubtopics, setExpandedSubtopics] = useState<Set<string>>(new Set());
 
-  // Estados dos modais / bottom sheets
-  const [isCallingSheetOpen, setIsCallingSheetOpen] = useState(false);
-  const [callingOrgId, setCallingOrgId] = useState('');
-  const [callingMemberId, setCallingMemberId] = useState('');
-  const [callingTitle, setCallingTitle] = useState('');
-  const [callingSustainedAt, setCallingSustainedAt] = useState('');
-  const [callingNotes, setCallingNotes] = useState('');
-  const [callingSubmitting, setCallingSubmitting] = useState(false);
-
-  const [isAssignmentSheetOpen, setIsAssignmentSheetOpen] = useState(false);
-  const [assignmentMemberId, setAssignmentMemberId] = useState('');
-  const [assignmentTitle, setAssignmentTitle] = useState('');
-  const [assignmentType, setAssignmentType] = useState<StakeResponsibilityType>('unidade');
-  const [assignmentUnitId, setAssignmentUnitId] = useState('');
-  const [assignmentOrgId, setAssignmentOrgId] = useState('');
-  const [assignmentStartDate, setAssignmentStartDate] = useState('');
-  const [assignmentNotes, setAssignmentNotes] = useState('');
-  const [assignmentSubmitting, setAssignmentSubmitting] = useState(false);
-
-  // Estados de confirmação
-  const [releaseDialogState, setReleaseDialogState] = useState<{
+  // Estado do Bottom Sheet de edição / criação de chamado de organização
+  const [sheetState, setSheetState] = useState<{
     isOpen: boolean;
-    callingId: string;
-    memberName: string;
-    title: string;
+    mode: 'edit' | 'create';
+    calling: UnitCalling | null;
   }>({
     isOpen: false,
-    callingId: '',
-    memberName: '',
-    title: '',
+    mode: 'edit',
+    calling: null,
   });
 
-  const [completeAssignmentDialogState, setCompleteAssignmentDialogState] = useState<{
+  // Estado do diálogo para líderes da Gestão (Presidência e Sumo Conselho)
+  const [gestaoLeaderSheet, setGestaoLeaderSheet] = useState<{
     isOpen: boolean;
-    assignmentId: string;
-    title: string;
+    calling: UnitCalling | null;
   }>({
     isOpen: false,
-    assignmentId: '',
-    title: '',
+    calling: null,
   });
 
-  // Carrega e atualiza o resumo completo de liderança
-  const loadLeadershipData = useCallback(() => {
-    if (!stake?.id) return;
-
+  // Carrega os dados da Estaca
+  const loadData = useCallback(() => {
+    if (typeof window === 'undefined') return;
     try {
-      const data = getStakeLeadershipSummary(stake.id);
-      setSummary(data);
-
-      const orgs = listStakeOrganizations(stake.id, { status: 'active' });
-      setOrganizations(orgs);
-
-      const members = getStakeEligibleMembers(stake.id);
-      setEligibleMembers(members);
-
-      const units = getStakeUnitsList(stake.id);
-      setStakeUnits(units);
+      const stakeLeadershipList = db.getStakeLeadershipCallings
+        ? db.getStakeLeadershipCallings(stakeId)
+        : [];
+      setCallings(stakeLeadershipList);
+      setMembers(db.getMembers());
+      setUnits(db.getUnits());
     } catch (err: any) {
-      toast.error(err?.message || 'Erro ao carregar dados da liderança da Estaca.');
+      console.error('Erro ao carregar dados da liderança da estaca:', err);
     }
-  }, [stake]);
+  }, [stakeId]);
 
   useEffect(() => {
     setMounted(true);
-    loadLeadershipData();
-  }, [loadLeadershipData]);
+    loadData();
+    const unsubscribe = db.subscribe(() => {
+      loadData();
+    });
+    return () => unsubscribe();
+  }, [loadData]);
 
-  // Abre bottom sheet para chamado com organização opcional pré-selecionada
-  const handleOpenCallingSheet = (preferredOrgId?: string) => {
-    const defaultOrg = preferredOrgId ||
-      organizations.find(o => o.type === 'presidencia_estaca')?.id ||
-      organizations[0]?.id ||
-      '';
+  // Mapa de membros por id e por nome para conferir gênero
+  const membersMap = useMemo(() => {
+    const map = new Map<string, Member>();
+    for (const m of members) {
+      map.set(m.id, m);
+      map.set(m.fullName.toLowerCase().trim(), m);
+    }
+    return map;
+  }, [members]);
 
-    setCallingOrgId(defaultOrg);
-    setCallingMemberId('');
-    setCallingTitle('');
-    setCallingSustainedAt(new Date().toISOString().slice(0, 10));
-    setCallingNotes('');
-    setIsCallingSheetOpen(true);
+  // Mapa de unidades por id
+  const unitsMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of units) {
+      map.set(u.id, u.name);
+    }
+    return map;
+  }, [units]);
+
+  // Agrupa chamados por Tópico e Subtópico
+  const callingGroups = useMemo(() => {
+    return groupStakeCallingsHierarchical(callings, stakeId);
+  }, [callings, stakeId]);
+
+  // Filtragem de busca por texto (membro, chamado, unidade, tópico ou subtópico)
+  const filteredGroups = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return callingGroups;
+
+    return callingGroups
+      .map((group) => {
+        const topicMatches = group.topic.toLowerCase().includes(query);
+
+        // Filtra chamados diretos
+        const matchingDirect = group.directCallings.filter(
+          (c) =>
+            c.title.toLowerCase().includes(query) ||
+            (c.memberName && c.memberName.toLowerCase().includes(query)) ||
+            (c.memberUnitName && c.memberUnitName.toLowerCase().includes(query)) ||
+            (c.subtopic && c.subtopic.toLowerCase().includes(query)) ||
+            topicMatches
+        );
+
+        // Filtra subtópicos
+        const matchingSubgroups = group.subgroups
+          .map((sub) => {
+            const subMatches = sub.subtopic.toLowerCase().includes(query) || topicMatches;
+            const subCallings = sub.callings.filter(
+              (c) =>
+                c.title.toLowerCase().includes(query) ||
+                (c.memberName && c.memberName.toLowerCase().includes(query)) ||
+                (c.memberUnitName && c.memberUnitName.toLowerCase().includes(query)) ||
+                subMatches
+            );
+            if (subCallings.length === 0) return null;
+            return {
+              ...sub,
+              callings: subCallings,
+            };
+          })
+          .filter((s): s is NonNullable<typeof s> => s !== null);
+
+        if (matchingDirect.length === 0 && matchingSubgroups.length === 0) return null;
+
+        const totalFiltered =
+          matchingDirect.length +
+          matchingSubgroups.reduce((acc, s) => acc + s.callings.length, 0);
+        const assignedFiltered =
+          matchingDirect.filter((c) => Boolean(c.memberName?.trim())).length +
+          matchingSubgroups.reduce(
+            (acc, s) => acc + s.callings.filter((c) => Boolean(c.memberName?.trim())).length,
+            0
+          );
+
+        return {
+          ...group,
+          directCallings: matchingDirect,
+          subgroups: matchingSubgroups,
+          totalCallings: totalFiltered,
+          assignedCallings: assignedFiltered,
+          vacantCallings: totalFiltered - assignedFiltered,
+        };
+      })
+      .filter((g): g is StakeCallingGroupHierarchical => g !== null);
+  }, [callingGroups, searchTerm]);
+
+  // Se o usuário pesquisar por texto, expande automaticamente os tópicos e subtópicos com resultados
+  useEffect(() => {
+    if (searchTerm.trim()) {
+      const newTopics = new Set<string>();
+      const newSubtopics = new Set<string>();
+
+      for (const g of filteredGroups) {
+        newTopics.add(g.topic);
+        for (const s of g.subgroups) {
+          newSubtopics.add(`${g.topic}:::${s.subtopic}`);
+        }
+      }
+      setExpandedTopics(newTopics);
+      setExpandedSubtopics(newSubtopics);
+    }
+  }, [searchTerm, filteredGroups]);
+
+  const toggleTopic = (topic: string) => {
+    setExpandedTopics((prev) => {
+      const next = new Set(prev);
+      if (next.has(topic)) {
+        next.delete(topic);
+      } else {
+        next.add(topic);
+      }
+      return next;
+    });
   };
 
-  // Abre bottom sheet para designação
-  const handleOpenAssignmentSheet = () => {
-    setAssignmentMemberId('');
-    setAssignmentTitle('');
-    setAssignmentType('unidade');
-    setAssignmentUnitId(stakeUnits[0]?.id || '');
-    setAssignmentOrgId('');
-    setAssignmentStartDate(new Date().toISOString().slice(0, 10));
-    setAssignmentNotes('');
-    setIsAssignmentSheetOpen(true);
+  const toggleSubtopic = (topic: string, subtopic: string) => {
+    const key = `${topic}:::${subtopic}`;
+    setExpandedSubtopics((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
   };
 
-  // Submissão de novo chamado
-  const handleSaveCalling = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!stake?.id) return;
-
-    if (!callingOrgId) {
-      toast.error('Selecione uma organização da Estaca.');
-      return;
-    }
-    if (!callingMemberId) {
-      toast.error('Selecione um membro para o chamado.');
-      return;
-    }
-    if (!callingTitle.trim()) {
-      toast.error('Informe o cargo ou título do chamado.');
-      return;
-    }
-
-    try {
-      setCallingSubmitting(true);
-      createStakeCalling(stake.id, {
-        organizationId: callingOrgId,
-        memberId: callingMemberId,
-        title: callingTitle.trim(),
-        sustainedAt: callingSustainedAt || undefined,
-        notes: callingNotes.trim() || undefined,
+  const handleOpenCallingAction = (calling: UnitCalling, isGestao: boolean) => {
+    if (isGestao) {
+      setGestaoLeaderSheet({
+        isOpen: true,
+        calling,
       });
-
-      toast.success('Chamado registrado com sucesso.');
-      setIsCallingSheetOpen(false);
-      loadLeadershipData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Não foi possível registrar o chamado.');
-    } finally {
-      setCallingSubmitting(false);
-    }
-  };
-
-  // Confirmação de desobrigação de chamado
-  const handleConfirmReleaseCalling = () => {
-    if (!stake?.id || !releaseDialogState.callingId) return;
-
-    try {
-      releaseStakeCalling(stake.id, releaseDialogState.callingId, {
-        releasedAt: new Date().toISOString(),
-        notes: 'Desobrigado pela administração da Estaca',
+    } else {
+      setSheetState({
+        isOpen: true,
+        mode: 'edit',
+        calling,
       });
-      toast.success(`Chamado de ${releaseDialogState.memberName} desobrigado com sucesso.`);
-      setReleaseDialogState(prev => ({ ...prev, isOpen: false }));
-      loadLeadershipData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Erro ao desobrigar chamado.');
     }
   };
 
-  // Submissão de nova designação
-  const handleSaveAssignment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!stake?.id) return;
+  const handleOpenCreate = () => {
+    setSheetState({
+      isOpen: true,
+      mode: 'create',
+      calling: null,
+    });
+  };
 
-    if (!assignmentMemberId) {
-      toast.error('Selecione o membro responsável pela designação.');
+  const handleCloseSheet = () => {
+    setSheetState((prev) => ({ ...prev, isOpen: false }));
+  };
+
+  const handleSaveCalling = (saved: UnitCalling, insertBelowCallingId?: string) => {
+    if (sheetState.mode === 'create') {
+      const { targetOrder, updatedCallings } = calculateCallingOrder(
+        callings,
+        saved.organization,
+        saved.subtopic,
+        insertBelowCallingId
+      );
+      saved.order = targetOrder;
+      const newList = [...updatedCallings, saved];
+      if (db.saveStakeLeadershipCallingsList) {
+        db.saveStakeLeadershipCallingsList(stakeId, newList);
+      }
+      toast.success(
+        saved.memberName
+          ? `${saved.title} atribuído a ${saved.memberName}.`
+          : `${saved.title} adicionado à lista.`
+      );
+    } else {
+      if (db.saveStakeLeadershipCalling) {
+        db.saveStakeLeadershipCalling(saved);
+      }
+      toast.success(
+        saved.memberName
+          ? `${saved.title} atribuído a ${saved.memberName}.`
+          : `${saved.title} atualizado.`
+      );
+    }
+
+    loadData();
+  };
+
+  const handleDeleteCalling = (callingId: string) => {
+    const calling = callings.find((c) => c.id === callingId);
+    if (!calling?.isCustom) {
+      toast.error('Chamados oficiais da Igreja não podem ser excluídos.');
       return;
     }
-    if (!assignmentTitle.trim()) {
-      toast.error('Informe o título da responsabilidade.');
-      return;
-    }
 
-    try {
-      setAssignmentSubmitting(true);
-      createStakeAssignment(stake.id, {
-        memberId: assignmentMemberId,
-        title: assignmentTitle.trim(),
-        responsibilityType: assignmentType,
-        relatedUnitIds: assignmentUnitId ? [assignmentUnitId] : undefined,
-        relatedOrganizationId: assignmentOrgId || undefined,
-        startDate: assignmentStartDate || undefined,
-        notes: assignmentNotes.trim() || undefined,
-      });
-
-      toast.success('Designação registrada com sucesso.');
-      setIsAssignmentSheetOpen(false);
-      loadLeadershipData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Não foi possível registrar a designação.');
-    } finally {
-      setAssignmentSubmitting(false);
+    if (db.deleteStakeLeadershipCalling) {
+      db.deleteStakeLeadershipCalling(callingId);
     }
+    toast.info(`O chamado "${calling.title}" foi excluído.`);
+    loadData();
   };
-
-  // Confirmação de conclusão de designação
-  const handleConfirmCompleteAssignment = () => {
-    if (!stake?.id || !completeAssignmentDialogState.assignmentId) return;
-
-    try {
-      completeStakeAssignment(stake.id, completeAssignmentDialogState.assignmentId, {
-        endDate: new Date().toISOString().slice(0, 10),
-      });
-      toast.success('Designação concluída com sucesso.');
-      setCompleteAssignmentDialogState(prev => ({ ...prev, isOpen: false }));
-      loadLeadershipData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Erro ao concluir designação.');
-    }
-  };
-
-  // IDs de organizações-chave para atalhos
-  const presidencyOrg = useMemo(() => organizations.find(
-    o => o.type === 'presidencia_estaca' || o.name.toLowerCase().includes('presid')
-  ), [organizations]);
-  const highCouncilOrg = useMemo(() => organizations.find(
-    o => o.type === 'sumo_conselho' || o.name.toLowerCase().includes('sumo')
-  ), [organizations]);
-
-  // Filtro por busca
-  const query = searchQuery.trim().toLowerCase();
-  const filteredPresidency = useMemo(() => {
-    if (!query) return summary.presidency;
-    return summary.presidency.filter(
-      p =>
-        p.memberName.toLowerCase().includes(query) ||
-        p.title.toLowerCase().includes(query) ||
-        p.unitName.toLowerCase().includes(query)
-    );
-  }, [summary.presidency, query]);
-
-  const filteredHighCouncil = useMemo(() => {
-    if (!query) return summary.highCouncil;
-    return summary.highCouncil.filter(
-      h =>
-        h.memberName.toLowerCase().includes(query) ||
-        h.title.toLowerCase().includes(query) ||
-        h.unitName.toLowerCase().includes(query)
-    );
-  }, [summary.highCouncil, query]);
-
-  const filteredAssignments = useMemo(() => {
-    if (!query) return summary.assignments;
-    return summary.assignments.filter(
-      a =>
-        a.title.toLowerCase().includes(query) ||
-        a.memberName.toLowerCase().includes(query) ||
-        a.memberUnitName.toLowerCase().includes(query) ||
-        a.unitAccompaniedDisplay.toLowerCase().includes(query) ||
-        (a.organizationName && a.organizationName.toLowerCase().includes(query))
-    );
-  }, [summary.assignments, query]);
 
   if (!mounted) {
-    return null;
+    return <SkeletonPage />;
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Botão de retorno e Cabeçalho Institucional */}
-      <header className="space-y-3">
-        <button
-          type="button"
-          id="btn-back-to-sumo"
-          onClick={() => router.push('/estaca/sumo')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary/80 transition-colors group cursor-pointer"
-        >
-          <MaterialSymbol
-            name="arrow_back"
-            size={18}
-            className="group-hover:-translate-x-0.5 transition-transform"
-          />
-          <span>Voltar para SUMO</span>
-        </button>
+  // Estatísticas gerais da Estaca
+  let totalCallings = 0;
+  let assignedCallings = 0;
+  let vacantCallings = 0;
 
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <p className="text-xs sm:text-sm font-medium text-primary uppercase tracking-wider">
-              {stake.name}
-            </p>
-            <PageHeader
-              title="Liderança da Estaca"
-              description="Presidência da Estaca e Sumo Conselho"
-            />
+  for (const g of callingGroups) {
+    totalCallings += g.totalCallings;
+    assignedCallings += g.assignedCallings;
+    vacantCallings += g.vacantCallings;
+  }
+
+  // Renderizador de um chamado individual
+  const renderCallingItem = (calling: UnitCalling, isGestao = false) => {
+    const isAssigned = Boolean(calling.memberName?.trim());
+
+    // Identifica gênero do membro
+    let memberGender: 'M' | 'F' | undefined = undefined;
+    if (calling.memberId && membersMap.has(calling.memberId)) {
+      memberGender = membersMap.get(calling.memberId)?.gender as 'M' | 'F' | undefined;
+    } else if (calling.memberName && membersMap.has(calling.memberName.toLowerCase().trim())) {
+      memberGender = membersMap.get(calling.memberName.toLowerCase().trim())?.gender as
+        | 'M'
+        | 'F'
+        | undefined;
+    }
+
+    const displayTitle = adjustCallingTitleGender(calling.title, memberGender);
+
+    let formattedDate = '';
+    if (calling.dateAssigned) {
+      try {
+        if (calling.dateAssigned.includes('-')) {
+          formattedDate = format(parseISO(calling.dateAssigned), 'dd/MM/yyyy', { locale: ptBR });
+        } else {
+          formattedDate = calling.dateAssigned;
+        }
+      } catch {
+        formattedDate = calling.dateAssigned;
+      }
+    }
+
+    // Unidade de origem
+    const unitName =
+      calling.memberUnitName ||
+      (calling.memberUnitId ? unitsMap.get(calling.memberUnitId) : undefined);
+
+    // Responsabilidades do Sumo Conselho (guardadas no subtopic ou extra)
+    const isHighCouncil = calling.organization === 'Sumo Conselho';
+    const responsibilitiesString = isHighCouncil ? calling.subtopic : undefined;
+    const responsibilitiesList = responsibilitiesString
+      ? responsibilitiesString.split(',').map((r) => r.trim()).filter(Boolean)
+      : [];
+
+    return (
+      <div
+        key={calling.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => handleOpenCallingAction(calling, isGestao)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleOpenCallingAction(calling, isGestao);
+          }
+        }}
+        className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 sm:px-4 hover:bg-surface-container-low transition-colors cursor-pointer"
+      >
+        {/* Nome do Chamado e Badges */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 min-w-0 sm:w-1/2">
+          <span className="text-sm font-semibold text-on-surface break-words group-hover:text-primary transition-colors">
+            {displayTitle}
+          </span>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {calling.isCustom && (
+              <span className="text-[10px] font-semibold text-primary dark:text-primary-soft bg-primary/10 border border-primary/20 rounded px-1.5 py-0.5">
+                Chamado Personalizado
+              </span>
+            )}
+            {isGestao && (
+              <span className="text-[10px] font-semibold text-management bg-management/10 border border-management/20 rounded px-1.5 py-0.5 flex items-center gap-1">
+                <MaterialSymbol name="admin_panel_settings" size={12} />
+                <span>Gestão</span>
+              </span>
+            )}
           </div>
+        </div>
 
-          {/* Botões de Ação Rápida */}
-          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-            <SecondaryButton
-              id="btn-open-new-assignment"
-              onClick={handleOpenAssignmentSheet}
-              className="text-xs sm:text-sm h-10 px-3 sm:px-4"
-            >
-              <MaterialSymbol name="task_alt" size={18} className="mr-1.5" />
-              <span>Nova Designação</span>
-            </SecondaryButton>
+        {/* Pessoa Designada ou Em Aberto */}
+        <div className="flex items-center justify-between sm:justify-end gap-3 min-w-0 sm:w-1/2">
+          {isAssigned ? (
+            <div className="flex flex-col items-start sm:items-end min-w-0">
+              <span className="text-sm font-bold text-on-surface truncate max-w-[240px] sm:max-w-[280px]">
+                {calling.memberName}
+              </span>
 
-            <PrimaryButton
-              id="btn-open-new-calling"
-              onClick={() => handleOpenCallingSheet()}
-              className="text-xs sm:text-sm h-10 px-3 sm:px-4"
-            >
-              <MaterialSymbol name="person_add" size={18} className="mr-1.5" />
-              <span>Novo Chamado</span>
+              <div className="flex flex-wrap items-center sm:justify-end gap-x-2 gap-y-0.5 text-[11px] text-on-surface-variant">
+                {unitName && (
+                  <span className="inline-flex items-center gap-1 font-medium text-primary">
+                    <MaterialSymbol name="apartment" size={13} className="shrink-0" />
+                    <span>{unitName}</span>
+                  </span>
+                )}
+                {formattedDate && (
+                  <span className="text-on-surface-variant/80">
+                    Apoiado em {formattedDate}
+                  </span>
+                )}
+              </div>
+
+              {/* Responsabilidades de Sumo Conselho (ex: VA1, RT4) abaixo do nome */}
+              {isHighCouncil && responsibilitiesList.length > 0 && (
+                <div className="flex flex-wrap items-center sm:justify-end gap-1 mt-1">
+                  {responsibilitiesList.map((resp, rIdx) => (
+                    <span
+                      key={rIdx}
+                      className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-secondary-container/50 text-secondary border border-secondary/30"
+                    >
+                      {resp}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-info-container text-info-deep px-2.5 py-1 rounded-full shadow-xs">
+              <MaterialSymbol name="person_off" size={14} className="text-info-deep" />
+              <span>Em aberto</span>
+            </span>
+          )}
+
+          {/* Ícone de Ação / Edição */}
+          <div className="text-on-surface-variant/50 group-hover:text-primary transition-colors shrink-0 p-1">
+            <MaterialSymbol name={isGestao ? 'open_in_new' : 'edit'} size={18} />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+      {/* Botão de retorno e Cabeçalho Top App-First */}
+      <div className="space-y-3 pt-1">
+        <BackButton href="/estaca/sumo" />
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">
+              Liderança da Estaca
+            </h1>
+            <p className="text-xs sm:text-sm text-on-surface-variant mt-0.5">
+              Organização oficial de chamados da Estaca, Presidência e Sumo Conselho.
+            </p>
+          </div>
+          <div className="shrink-0">
+            <PrimaryButton iconLeft="add" onClick={handleOpenCreate}>
+              <span className="hidden sm:inline">Novo Chamado</span>
+              <span className="sm:hidden">Novo</span>
             </PrimaryButton>
           </div>
         </div>
-      </header>
+      </div>
 
-      {/* Barra de Filtros e Busca */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2 bg-surface-container-lowest rounded-2xl border border-outline-variant/30">
-        <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-          <button
-            type="button"
-            id="tab-filter-all"
-            onClick={() => setActiveTab('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'all'
-                ? 'bg-primary text-on-primary shadow-xs'
-                : 'text-on-surface-variant hover:bg-surface-container-high'
-            }`}
-          >
-            Visão Geral
-          </button>
-
-          <button
-            type="button"
-            id="tab-filter-presidency"
-            onClick={() => setActiveTab('presidency')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'presidency'
-                ? 'bg-primary text-on-primary shadow-xs'
-                : 'text-on-surface-variant hover:bg-surface-container-high'
-            }`}
-          >
-            Presidência ({summary.presidency.length})
-          </button>
-
-          <button
-            type="button"
-            id="tab-filter-high-council"
-            onClick={() => setActiveTab('highCouncil')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'highCouncil'
-                ? 'bg-primary text-on-primary shadow-xs'
-                : 'text-on-surface-variant hover:bg-surface-container-high'
-            }`}
-          >
-            Sumo Conselho ({summary.highCouncil.length})
-          </button>
-
-          <button
-            type="button"
-            id="tab-filter-assignments"
-            onClick={() => setActiveTab('assignments')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'assignments'
-                ? 'bg-primary text-on-primary shadow-xs'
-                : 'text-on-surface-variant hover:bg-surface-container-high'
-            }`}
-          >
-            Responsabilidades ({summary.assignments.length})
-          </button>
+      {/* Resumo e Barra de Busca */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mt-1">
+        <div className="relative w-full sm:max-w-md">
+          <Input
+            type="text"
+            placeholder="Buscar por chamado, membro, ala, tópico..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            iconLeft={<MaterialSymbol name="search" size={20} />}
+            iconRight={
+              searchTerm ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="p-1 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                  aria-label="Limpar busca"
+                >
+                  <MaterialSymbol name="close" size={18} />
+                </button>
+              ) : undefined
+            }
+            className="w-full bg-surface"
+          />
         </div>
 
-        {/* Campo de Busca Rápida */}
-        <div className="w-full sm:w-64">
-          <Input
-            id="input-leadership-search"
-            placeholder="Buscar por nome, cargo ou ala..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            iconLeft={<MaterialSymbol name="search" size={18} />}
-            className="h-9 text-xs"
-          />
+        {/* Badges de resumo */}
+        <div className="flex items-center gap-2 text-xs font-medium text-on-surface-variant shrink-0 flex-wrap">
+          <span className="bg-surface-container-low border border-outline-variant/40 px-2.5 py-1.5 rounded-lg">
+            {totalCallings} {totalCallings === 1 ? 'chamado' : 'chamados'}
+          </span>
+          <span className="bg-primary/10 text-primary border border-primary/20 px-2.5 py-1.5 rounded-lg font-semibold">
+            {assignedCallings} preenchidos
+          </span>
+          {vacantCallings > 0 && (
+            <span className="bg-info-container text-info-deep px-2.5 py-1.5 rounded-lg font-semibold shadow-xs">
+              {vacantCallings} em aberto
+            </span>
+          )}
         </div>
       </div>
 
-      {/* SEÇÃO 1: PRESIDÊNCIA DA ESTACA */}
-      {(activeTab === 'all' || activeTab === 'presidency') && (
-        <section aria-label="Presidência da Estaca" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-primary-container/50 text-primary flex items-center justify-center">
-                <MaterialSymbol name="shield" size={20} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-on-surface">
-                    Presidência da Estaca
-                  </h2>
-                  <span className="text-[11px] font-semibold text-primary bg-primary-container/40 px-2 py-0.5 rounded-full">
-                    {summary.presidency.length} ativo{summary.presidency.length !== 1 ? 's' : ''}
-                  </span>
-                </div>
-                <p className="text-xs text-on-surface-variant">
-                  Líderes com apoio eclesiástico ativo na Presidência
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleOpenCallingSheet(presidencyOrg?.id)}
-              className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <MaterialSymbol name="add" size={16} />
-              <span className="hidden sm:inline">Adicionar à Presidência</span>
-            </button>
+      {/* Estrutura de Tópicos e Subtópicos em Cards Acordeão */}
+      <div className="flex flex-col gap-3 mt-1">
+        {filteredGroups.length === 0 ? (
+          <div className="flex flex-col items-center justify-center p-8 bg-surface border border-outline-variant/40 rounded-2xl text-center">
+            <MaterialSymbol name="person_search" size={40} className="text-on-surface-variant mb-2" />
+            <p className="font-semibold text-on-surface text-base">Nenhum chamado encontrado</p>
+            <p className="text-sm text-on-surface-variant mt-1 max-w-sm">
+              Tente pesquisar com outros termos ou adicione um novo chamado personalizado.
+            </p>
+            {searchTerm && (
+              <SecondaryButton onClick={() => setSearchTerm('')} className="mt-4">
+                Limpar busca
+              </SecondaryButton>
+            )}
           </div>
+        ) : (
+          filteredGroups.map((group) => {
+            const isTopicExpanded = expandedTopics.has(group.topic);
+            const topicIcon = getStakeOrganizationIcon(group.topic);
 
-          {filteredPresidency.length === 0 ? (
-            <EmptyState
-              icon="groups"
-              title="Nenhum chamado ativo na Presidência"
-              description="Não há chamados ativos registrados para a Presidência da Estaca no momento."
-              action={
-                <PrimaryButton
-                  onClick={() => handleOpenCallingSheet(presidencyOrg?.id)}
-                  className="text-xs h-9 px-4"
+            return (
+              <div
+                key={group.topic}
+                className="bg-surface border border-outline-variant/60 rounded-2xl overflow-hidden shadow-sm transition-all"
+              >
+                {/* 1. NÍVEL 1: CABEÇALHO DO TÓPICO */}
+                <button
+                  type="button"
+                  onClick={() => toggleTopic(group.topic)}
+                  aria-expanded={isTopicExpanded}
+                  className="w-full flex items-center justify-between p-3.5 sm:p-4 text-left hover:bg-surface-container-low/50 active:bg-surface-container-low transition-colors select-none"
                 >
-                  <MaterialSymbol name="person_add" size={16} className="mr-1.5" />
-                  <span>Cadastrar Líder</span>
-                </PrimaryButton>
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {filteredPresidency.map(calling => (
-                <Card
-                  key={calling.id}
-                  id={`presidency-card-${calling.id}`}
-                  className="p-4 sm:p-5 border border-outline-variant/30 flex flex-col justify-between hover:border-primary/40 transition-all group"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs font-bold text-primary bg-primary-container/40 px-2.5 py-1 rounded-lg border border-primary/20 leading-tight">
-                        {calling.title}
-                      </span>
-                      <StatusChip label="Ativo" variant="success" className="text-[10px] py-0.5 px-2" />
-                    </div>
-
-                    <div className="space-y-1">
-                      <h3 className="text-base font-bold text-on-surface group-hover:text-primary transition-colors">
-                        {calling.memberName}
-                      </h3>
-
-                      <div className="flex items-center gap-1.5 text-xs text-on-surface-variant">
-                        <MaterialSymbol name="apartment" size={16} className="text-primary/70 shrink-0" />
-                        <span>Unidade de Origem: <strong>{calling.unitName}</strong></span>
-                      </div>
-
-                      {calling.sustainedAt && (
-                        <div className="flex items-center gap-1.5 text-xs text-on-surface-variant/80">
-                          <MaterialSymbol name="calendar_today" size={15} className="shrink-0" />
-                          <span>Apoiado em: {formatLeadershipDateDisplay(calling.sustainedAt)}</span>
-                        </div>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={cn(
+                        'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
+                        group.isGestaoTopic
+                          ? 'bg-management/15 text-management'
+                          : 'bg-primary/10 text-primary'
                       )}
-                    </div>
-                  </div>
-
-                  <div className="pt-4 mt-3 border-t border-outline-variant/20 flex items-center justify-between">
-                    <span className="text-[11px] text-on-surface-variant/70">
-                      Presidência da Estaca
-                    </span>
-                    <button
-                      type="button"
-                      id={`btn-release-presidency-${calling.id}`}
-                      onClick={() =>
-                        setReleaseDialogState({
-                          isOpen: true,
-                          callingId: calling.id,
-                          memberName: calling.memberName,
-                          title: calling.title,
-                        })
-                      }
-                      className="text-xs font-semibold text-error hover:bg-error-container/40 px-2 py-1 rounded-lg transition-colors cursor-pointer"
                     >
-                      Desobrigar
-                    </button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* SEÇÃO 2: SUMO CONSELHO */}
-      {(activeTab === 'all' || activeTab === 'highCouncil') && (
-        <section aria-label="Sumo Conselho" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-secondary-container/50 text-secondary flex items-center justify-center">
-                <MaterialSymbol name="supervisor_account" size={20} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-on-surface">
-                    Sumo Conselho
-                  </h2>
-                  <span className="text-[11px] font-semibold text-secondary bg-secondary-container/40 px-2 py-0.5 rounded-full">
-                    {summary.highCouncil.length} membro{summary.highCouncil.length !== 1 ? 's' : ''}
-                  </span>
-                </div>
-                <p className="text-xs text-on-surface-variant">
-                  Membros do Sumo Conselho da Estaca e suas unidades de origem
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleOpenCallingSheet(highCouncilOrg?.id)}
-              className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <MaterialSymbol name="add" size={16} />
-              <span className="hidden sm:inline">Adicionar Conselheiro</span>
-            </button>
-          </div>
-
-          {filteredHighCouncil.length === 0 ? (
-            <EmptyState
-              icon="supervisor_account"
-              title="Nenhum membro ativo no Sumo Conselho"
-              description="Não há membros com chamado ativo registrados no Sumo Conselho no momento."
-              action={
-                <PrimaryButton
-                  onClick={() => handleOpenCallingSheet(highCouncilOrg?.id)}
-                  className="text-xs h-9 px-4"
-                >
-                  <MaterialSymbol name="person_add" size={16} className="mr-1.5" />
-                  <span>Adicionar Conselheiro</span>
-                </PrimaryButton>
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {filteredHighCouncil.map((counselor, idx) => (
-                <Card
-                  key={counselor.id}
-                  id={`high-council-card-${counselor.id}`}
-                  className="p-4 sm:p-5 border border-outline-variant/30 flex flex-col justify-between hover:border-secondary/40 transition-all group"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
+                      <MaterialSymbol name={topicIcon} size={22} />
+                    </div>
+                    <div className="flex flex-col min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-md bg-surface-container-high text-on-surface-variant text-[11px] font-bold flex items-center justify-center">
-                          {idx + 1}
-                        </span>
-                        <span className="text-xs font-semibold text-on-surface-variant">
-                          {counselor.title}
-                        </span>
-                      </div>
-                      <StatusChip label="Ativo" variant="success" className="text-[10px] py-0.5 px-2" />
-                    </div>
-
-                    <div className="space-y-1">
-                      <h3 className="text-base font-bold text-on-surface group-hover:text-primary transition-colors">
-                        {counselor.memberName}
-                      </h3>
-
-                      <div className="flex items-center gap-1.5 text-xs text-on-surface-variant">
-                        <MaterialSymbol name="apartment" size={16} className="text-secondary/80 shrink-0" />
-                        <span>Unidade de Origem: <strong>{counselor.unitName}</strong></span>
-                      </div>
-
-                      {counselor.sustainedAt && (
-                        <div className="flex items-center gap-1.5 text-xs text-on-surface-variant/80">
-                          <MaterialSymbol name="calendar_today" size={15} className="shrink-0" />
-                          <span>Apoiado em: {formatLeadershipDateDisplay(counselor.sustainedAt)}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="pt-4 mt-3 border-t border-outline-variant/20 flex items-center justify-between">
-                    <span className="text-[11px] text-on-surface-variant/70">
-                      Sumo Conselho
-                    </span>
-                    <button
-                      type="button"
-                      id={`btn-release-high-council-${counselor.id}`}
-                      onClick={() =>
-                        setReleaseDialogState({
-                          isOpen: true,
-                          callingId: counselor.id,
-                          memberName: counselor.memberName,
-                          title: counselor.title,
-                        })
-                      }
-                      className="text-xs font-semibold text-error hover:bg-error-container/40 px-2 py-1 rounded-lg transition-colors cursor-pointer"
-                    >
-                      Desobrigar
-                    </button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* SEÇÃO 3: RESPONSABILIDADES (DESIGNAÇÕES ADMINISTRATIVAS) */}
-      {(activeTab === 'all' || activeTab === 'assignments') && (
-        <section aria-label="Responsabilidades" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-tertiary-container/50 text-tertiary flex items-center justify-center">
-                <MaterialSymbol name="task_alt" size={20} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-on-surface">
-                    Responsabilidades e Designações
-                  </h2>
-                  <span className="text-[11px] font-semibold text-tertiary bg-tertiary-container/40 px-2 py-0.5 rounded-full">
-                    {summary.assignments.length} ativa{summary.assignments.length !== 1 ? 's' : ''}
-                  </span>
-                </div>
-                <p className="text-xs text-on-surface-variant">
-                  Acompanhamento de unidades, organizações e atribuições administrativas
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleOpenAssignmentSheet}
-              className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <MaterialSymbol name="add" size={16} />
-              <span className="hidden sm:inline">Nova Designação</span>
-            </button>
-          </div>
-
-          {filteredAssignments.length === 0 ? (
-            <EmptyState
-              icon="assignment"
-              title="Nenhuma responsabilidade ativa"
-              description="Não há designações administrativas ou acompanhamentos registrados no momento."
-              action={
-                <PrimaryButton
-                  onClick={handleOpenAssignmentSheet}
-                  className="text-xs h-9 px-4"
-                >
-                  <MaterialSymbol name="add_task" size={16} className="mr-1.5" />
-                  <span>Criar Designação</span>
-                </PrimaryButton>
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-              {filteredAssignments.map(assignment => (
-                <Card
-                  key={assignment.id}
-                  id={`assignment-card-${assignment.id}`}
-                  className="p-4 sm:p-5 border border-outline-variant/30 flex flex-col justify-between hover:border-tertiary/40 transition-all group"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-tertiary bg-tertiary-container/30 px-2 py-0.5 rounded-md">
-                          {assignment.responsibilityType}
-                        </span>
-                        <h3 className="text-base font-bold text-on-surface group-hover:text-primary transition-colors">
-                          {assignment.title}
+                        <h3 className="font-semibold text-base text-on-surface truncate">
+                          {group.topic}
                         </h3>
-                      </div>
-                      <StatusChip label="Em andamento" variant="info" className="text-[10px] py-0.5 px-2" />
-                    </div>
-
-                    <div className="space-y-1.5 text-xs text-on-surface-variant pt-1">
-                      {/* Responsável e Unidade */}
-                      <div className="flex items-center gap-2">
-                        <MaterialSymbol name="person" size={16} className="text-primary shrink-0" />
-                        <span>
-                          Responsável: <strong className="text-on-surface">{assignment.memberName}</strong>{' '}
-                          <span className="text-on-surface-variant/80">({assignment.memberUnitName})</span>
-                        </span>
-                      </div>
-
-                      {/* Unidade Acompanhada */}
-                      <div className="flex items-center gap-2">
-                        <MaterialSymbol name="apartment" size={16} className="text-tertiary shrink-0" />
-                        <span>
-                          Unidade Acompanhada: <strong className="text-on-surface">{assignment.unitAccompaniedDisplay}</strong>
-                        </span>
-                      </div>
-
-                      {/* Organização Relacionada */}
-                      {assignment.organizationName && (
-                        <div className="flex items-center gap-2">
-                          <MaterialSymbol name="corporate_fare" size={16} className="text-on-surface-variant shrink-0" />
-                          <span>
-                            Organização: <strong className="text-on-surface">{assignment.organizationName}</strong>
+                        {group.isGestaoTopic && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-management bg-management/10 px-2 py-0.5 rounded-full border border-management/20">
+                            Gestão
                           </span>
-                        </div>
-                      )}
-
-                      {/* Data de Início */}
-                      {assignment.startDate && (
-                        <div className="flex items-center gap-2 text-on-surface-variant/80">
-                          <MaterialSymbol name="calendar_today" size={15} className="shrink-0" />
-                          <span>Início: {formatLeadershipDateDisplay(assignment.startDate)}</span>
-                        </div>
-                      )}
-
-                      {/* Observações */}
-                      {assignment.notes && (
-                        <p className="mt-2 text-xs italic text-on-surface-variant/90 bg-surface-container-low p-2 rounded-lg border border-outline-variant/20">
-                          &ldquo;{assignment.notes}&rdquo;
-                        </p>
-                      )}
+                        )}
+                      </div>
+                      <p className="text-xs text-on-surface-variant mt-0.5">
+                        {group.totalCallings} {group.totalCallings === 1 ? 'chamado' : 'chamados'}
+                        {group.subgroups.length > 0 && (
+                          <span>
+                            {' '}
+                            · {group.subgroups.length}{' '}
+                            {group.subgroups.length === 1 ? 'subtópico' : 'subtópicos'}
+                          </span>
+                        )}
+                        {group.vacantCallings > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-info-container text-info-deep px-2 py-0.5 rounded-md ml-1.5 shadow-xs">
+                            · {group.vacantCallings} em aberto
+                          </span>
+                        )}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="pt-4 mt-3 border-t border-outline-variant/20 flex items-center justify-between">
-                    <span className="text-[11px] text-on-surface-variant/70">
-                      Designação Administrativa
-                    </span>
-                    <button
-                      type="button"
-                      id={`btn-complete-assignment-${assignment.id}`}
-                      onClick={() =>
-                        setCompleteAssignmentDialogState({
-                          isOpen: true,
-                          assignmentId: assignment.id,
-                          title: assignment.title,
-                        })
-                      }
-                      className="text-xs font-semibold text-primary hover:bg-primary-container/40 px-2 py-1 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                  <div className="flex items-center gap-2 shrink-0 ml-3">
+                    <div
+                      className={cn(
+                        'w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant transition-transform duration-200',
+                        isTopicExpanded && 'rotate-180'
+                      )}
                     >
-                      <MaterialSymbol name="check_circle" size={16} />
-                      <span>Concluir</span>
-                    </button>
+                      <MaterialSymbol name="expand_more" size={24} />
+                    </div>
                   </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+                </button>
 
-      {/* BOTTOM SHEET: NOVO CHAMADO */}
-      {isCallingSheetOpen && (
-        <AppBottomSheet
-          isOpen={isCallingSheetOpen}
-          onClose={() => setIsCallingSheetOpen(false)}
-          title="Novo Chamado da Estaca"
-        >
-          <form onSubmit={handleSaveCalling} className="space-y-4 pt-2">
-            {/* Organização da Estaca */}
-            <Select
-              label="Organização da Estaca"
-              id="select-calling-org"
-              value={callingOrgId}
-              onChange={e => setCallingOrgId(e.target.value)}
-              required
-              options={organizations.map(org => ({
-                value: org.id,
-                label: org.name,
-              }))}
-            />
+                {/* CONTEÚDO DO TÓPICO EXPANDIDO */}
+                {isTopicExpanded && (
+                  <div className="border-t border-outline-variant/40 bg-surface-container-lowest/50">
+                    {/* A. Chamados Diretos do Tópico (sem subtópico) */}
+                    {group.directCallings.length > 0 && (
+                      <div className="divide-y divide-outline-variant/20">
+                        {group.directCallings.map((calling) =>
+                          renderCallingItem(calling, group.isGestaoTopic)
+                        )}
+                      </div>
+                    )}
 
-            {/* Membro Elegível */}
-            <Select
-              label="Membro (referência existente)"
-              id="select-calling-member"
-              value={callingMemberId}
-              onChange={e => setCallingMemberId(e.target.value)}
-              required
-              options={[
-                { value: '', label: '-- Selecione um membro da Estaca --' },
-                ...eligibleMembers.map(m => ({
-                  value: m.id,
-                  label: `${m.name} (${m.unitName})`,
-                })),
-              ]}
-            />
+                    {/* B. NÍVEL 2: SUBTÓPICOS EXPANSÍVEIS */}
+                    {group.subgroups.length > 0 && (
+                      <div className="p-2 sm:p-3 flex flex-col gap-2 bg-surface-container-low/30 border-t border-outline-variant/30">
+                        {group.subgroups.map((sub) => {
+                          const subKey = `${group.topic}:::${sub.subtopic}`;
+                          const isSubExpanded = expandedSubtopics.has(subKey);
+                          const subVacant = sub.callings.filter((c) => !c.memberName?.trim()).length;
 
-            {/* Título do Chamado */}
-            <Input
-              label="Título / Cargo do Chamado"
-              id="input-calling-title"
-              placeholder="Ex: Presidente da Estaca, 1º Conselheiro, Membro do Sumo Conselho..."
-              value={callingTitle}
-              onChange={e => setCallingTitle(e.target.value)}
-              required
-            />
+                          return (
+                            <div
+                              key={subKey}
+                              className="bg-surface rounded-xl border border-outline-variant/40 overflow-hidden shadow-xs"
+                            >
+                              {/* Cabeçalho do Subtópico */}
+                              <button
+                                type="button"
+                                onClick={() => toggleSubtopic(group.topic, sub.subtopic)}
+                                aria-expanded={isSubExpanded}
+                                className="w-full flex items-center justify-between p-2.5 sm:p-3 text-left hover:bg-surface-container-low/60 active:bg-surface-container-low transition-colors select-none"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <MaterialSymbol
+                                    name="subdirectory_arrow_right"
+                                    size={18}
+                                    className="text-primary shrink-0"
+                                  />
+                                  <div className="flex flex-col min-w-0">
+                                    <span className="text-sm font-semibold text-on-surface truncate">
+                                      {sub.subtopic}
+                                    </span>
+                                    <span className="text-[11px] text-on-surface-variant">
+                                      {sub.callings.length}{' '}
+                                      {sub.callings.length === 1 ? 'chamado' : 'chamados'}
+                                      {subVacant > 0 && (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-info-container text-info-deep px-1.5 py-0.5 rounded ml-1 shadow-xs">
+                                          · {subVacant} em aberto
+                                        </span>
+                                      )}
+                                    </span>
+                                  </div>
+                                </div>
 
-            {/* Data de Apoio */}
-            <Input
-              label="Data de Apoio"
-              id="input-calling-sustained-date"
-              type="date"
-              value={callingSustainedAt}
-              onChange={e => setCallingSustainedAt(e.target.value)}
-            />
+                                <div
+                                  className={cn(
+                                    'w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant transition-transform duration-200 shrink-0',
+                                    isSubExpanded && 'rotate-180'
+                                  )}
+                                >
+                                  <MaterialSymbol name="expand_more" size={20} />
+                                </div>
+                              </button>
 
-            {/* Anotações */}
-            <TextArea
-              label="Anotações / Deliberações (opcional)"
-              id="textarea-calling-notes"
-              placeholder="Ex: Aprovado pelo Sumo Conselho em reunião regular."
-              value={callingNotes}
-              onChange={e => setCallingNotes(e.target.value)}
-              rows={2}
-            />
+                              {/* Chamados do Subtópico */}
+                              {isSubExpanded && (
+                                <div className="border-t border-outline-variant/30 divide-y divide-outline-variant/20 bg-surface">
+                                  {sub.callings.map((calling) =>
+                                    renderCallingItem(calling, group.isGestaoTopic)
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
 
-            {/* Botões do Formulário */}
-            <div className="flex items-center justify-end gap-2 pt-4 border-t border-outline-variant/20">
-              <SecondaryButton
-                type="button"
-                onClick={() => setIsCallingSheetOpen(false)}
-                disabled={callingSubmitting}
-              >
-                Cancelar
-              </SecondaryButton>
-              <PrimaryButton type="submit" disabled={callingSubmitting}>
-                {callingSubmitting ? 'Salvando...' : 'Registrar Chamado'}
-              </PrimaryButton>
-            </div>
-          </form>
-        </AppBottomSheet>
-      )}
-
-      {/* BOTTOM SHEET: NOVA DESIGNAÇÃO */}
-      {isAssignmentSheetOpen && (
-        <AppBottomSheet
-          isOpen={isAssignmentSheetOpen}
-          onClose={() => setIsAssignmentSheetOpen(false)}
-          title="Nova Designação de Responsabilidade"
-        >
-          <form onSubmit={handleSaveAssignment} className="space-y-4 pt-2">
-            {/* Membro Responsável */}
-            <Select
-              label="Responsável (Membro da Estaca)"
-              id="select-assignment-member"
-              value={assignmentMemberId}
-              onChange={e => setAssignmentMemberId(e.target.value)}
-              required
-              options={[
-                { value: '', label: '-- Selecione o responsável --' },
-                ...eligibleMembers.map(m => ({
-                  value: m.id,
-                  label: `${m.name} (${m.unitName})`,
-                })),
-              ]}
-            />
-
-            {/* Título da Designação */}
-            <Input
-              label="Título da Responsabilidade"
-              id="input-assignment-title"
-              placeholder="Ex: Acompanhamento da Ala Barreiro e Quórum de Élderes"
-              value={assignmentTitle}
-              onChange={e => setAssignmentTitle(e.target.value)}
-              required
-            />
-
-            {/* Tipo de Responsabilidade */}
-            <Select
-              label="Tipo de Responsabilidade"
-              id="select-assignment-type"
-              value={assignmentType}
-              onChange={e => setAssignmentType(e.target.value as StakeResponsibilityType)}
-              required
-              options={[
-                { value: 'unidade', label: 'Acompanhamento de Unidade' },
-                { value: 'organizacao', label: 'Acompanhamento de Organização' },
-                { value: 'projeto', label: 'Projeto Administrativo Especial' },
-                { value: 'outro', label: 'Outra Atribuição' },
-              ]}
-            />
-
-            {/* Unidade Acompanhada */}
-            <Select
-              label="Unidade Acompanhada (opcional)"
-              id="select-assignment-unit"
-              value={assignmentUnitId}
-              onChange={e => setAssignmentUnitId(e.target.value)}
-              options={[
-                { value: '', label: '-- Nenhuma unidade específica (Geral) --' },
-                ...stakeUnits.map(u => ({
-                  value: u.id,
-                  label: u.name,
-                })),
-              ]}
-            />
-
-            {/* Organização Relacionada */}
-            <Select
-              label="Organização Relacionada (opcional)"
-              id="select-assignment-org"
-              value={assignmentOrgId}
-              onChange={e => setAssignmentOrgId(e.target.value)}
-              options={[
-                { value: '', label: '-- Nenhuma organização específica --' },
-                ...organizations.map(o => ({
-                  value: o.id,
-                  label: o.name,
-                })),
-              ]}
-            />
-
-            {/* Data de Início */}
-            <Input
-              label="Data de Início"
-              id="input-assignment-start-date"
-              type="date"
-              value={assignmentStartDate}
-              onChange={e => setAssignmentStartDate(e.target.value)}
-            />
-
-            {/* Anotações */}
-            <TextArea
-              label="Orientações e Diretrizes (opcional)"
-              id="textarea-assignment-notes"
-              placeholder="Ex: Visita mensal aos domingos e apoio ao treinamento de liderança."
-              value={assignmentNotes}
-              onChange={e => setAssignmentNotes(e.target.value)}
-              rows={2}
-            />
-
-            {/* Botões do Formulário */}
-            <div className="flex items-center justify-end gap-2 pt-4 border-t border-outline-variant/20">
-              <SecondaryButton
-                type="button"
-                onClick={() => setIsAssignmentSheetOpen(false)}
-                disabled={assignmentSubmitting}
-              >
-                Cancelar
-              </SecondaryButton>
-              <PrimaryButton type="submit" disabled={assignmentSubmitting}>
-                {assignmentSubmitting ? 'Registrando...' : 'Registrar Designação'}
-              </PrimaryButton>
-            </div>
-          </form>
-        </AppBottomSheet>
-      )}
-
-      {/* CONFIRM DIALOG: DESOBRIGAR CHAMADO */}
-      {releaseDialogState.isOpen && (
-        <ConfirmDialog
-          isOpen={releaseDialogState.isOpen}
-          title="Desobrigar Chamado"
-          description={`Deseja confirmar a desobrigação de ${releaseDialogState.memberName} do chamado "${releaseDialogState.title}"? O histórico institucional será devidamente preservado.`}
-          confirmText="Desobrigar"
-          cancelText="Voltar"
-          isDestructive
-          onConfirm={handleConfirmReleaseCalling}
-          onCancel={() => setReleaseDialogState(prev => ({ ...prev, isOpen: false }))}
+      {/* Bottom Sheet de Edição e Criação de Chamado de Organização da Estaca */}
+      {sheetState.isOpen && (
+        <StakeCallingEditSheet
+          isOpen={sheetState.isOpen}
+          onClose={handleCloseSheet}
+          calling={sheetState.calling}
+          mode={sheetState.mode}
+          allCallings={callings}
+          allMembers={members}
+          units={units}
+          stakeId={stakeId}
+          onSave={handleSaveCalling}
+          onDelete={handleDeleteCalling}
         />
       )}
 
-      {/* CONFIRM DIALOG: CONCLUIR DESIGNAÇÃO */}
-      {completeAssignmentDialogState.isOpen && (
-        <ConfirmDialog
-          isOpen={completeAssignmentDialogState.isOpen}
-          title="Concluir Designação"
-          description={`Deseja marcar a designação "${completeAssignmentDialogState.title}" como concluída? O registro continuará disponível para consulta no histórico.`}
-          confirmText="Concluir"
-          cancelText="Voltar"
-          onConfirm={handleConfirmCompleteAssignment}
-          onCancel={() => setCompleteAssignmentDialogState(prev => ({ ...prev, isOpen: false }))}
-        />
+      {/* Bottom Sheet Informativo para Líderes da Gestão (Presidência e Sumo Conselho) */}
+      {gestaoLeaderSheet.isOpen && gestaoLeaderSheet.calling && (
+        <AppBottomSheet
+          isOpen={gestaoLeaderSheet.isOpen}
+          onClose={() => setGestaoLeaderSheet({ isOpen: false, calling: null })}
+          title={`Detalhes — ${gestaoLeaderSheet.calling.title}`}
+          actions={
+            <div className="flex items-center justify-between w-full gap-2">
+              <SecondaryButton onClick={() => setGestaoLeaderSheet({ isOpen: false, calling: null })}>
+                Fechar
+              </SecondaryButton>
+              <PrimaryButton
+                iconLeft="admin_panel_settings"
+                onClick={() => {
+                  setGestaoLeaderSheet({ isOpen: false, calling: null });
+                  if (gestaoLeaderSheet.calling?.memberName) {
+                    router.push('/estaca/gestao/contas');
+                  } else {
+                    router.push('/estaca/gestao/contas/novo');
+                  }
+                }}
+              >
+                {gestaoLeaderSheet.calling?.memberName ? 'Gerenciar na Gestão' : 'Cadastrar na Gestão'}
+              </PrimaryButton>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <Card className="p-4 bg-management/5 border border-management/20 rounded-2xl flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-management/10 text-management flex items-center justify-center shrink-0 mt-0.5">
+                <MaterialSymbol name="admin_panel_settings" size={24} />
+              </div>
+              <div className="space-y-1 min-w-0 flex-1">
+                <h4 className="text-base font-bold text-on-surface">
+                  {gestaoLeaderSheet.calling.title}
+                </h4>
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  Os chamados da <strong>Presidência da Estaca</strong> e do <strong>Sumo Conselho</strong> são vinculados diretamente às contas de acesso da página de Gestão.
+                </p>
+              </div>
+            </Card>
+
+            <div className="space-y-2 bg-surface-container-low p-4 rounded-xl border border-outline-variant/30">
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-on-surface-variant font-medium">Situação:</span>
+                {gestaoLeaderSheet.calling.memberName ? (
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                    Ativo na Gestão
+                  </span>
+                ) : (
+                  <span className="font-semibold text-info-deep bg-info-container px-2 py-0.5 rounded-full">
+                    Posição em Aberto
+                  </span>
+                )}
+              </div>
+
+              {gestaoLeaderSheet.calling.memberName && (
+                <>
+                  <div className="flex justify-between items-center text-xs pt-1 border-t border-outline-variant/20">
+                    <span className="text-on-surface-variant font-medium">Líder Designado:</span>
+                    <strong className="text-on-surface text-sm">{gestaoLeaderSheet.calling.memberName}</strong>
+                  </div>
+
+                  {gestaoLeaderSheet.calling.memberUnitName && (
+                    <div className="flex justify-between items-center text-xs pt-1 border-t border-outline-variant/20">
+                      <span className="text-on-surface-variant font-medium">Unidade de Origem:</span>
+                      <strong className="text-primary">{gestaoLeaderSheet.calling.memberUnitName}</strong>
+                    </div>
+                  )}
+
+                  {gestaoLeaderSheet.calling.dateAssigned && (
+                    <div className="flex justify-between items-center text-xs pt-1 border-t border-outline-variant/20">
+                      <span className="text-on-surface-variant font-medium">Data de Apoio:</span>
+                      <span className="text-on-surface">{gestaoLeaderSheet.calling.dateAssigned}</span>
+                    </div>
+                  )}
+
+                  {gestaoLeaderSheet.calling.organization === 'Sumo Conselho' &&
+                    gestaoLeaderSheet.calling.subtopic && (
+                      <div className="pt-2 border-t border-outline-variant/20">
+                        <span className="text-xs font-semibold text-on-surface-variant block mb-1">
+                          Responsabilidades Designadas:
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {gestaoLeaderSheet.calling.subtopic.split(',').map((resp, idx) => (
+                            <span
+                              key={idx}
+                              className="text-xs font-bold px-2 py-0.5 rounded-md bg-secondary-container/60 text-secondary border border-secondary/30"
+                            >
+                              {resp.trim()}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                </>
+              )}
+            </div>
+          </div>
+        </AppBottomSheet>
       )}
     </div>
   );

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  AppBottomSheet, Card, ConfirmDialog, Input, PrimaryButton, SecondaryButton, Select, toast,
+  AppBottomSheet, Card, ConfirmDialog, Input, PrimaryButton, SecondaryButton, Select, toast, BackButton,
 } from '@/components/design-system';
 import { ManagedUnitOverview } from '@/components/stake/management/managed-unit-overview';
 import { ManagedGroups } from '@/components/stake/management/managed-groups';
@@ -82,12 +82,7 @@ export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) 
 
   return (
     <div className="space-y-5">
-      <Link
-        href="/estaca/gestao"
-        className="inline-flex items-center min-h-11 text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        Voltar para Gestão
-      </Link>
+      <BackButton href="/estaca/gestao/unidades" />
       {mounted && !details ? (
         <Card className="p-6">
           <h1 className="text-xl font-semibold text-on-surface">Unidade indisponível</h1>

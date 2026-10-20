@@ -10,7 +10,7 @@ export function CouncilMeetingDetailCard({ meeting }: Props) {
   return (
     <Card className="p-4 sm:p-5 space-y-4 border border-outline-variant/30">
       <div className="flex items-start gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-management/10 text-management">
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-management/10 text-management">
           <MaterialSymbol name="description" size={21} />
         </span>
         <div>

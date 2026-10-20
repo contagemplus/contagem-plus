@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  BackButton,
   Card,
   MaterialSymbol,
   PrimaryButton,
@@ -27,6 +28,7 @@ import {
   type UnitMissionaryMonthRow,
   type MissionaryCoordinationWeekStatus,
 } from '@/lib/services/stake-mission-coordination';
+import { getMissionaryQualityMetrics } from '@/lib/services/missionary-guided-service';
 import type { MissionaryCoordinationMeeting } from '@/lib/types';
 import { MissionaryStatusIndicator } from '@/components/stake/management/missionary-status-indicator';
 
@@ -111,6 +113,18 @@ export default function MissionCoordinationPage() {
     if (!mounted || !stake?.id) return [];
     return listMissionaryCoordinationMeetings(stake.id, user);
   }, [mounted, stake?.id, user, refreshKey]);
+
+  // Rascunhos em aberto das unidades editáveis
+  const openDrafts = useMemo(() => {
+    return meetingsHistory.filter(m => m.isDraft);
+  }, [meetingsHistory]);
+
+  // Indicadores de Qualidade e Acompanhamento
+  const qualityMetrics = useMemo(() => {
+    if (!mounted || !stake?.id) return null;
+    void refreshKey;
+    return getMissionaryQualityMetrics(stake.id, selectedYear, selectedMonth, user);
+  }, [mounted, stake?.id, selectedYear, selectedMonth, user, refreshKey]);
 
   // Inicializa estado de edição ao clicar em "Editar" no controle mensal
   const handleStartEditControl = () => {
@@ -268,15 +282,9 @@ export default function MissionCoordinationPage() {
 
   return (
     <div className="space-y-6 sm:space-y-8" id="mission-coordination-container">
-      {/* 1. Cabeçalho da Página com Voltar (Sem botão superior de lançar reunião) */}
-      <header className="space-y-3">
-        <Link
-          href="/estaca/sumo"
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl text-sm font-semibold text-management hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <MaterialSymbol name="arrow_back" size={19} />
-          Voltar
-        </Link>
+      {/* 1. Cabeçalho da Página com Voltar */}
+      <header className="space-y-3 pt-1">
+        <BackButton href="/estaca/sumo" />
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-management">
             Coordenação Missionária
@@ -289,7 +297,7 @@ export default function MissionCoordinationPage() {
 
       {/* 2. PRIMEIRO CARD: Programação das Reuniões (Informativo da programação padrão das unidades) */}
       <section aria-label="Programação das Reuniões">
-        <Card className="p-4 sm:p-6 border border-management/20 bg-surface-container-lowest space-y-4">
+        <Card className="p-4 sm:p-6 border border-management/20 bg-surface-container-lowest space-y-4 rounded-2xl">
           <div className="pb-2 border-b border-outline-variant/20">
             <h2 className="text-base sm:text-lg font-bold text-on-surface">
               Programação das Reuniões
@@ -299,53 +307,69 @@ export default function MissionCoordinationPage() {
             </p>
           </div>
 
-          {/* Tabela informativa de visualização: UNIDADE | DIA | HORÁRIO | FORMATO */}
+          {/* Tabela intuitiva com fontes ampliadas: UNIDADE | DIA | HORÁRIO (coluna formato removida) */}
           <div className="w-full overflow-x-auto">
-            <table className="w-full text-xs sm:text-sm text-left border-collapse">
+            <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-outline-variant/20 text-on-surface-variant text-[11px] sm:text-xs uppercase tracking-wider font-semibold">
-                  <th className="py-2.5 px-3">UNIDADE</th>
-                  <th className="py-2.5 px-3">DIA</th>
-                  <th className="py-2.5 px-3">HORÁRIO</th>
-                  <th className="py-2.5 px-3 text-right">FORMATO</th>
+                <tr className="border-b border-outline-variant/20 text-on-surface-variant text-xs sm:text-sm uppercase tracking-wider font-bold">
+                  <th className="py-3 px-3 sm:px-4">Unidade</th>
+                  <th className="py-3 px-3 sm:px-4">Dia</th>
+                  <th className="py-3 px-3 sm:px-4">Horário</th>
+                  <th className="py-3 px-2 sm:px-4 text-right sr-only">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/10">
                 {dashboard.units.map(unit => {
-                  const scheduleDay = unit.schedule?.dayOfWeek || 'Domingo';
-                  const scheduleTime = unit.schedule?.time || '19:30';
-                  const isOnline = Boolean(unit.schedule?.onlineUrl && !unit.schedule?.location);
-                  const formatText = isOnline ? 'Online' : 'Presencial';
+                  const scheduleDay = unit.schedule?.dayOfWeek;
+                  const scheduleTime = unit.schedule?.time;
+                  const isOnline = Boolean(unit.schedule?.onlineUrl);
 
                   return (
                     <tr
                       key={unit.unitId}
                       onClick={() => setSelectedUnitDetails(unit)}
-                      className="hover:bg-surface-container-low/60 cursor-pointer transition-colors group"
-                      title="Toque para ver dia, horário, formato, local/link e contato do líder"
+                      className="hover:bg-surface-container-low/70 cursor-pointer transition-colors group"
+                      title="Toque para ver programação, link de transmissão e WhatsApp do líder"
                     >
-                      <td className="py-3 px-3 font-semibold text-on-surface">
-                        <span className="group-hover:text-management transition-colors">
-                          {unit.unitName}
-                        </span>
+                      <td className="py-3.5 px-3 sm:px-4 font-bold text-sm sm:text-base text-on-surface">
+                        <div className="flex items-center gap-2">
+                          <span className="group-hover:text-management transition-colors">
+                            {unit.unitName}
+                          </span>
+                          {isOnline && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-management/10 text-management border border-management/20 shrink-0"
+                              title="Possui link de reunião online"
+                            >
+                              <MaterialSymbol name="videocam" size={13} />
+                              Online
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td className="py-3 px-3 text-on-surface-variant font-medium">
-                        {scheduleDay}
+                      <td className="py-3.5 px-3 sm:px-4 text-sm sm:text-base font-medium">
+                        {scheduleDay ? (
+                          <span className="text-on-surface">{scheduleDay}</span>
+                        ) : (
+                          <span className="text-xs sm:text-sm text-on-surface-variant/70 italic">Sem informações</span>
+                        )}
                       </td>
-                      <td className="py-3 px-3 text-on-surface-variant font-medium">
-                        {scheduleTime}
+                      <td className="py-3.5 px-3 sm:px-4 text-sm sm:text-base font-semibold">
+                        {scheduleTime ? (
+                          <span className="inline-flex items-center gap-1.5 text-on-surface">
+                            <MaterialSymbol name="schedule" size={16} className="text-management/80 shrink-0" />
+                            <span>{scheduleTime}</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs sm:text-sm text-on-surface-variant/70 italic">Não informado</span>
+                        )}
                       </td>
-                      <td className="py-3 px-3 text-right">
-                        <span
-                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                            isOnline
-                              ? 'bg-management/10 text-management border-management/20'
-                              : 'bg-surface-container text-on-surface-variant border-outline-variant/30'
-                          }`}
-                        >
-                          <MaterialSymbol name={isOnline ? 'videocam' : 'location_on'} size={13} />
-                          {formatText}
-                        </span>
+                      <td className="py-3.5 px-2 sm:px-4 text-right">
+                        <MaterialSymbol
+                          name="chevron_right"
+                          size={20}
+                          className="text-on-surface-variant/50 group-hover:text-management group-hover:translate-x-0.5 transition-all inline-block"
+                        />
                       </td>
                     </tr>
                   );
@@ -354,57 +378,45 @@ export default function MissionCoordinationPage() {
             </table>
           </div>
 
-          <div className="pt-2 border-t border-outline-variant/20 text-xs text-on-surface-variant">
-            <span>Toque em qualquer unidade para consultar local, link e WhatsApp do líder</span>
+          <div className="pt-2 border-t border-outline-variant/20 flex items-center justify-between text-xs text-on-surface-variant">
+            <span>Toque em qualquer unidade para consultar local, link de transmissão e WhatsApp do líder</span>
           </div>
         </Card>
       </section>
 
       {/* 3. SEGUNDO CARD: Controle da Coordenação Missionária */}
       <section aria-label="Controle da Coordenação Missionária">
-        <Card className="p-4 sm:p-6 border border-management/20 bg-surface-container-lowest space-y-4">
-          {/* Ordem: Título e no canto superior Pílula Modo Edição */}
-          <div className="flex items-start justify-between gap-3 pb-2 border-b border-outline-variant/20">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-on-surface">
-                  Controle da Coordenação Missionária
-                </h2>
-                {isEditingControl && (
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-800 border border-amber-500/30">
-                    Modo Edição
-                  </span>
-                )}
-              </div>
-              <p className="text-xs sm:text-sm text-on-surface-variant mt-0.5">
-                {isEditingControl
-                  ? 'Clique nos círculos para alternar o status das semanas'
-                  : 'Acompanhamento mensal das 4 semanas'}
-              </p>
+        <Card className="p-4 sm:p-6 border border-management/20 bg-surface-container-lowest space-y-4 rounded-2xl">
+          {/* Título sem botão lateral para nunca quebrar em telas móveis */}
+          <div className="pb-2 border-b border-outline-variant/20">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-on-surface">
+                Controle da Coordenação Missionária
+              </h2>
+              {isEditingControl && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-800 border border-amber-500/30">
+                  Modo Edição
+                </span>
+              )}
             </div>
-
-            {!isEditingControl && editableUnits.length > 0 && (
-              <SecondaryButton
-                iconLeft="edit"
-                onClick={handleStartEditControl}
-                className="text-xs px-3 min-h-9"
-              >
-                Editar
-              </SecondaryButton>
-            )}
+            <p className="text-xs sm:text-sm text-on-surface-variant mt-0.5">
+              {isEditingControl
+                ? 'Clique nos círculos para alternar o status das semanas'
+                : 'Acompanhamento mensal das 4 semanas'}
+            </p>
           </div>
 
-          {/* Filtro: [Mês] [Ano] e Botões Cancelar/Salvar ABAIXO do filtro */}
+          {/* Filtro: [Mês] [Ano] e Botão Editar / Cancelar / Salvar RIGOROSAMENTE ABAIXO do filtro */}
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-36">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5 w-full sm:w-auto">
+              <div className="w-full sm:w-40">
                 <Select
                   value={String(selectedMonth)}
                   onChange={e => setSelectedMonth(Number(e.target.value))}
                   options={monthOptions}
                 />
               </div>
-              <div className="w-28">
+              <div className="w-full sm:w-32">
                 <Select
                   value={String(selectedYear)}
                   onChange={e => setSelectedYear(Number(e.target.value))}
@@ -413,20 +425,32 @@ export default function MissionCoordinationPage() {
               </div>
             </div>
 
-            {/* Botões Cancelar e Salvar rigorosamente ABAIXO dos filtros */}
+            {/* Botão Editar / Salvar / Cancelar rigorosamente ABAIXO do filtro */}
+            {!isEditingControl && editableUnits.length > 0 && (
+              <div className="pt-0.5">
+                <SecondaryButton
+                  iconLeft="edit"
+                  onClick={handleStartEditControl}
+                  className="w-full sm:w-auto text-xs sm:text-sm px-4 min-h-11 font-semibold justify-center shadow-2xs"
+                >
+                  Editar controle mensal
+                </SecondaryButton>
+              </div>
+            )}
+
             {isEditingControl && (
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-2.5 pt-0.5">
                 <SecondaryButton
                   onClick={() => setIsEditingControl(false)}
-                  className="text-xs px-4 min-h-9"
+                  className="flex-1 sm:flex-initial text-xs sm:text-sm px-4 min-h-11 justify-center"
                 >
                   Cancelar
                 </SecondaryButton>
                 <PrimaryButton
                   onClick={handleSaveControl}
-                  className="text-xs px-5 min-h-9 font-bold"
+                  className="flex-1 sm:flex-initial text-xs sm:text-sm px-5 min-h-11 font-bold justify-center"
                 >
-                  Salvar
+                  Salvar alterações
                 </PrimaryButton>
               </div>
             )}
@@ -437,11 +461,11 @@ export default function MissionCoordinationPage() {
             <table className="w-full text-xs sm:text-sm text-left border-collapse">
               <thead>
                 <tr className="border-b border-outline-variant/20 text-on-surface-variant font-semibold">
-                  <th className="py-2.5 pr-3">Unidade</th>
-                  <th className="py-2.5 px-3 text-center w-14 sm:w-20 font-bold">1</th>
-                  <th className="py-2.5 px-3 text-center w-14 sm:w-20 font-bold">2</th>
-                  <th className="py-2.5 px-3 text-center w-14 sm:w-20 font-bold">3</th>
-                  <th className="py-2.5 px-3 text-center w-14 sm:w-20 font-bold">4</th>
+                  <th className="py-2.5 pr-3 text-xs sm:text-sm uppercase tracking-wider font-bold">Unidade</th>
+                  <th className="py-2.5 px-2 sm:px-3 text-center w-14 sm:w-20 font-bold text-xs sm:text-sm">1</th>
+                  <th className="py-2.5 px-2 sm:px-3 text-center w-14 sm:w-20 font-bold text-xs sm:text-sm">2</th>
+                  <th className="py-2.5 px-2 sm:px-3 text-center w-14 sm:w-20 font-bold text-xs sm:text-sm">3</th>
+                  <th className="py-2.5 px-2 sm:px-3 text-center w-14 sm:w-20 font-bold text-xs sm:text-sm">4</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/10">
@@ -471,7 +495,7 @@ export default function MissionCoordinationPage() {
                           : 'hover:bg-surface-container-low/40'
                       }`}
                     >
-                      <td className="py-3 pr-3 font-medium text-on-surface">
+                      <td className="py-3 pr-3 font-semibold text-sm sm:text-base text-on-surface">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate">{unit.unitName}</span>
                           {isEditingControl && !unit.canEdit && (
@@ -479,14 +503,14 @@ export default function MissionCoordinationPage() {
                               className="text-on-surface-variant/40"
                               title="Unidade sob responsabilidade de outro conselheiro"
                             >
-                              <MaterialSymbol name="lock" size={13} />
+                              <MaterialSymbol name="lock" size={14} />
                             </span>
                           )}
                         </div>
                       </td>
                       {(['week1', 'week2', 'week3', 'week4'] as const).map(w => (
-                        <td key={w} className="py-3 px-3 text-center">
-                          <div className="flex justify-center">
+                        <td key={w} className="py-3 px-2 sm:px-3 text-center">
+                          <div className="flex justify-center items-center min-h-[44px]">
                             <MissionaryStatusIndicator
                               status={stateWeeks[w]}
                               size="lg"
@@ -522,16 +546,135 @@ export default function MissionCoordinationPage() {
         </Card>
       </section>
 
-      {/* Botão Único para Lançar Reunião (posicionado antes do Histórico de Reuniões) */}
-      {editableUnits.length > 0 && (
-        <div className="flex justify-center pt-1 pb-1">
-          <PrimaryButton
-            onClick={handleOpenLaunchModal}
-            className="w-full sm:w-auto px-8 py-3 justify-center text-sm font-bold shadow-xs"
+      {/* Banner de Rascunho em Andamento */}
+      {openDrafts.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-amber-500/20 flex items-center justify-center shrink-0 text-amber-900 dark:text-amber-200">
+              <MaterialSymbol name="edit_document" size={20} />
+            </div>
+            <div>
+              <p className="font-bold text-sm">
+                Existe uma reunião em rascunho em andamento
+              </p>
+              <p className="text-xs text-amber-900/80 dark:text-amber-200/80">
+                {openDrafts.map(d => dashboard.units.find(u => u.unitId === d.unitId)?.unitName || 'Unidade').join(', ')}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            href={`/estaca/sumo/coordenacao-missionaria/reuniao?unitId=${openDrafts[0].unitId}&meetingId=${openDrafts[0].id}`}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-management text-white font-bold text-xs no-underline hover:bg-management/90 transition shadow-2xs"
           >
-            + Lançar reunião
-          </PrimaryButton>
+            <MaterialSymbol name="play_arrow" size={16} />
+            <span>Continuar reunião</span>
+          </Link>
         </div>
+      )}
+
+      {/* Botões de Ação para Iniciar Reunião Guiada */}
+      {editableUnits.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1 pb-1">
+          <Link
+            href={
+              editableUnits.length === 1
+                ? `/estaca/sumo/coordenacao-missionaria/reuniao?unitId=${editableUnits[0].unitId}`
+                : `/estaca/sumo/coordenacao-missionaria/reuniao`
+            }
+            className="w-full sm:w-auto no-underline"
+          >
+            <PrimaryButton
+              iconLeft="assignment"
+              className="w-full sm:w-auto px-8 py-3.5 justify-center text-sm font-bold shadow-xs active:scale-95 cursor-pointer"
+            >
+              + Iniciar reunião guiada
+            </PrimaryButton>
+          </Link>
+
+          <SecondaryButton
+            iconLeft="schedule"
+            onClick={handleOpenLaunchModal}
+            className="w-full sm:w-auto px-5 py-3.5 justify-center text-xs sm:text-sm font-semibold"
+            title="Lançar apenas data e presença sem guiar a pauta"
+          >
+            Lançamento rápido
+          </SecondaryButton>
+        </div>
+      )}
+
+      {/* 4. BLOCO: Indicadores de Acompanhamento e Qualidade (Sumo Conselheiro e Liderança) */}
+      {qualityMetrics && (
+        <section aria-label="Indicadores de Qualidade e Acompanhamento">
+          <Card className="p-4 sm:p-6 border border-management/20 bg-surface-container-lowest space-y-4 rounded-2xl">
+            <div className="pb-2 border-b border-outline-variant/20 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-on-surface flex items-center gap-2">
+                  <MaterialSymbol name="insights" size={20} className="text-management" />
+                  <span>Acompanhamento e Qualidade do Planejamento</span>
+                </h2>
+                <p className="text-xs sm:text-sm text-on-surface-variant">
+                  Avaliação da continuidade das ações e apoio da Estaca às unidades
+                </p>
+              </div>
+            </div>
+
+            {/* Painel de Indicadores de Ações */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant/20">
+                <span className="text-[11px] text-on-surface-variant block font-medium">Ações Planejadas</span>
+                <span className="text-xl font-bold text-on-surface">
+                  {qualityMetrics.totalPlannedActions}
+                </span>
+                <span className="text-[10px] text-on-surface-variant block mt-0.5">Total de designações</span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                <span className="text-[11px] text-emerald-900 dark:text-emerald-300 block font-medium">Realizadas</span>
+                <span className="text-xl font-bold text-emerald-700 dark:text-emerald-300">
+                  {qualityMetrics.totalCompletedActions}
+                </span>
+                <span className="text-[10px] text-emerald-800/80 dark:text-emerald-300/80 block mt-0.5">
+                  {qualityMetrics.achievedOutcomeCount} com objetivo alcançado
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
+                <span className="text-[11px] text-primary block font-medium">Pendências Ativas</span>
+                <span className="text-xl font-bold text-primary">
+                  {qualityMetrics.totalPendingActions}
+                </span>
+                <span className="text-[10px] text-on-surface-variant block mt-0.5">Ações para próxima reunião</span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant/20">
+                <span className="text-[11px] text-on-surface-variant block font-medium">Precisam de Ajustes</span>
+                <span className="text-xl font-bold text-management">
+                  {qualityMetrics.needsAdjustmentCount}
+                </span>
+                <span className="text-[10px] text-on-surface-variant block mt-0.5">Mudança de abordagem</span>
+              </div>
+            </div>
+
+            {/* Necessidades de Apoio da Estaca */}
+            {qualityMetrics.unitSupportNeeds.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 space-y-2">
+                <div className="flex items-center gap-1.5 font-bold text-xs uppercase tracking-wider">
+                  <MaterialSymbol name="support_agent" size={17} />
+                  <span>Necessidades de Apoio da Estaca Sinalizadas pelas Unidades</span>
+                </div>
+                <div className="space-y-1.5">
+                  {qualityMetrics.unitSupportNeeds.map((item, idx) => (
+                    <div key={idx} className="text-xs bg-white/40 dark:bg-black/20 p-2 rounded-lg">
+                      <span className="font-bold text-on-surface">{item.unitName}: </span>
+                      <span>{item.notes || item.need}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </Card>
+        </section>
       )}
 
       {/* 4. BLOCO: Histórico de Reuniões */}
@@ -633,66 +776,102 @@ export default function MissionCoordinationPage() {
         >
           <div className="space-y-4 pt-2 text-xs sm:text-sm">
             {/* Informações de Data, Horário e Formato */}
-            <div className="bg-surface-container-low p-3.5 rounded-xl border border-outline-variant/20 space-y-2">
+            <div className="bg-surface-container-low p-3.5 sm:p-4 rounded-xl border border-outline-variant/20 space-y-3">
               <span className="text-xs font-bold uppercase tracking-wider text-management block">
                 Padrão e Programação da Unidade
               </span>
-              <div className="grid grid-cols-2 gap-2 text-on-surface">
-                <div>
-                  <span className="text-[11px] text-on-surface-variant block">Dia da semana</span>
-                  <span className="font-semibold">
-                    {selectedUnitDetails.schedule?.dayOfWeek || 'Domingo'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[11px] text-on-surface-variant block">Horário</span>
-                  <span className="font-semibold">
-                    {selectedUnitDetails.schedule?.time || 'Não informado'}
-                  </span>
-                </div>
-              </div>
 
-              {/* Formato Presencial ou Online */}
-              <div className="pt-2 border-t border-outline-variant/20 space-y-1">
-                <span className="text-[11px] text-on-surface-variant block">Formato e Local</span>
-                {selectedUnitDetails.schedule?.onlineUrl ? (
-                  <div className="space-y-1">
-                    <span className="inline-flex items-center gap-1 font-semibold text-management">
-                      <MaterialSymbol name="videocam" size={15} />
-                      Reunião Online
-                    </span>
-                    <p className="text-xs break-all text-on-surface">
-                      <a
-                        href={selectedUnitDetails.schedule.onlineUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary hover:underline font-medium"
-                      >
-                        {selectedUnitDetails.schedule.onlineUrl}
-                      </a>
-                    </p>
+              {selectedUnitDetails.schedule &&
+              (selectedUnitDetails.schedule.dayOfWeek ||
+                selectedUnitDetails.schedule.time ||
+                selectedUnitDetails.schedule.location ||
+                selectedUnitDetails.schedule.onlineUrl) ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3 text-on-surface">
+                    <div>
+                      <span className="text-[11px] text-on-surface-variant block">Dia da semana</span>
+                      <span className="font-semibold text-sm sm:text-base">
+                        {selectedUnitDetails.schedule.dayOfWeek || (
+                          <span className="text-xs text-on-surface-variant/70 italic">Sem informações</span>
+                        )}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-on-surface-variant block">Horário</span>
+                      <span className="font-semibold text-sm sm:text-base">
+                        {selectedUnitDetails.schedule.time || (
+                          <span className="text-xs text-on-surface-variant/70 italic">Sem informações</span>
+                        )}
+                      </span>
+                    </div>
                   </div>
-                ) : (
-                  <div className="space-y-1">
-                    <span className="inline-flex items-center gap-1 font-semibold text-on-surface">
-                      <MaterialSymbol name="location_on" size={15} className="text-management" />
-                      Reunião Presencial
-                    </span>
-                    <p className="text-xs text-on-surface">
-                      {selectedUnitDetails.schedule?.location || 'Capela da Unidade'}
-                    </p>
+
+                  {/* Formato Presencial ou Online com Link Clicável */}
+                  <div className="pt-2 border-t border-outline-variant/20 space-y-2">
+                    <span className="text-[11px] text-on-surface-variant block font-medium">Formato e Local / Link</span>
+                    {selectedUnitDetails.schedule.onlineUrl ? (
+                      <div className="p-3 bg-primary/10 rounded-xl border border-primary/20 space-y-2">
+                        <div className="flex items-center gap-1.5 font-bold text-primary text-xs sm:text-sm">
+                          <MaterialSymbol name="videocam" size={18} />
+                          <span>Reunião Online</span>
+                        </div>
+                        <p className="text-xs break-all text-on-surface font-mono">
+                          {selectedUnitDetails.schedule.onlineUrl}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <a
+                            href={selectedUnitDetails.schedule.onlineUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-white font-semibold text-xs no-underline transition shadow-2xs active:scale-95"
+                          >
+                            <MaterialSymbol name="open_in_new" size={16} />
+                            <span>Acessar reunião online</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(selectedUnitDetails.schedule!.onlineUrl!);
+                              toast.success('Link copiado!');
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs transition border border-outline-variant/30 cursor-pointer active:scale-95"
+                          >
+                            <MaterialSymbol name="content_copy" size={15} />
+                            <span>Copiar link</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : selectedUnitDetails.schedule.location ? (
+                      <div className="p-3 bg-surface-container rounded-xl border border-outline-variant/20 space-y-1">
+                        <div className="flex items-center gap-1.5 font-bold text-on-surface text-xs sm:text-sm">
+                          <MaterialSymbol name="location_on" size={18} className="text-management" />
+                          <span>Reunião Presencial</span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-on-surface">
+                          {selectedUnitDetails.schedule.location}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-on-surface-variant/70 italic">
+                        Sem informações de local ou link cadastradas.
+                      </p>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              ) : (
+                <div className="p-3 rounded-lg bg-surface-container text-xs text-on-surface-variant italic">
+                  Sem informações de programação cadastradas no Perfil da Unidade.
+                </div>
+              )}
             </div>
 
             {/* Líder da Obra Missionária da Unidade + WhatsApp */}
-            <div className="bg-surface-container-lowest p-3.5 rounded-xl border border-outline-variant/30 space-y-2.5">
+            <div className="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant/30 space-y-3">
               <span className="text-xs font-bold uppercase tracking-wider text-management block">
                 Líder da Obra Missionária
               </span>
               {selectedUnitDetails.leader ? (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <div>
                     <p className="font-bold text-on-surface text-sm sm:text-base">
                       {selectedUnitDetails.leader.name}
@@ -700,14 +879,18 @@ export default function MissionCoordinationPage() {
                     <p className="text-xs text-on-surface-variant">
                       {selectedUnitDetails.leader.title}
                     </p>
-                    {selectedUnitDetails.leader.phone && (
+                    {selectedUnitDetails.leader.phone ? (
                       <p className="text-xs text-on-surface-variant font-mono mt-0.5">
                         {selectedUnitDetails.leader.phone}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-on-surface-variant/70 italic mt-0.5">
+                        Telefone não cadastrado
                       </p>
                     )}
                   </div>
 
-                  {selectedUnitDetails.leader.cleanPhone && (
+                  {selectedUnitDetails.leader.cleanPhone ? (
                     <a
                       href={`https://wa.me/55${selectedUnitDetails.leader.cleanPhone}?text=Ol%C3%A1%20${encodeURIComponent(
                         selectedUnitDetails.leader.name
@@ -716,22 +899,29 @@ export default function MissionCoordinationPage() {
                       )}.`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition shadow-xs no-underline"
+                      className="inline-flex items-center justify-center gap-2 w-full min-h-11 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition shadow-2xs no-underline active:scale-95 cursor-pointer"
                     >
-                      <MaterialSymbol name="chat" size={16} />
-                      Enviar mensagem WhatsApp
+                      <MaterialSymbol name="chat" size={18} />
+                      <span>Enviar mensagem WhatsApp</span>
                     </a>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-surface-container-low text-xs text-on-surface-variant italic">
+                      Botão WhatsApp indisponível: telefone válido não cadastrado.
+                    </div>
                   )}
                 </div>
               ) : (
-                <p className="text-xs text-on-surface-variant italic">
-                  Líder da Obra Missionária não cadastrado no Perfil da Unidade.
-                </p>
+                <div className="p-3 rounded-lg bg-surface-container-low text-xs text-on-surface-variant italic">
+                  Sem informações cadastradas: Líder da Obra Missionária não cadastrado no Perfil da Unidade.
+                </div>
               )}
             </div>
 
             <div className="flex justify-end pt-2">
-              <SecondaryButton onClick={() => setSelectedUnitDetails(null)} className="w-full sm:w-auto justify-center">
+              <SecondaryButton
+                onClick={() => setSelectedUnitDetails(null)}
+                className="w-full sm:w-auto min-h-11 justify-center text-xs sm:text-sm"
+              >
                 Fechar
               </SecondaryButton>
             </div>
@@ -748,9 +938,9 @@ export default function MissionCoordinationPage() {
           className="max-w-md"
         >
           <div className="space-y-4 pt-2 text-xs sm:text-sm">
-            <div className="bg-surface-container-low p-3.5 rounded-xl border border-outline-variant/20 space-y-2">
+            <div className="bg-surface-container-low p-3.5 sm:p-4 rounded-xl border border-outline-variant/20 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-on-surface text-base">
+                <span className="font-bold text-on-surface text-base sm:text-lg">
                   {dashboard.units.find(u => u.unitId === selectedMeetingDetails.unitId)?.unitName}
                 </span>
                 <span
@@ -767,42 +957,98 @@ export default function MissionCoordinationPage() {
               <div className="grid grid-cols-2 gap-2 text-on-surface pt-1">
                 <div>
                   <span className="text-[11px] text-on-surface-variant block">Data</span>
-                  <span className="font-semibold">
+                  <span className="font-semibold text-sm">
                     {formatWeekdayDate(selectedMeetingDetails.date)}
                   </span>
                 </div>
                 <div>
                   <span className="text-[11px] text-on-surface-variant block">Horário</span>
-                  <span className="font-semibold">{selectedMeetingDetails.time || '—'}</span>
+                  <span className="font-semibold text-sm">{selectedMeetingDetails.time || '—'}</span>
                 </div>
               </div>
 
-              {(selectedMeetingDetails.location || selectedMeetingDetails.onlineLink) && (
-                <div className="pt-2 border-t border-outline-variant/20">
-                  <span className="text-[11px] text-on-surface-variant block">
-                    {selectedMeetingDetails.format === 'online' ? 'Link da transmissão:' : 'Local:'}
-                  </span>
-                  <p className="text-xs break-all text-on-surface font-medium mt-0.5">
-                    {selectedMeetingDetails.onlineLink ? (
-                      <a
-                        href={selectedMeetingDetails.onlineLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary hover:underline"
-                      >
-                        {selectedMeetingDetails.onlineLink}
-                      </a>
-                    ) : (
-                      selectedMeetingDetails.location
-                    )}
+              {selectedMeetingDetails.format === 'online' && selectedMeetingDetails.onlineLink ? (
+                <div className="pt-2 border-t border-outline-variant/20 space-y-2">
+                  <span className="text-[11px] text-on-surface-variant block font-medium">Link da transmissão:</span>
+                  <p className="text-xs break-all text-on-surface font-mono">
+                    {selectedMeetingDetails.onlineLink}
                   </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href={selectedMeetingDetails.onlineLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-semibold text-xs no-underline transition shadow-2xs"
+                    >
+                      <MaterialSymbol name="open_in_new" size={16} />
+                      <span>Acessar reunião online</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(selectedMeetingDetails.onlineLink!);
+                        toast.success('Link copiado!');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs transition border border-outline-variant/30 cursor-pointer"
+                    >
+                      <MaterialSymbol name="content_copy" size={15} />
+                      <span>Copiar link</span>
+                    </button>
+                  </div>
+                </div>
+              ) : selectedMeetingDetails.location ? (
+                <div className="pt-2 border-t border-outline-variant/20 space-y-1">
+                  <span className="text-[11px] text-on-surface-variant block font-medium">Local:</span>
+                  <p className="text-xs sm:text-sm text-on-surface font-medium">
+                    {selectedMeetingDetails.location}
+                  </p>
+                </div>
+              ) : null}
+
+              {selectedMeetingDetails.isDraft && (
+                <div className="p-3 rounded-xl bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold">Esta reunião está salva como rascunho.</span>
+                  <Link
+                    href={`/estaca/sumo/coordenacao-missionaria/reuniao?unitId=${selectedMeetingDetails.unitId}&meetingId=${selectedMeetingDetails.id}`}
+                    className="px-3 py-1.5 rounded-lg bg-management text-white text-xs font-bold no-underline hover:bg-management/90 shadow-2xs"
+                  >
+                    Continuar reunião
+                  </Link>
+                </div>
+              )}
+
+              {/* Participantes Presentes */}
+              {selectedMeetingDetails.participants && selectedMeetingDetails.participants.length > 0 && (
+                <div className="pt-2 border-t border-outline-variant/20 space-y-1">
+                  <span className="text-[11px] font-bold text-on-surface-variant block uppercase tracking-wider">
+                    Participantes Presentes:
+                  </span>
+                  <p className="text-xs text-on-surface font-medium">
+                    {selectedMeetingDetails.participants.filter(p => p.present).map(p => p.name).join(', ') || 'Nenhum marcado'}
+                  </p>
+                </div>
+              )}
+
+              {/* Pessoas Abordadas */}
+              {selectedMeetingDetails.discussions && selectedMeetingDetails.discussions.length > 0 && (
+                <div className="pt-2 border-t border-outline-variant/20 space-y-1">
+                  <span className="text-[11px] font-bold text-on-surface-variant block uppercase tracking-wider">
+                    Pessoas Acompanhadas ({selectedMeetingDetails.discussions.length}):
+                  </span>
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {selectedMeetingDetails.discussions.map(d => (
+                      <span key={d.personId} className="px-2 py-0.5 rounded-md text-[11px] bg-surface-container border border-outline-variant/30 text-on-surface font-semibold">
+                        {d.personName}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
 
               {selectedMeetingDetails.notes && (
                 <div className="pt-2 border-t border-outline-variant/20">
                   <span className="text-[11px] text-on-surface-variant block">Observações:</span>
-                  <p className="text-xs text-on-surface mt-0.5 whitespace-pre-line bg-surface-container-lowest p-2 rounded-lg border border-outline-variant/20">
+                  <p className="text-xs text-on-surface mt-0.5 whitespace-pre-line bg-surface-container-lowest p-2.5 rounded-lg border border-outline-variant/20">
                     {selectedMeetingDetails.notes}
                   </p>
                 </div>
@@ -814,19 +1060,22 @@ export default function MissionCoordinationPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex items-center justify-between pt-2 gap-2">
               {editableUnits.some(u => u.unitId === selectedMeetingDetails.unitId) ? (
                 <button
                   type="button"
                   onClick={() => handleDeleteMeeting(selectedMeetingDetails.id)}
-                  className="text-xs text-rose-600 hover:text-rose-700 font-semibold px-2 py-1.5 rounded-lg hover:bg-rose-50 transition cursor-pointer"
+                  className="text-xs text-rose-600 hover:text-rose-700 font-semibold px-2 py-2 min-h-11 rounded-lg hover:bg-rose-50 transition cursor-pointer"
                 >
                   Excluir registro
                 </button>
               ) : (
                 <div />
               )}
-              <SecondaryButton onClick={() => setSelectedMeetingDetails(null)}>
+              <SecondaryButton
+                onClick={() => setSelectedMeetingDetails(null)}
+                className="w-full sm:w-auto min-h-11 justify-center text-xs sm:text-sm"
+              >
                 Fechar
               </SecondaryButton>
             </div>
@@ -895,7 +1144,7 @@ export default function MissionCoordinationPage() {
                 <button
                   type="button"
                   onClick={() => setLaunchFormat('presencial')}
-                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  className={`min-h-11 px-3 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
                     launchFormat === 'presencial'
                       ? 'bg-management/10 border-management text-management'
                       : 'border-outline-variant/40 text-on-surface hover:bg-surface-container-low'
@@ -907,7 +1156,7 @@ export default function MissionCoordinationPage() {
                 <button
                   type="button"
                   onClick={() => setLaunchFormat('online')}
-                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  className={`min-h-11 px-3 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
                     launchFormat === 'online'
                       ? 'bg-management/10 border-management text-management'
                       : 'border-outline-variant/40 text-on-surface hover:bg-surface-container-low'
@@ -948,16 +1197,18 @@ export default function MissionCoordinationPage() {
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant/20">
+            <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 pt-3 border-t border-outline-variant/20">
               <SecondaryButton
                 onClick={() => setIsLaunchModalOpen(false)}
                 disabled={isSavingLaunch}
+                className="w-full sm:w-auto min-h-11 justify-center text-xs sm:text-sm"
               >
                 Cancelar
               </SecondaryButton>
               <PrimaryButton
                 onClick={handleSaveMeetingLaunch}
                 disabled={isSavingLaunch || !launchUnitId}
+                className="w-full sm:w-auto min-h-11 justify-center text-xs sm:text-sm font-bold"
               >
                 {isSavingLaunch ? 'Salvando...' : 'Confirmar Lançamento'}
               </PrimaryButton>

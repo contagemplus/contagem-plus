@@ -14,6 +14,10 @@ import {
   adjustCallingTitleGender,
   calculateCallingOrder
 } from '@/lib/services/callings';
+import {
+  getUnitStakeCallings,
+  UnitStakeMemberCalling,
+} from '@/lib/services/stake-leadership-callings';
 
 const CallingEditSheet = dynamic(
   () => import('@/components/members/CallingEditSheet').then(m => m.CallingEditSheet),
@@ -40,6 +44,7 @@ export default function ChamadosPage() {
 
   const [callings, setCallings] = useState<UnitCalling[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  const [unitStakeCallings, setUnitStakeCallings] = useState<UnitStakeMemberCalling[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   
   // Set de tópicos expandidos
@@ -72,11 +77,16 @@ export default function ChamadosPage() {
     if (unitId) {
       setCallings(db.getUnitCallings(unitId));
       setMembers(db.getMembers(unitId));
+      setUnitStakeCallings(getUnitStakeCallings(unitId));
     }
   }, [unitId]);
 
   useEffect(() => {
     loadData();
+    const unsub = db.subscribe(() => {
+      loadData();
+    });
+    return () => unsub();
   }, [loadData]);
 
   // Mapa de membros por id e por nome para busca rápida de gênero
@@ -168,11 +178,32 @@ export default function ChamadosPage() {
       .filter((g): g is CallingGroupHierarchical => g !== null);
   }, [callingGroups, searchTerm]);
 
+  // Filtragem dos chamados da Estaca para membros desta unidade
+  const filteredUnitStakeCallings = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return unitStakeCallings;
+    return unitStakeCallings.filter(
+      (c) =>
+        c.callingTitle.toLowerCase().includes(query) ||
+        c.memberName.toLowerCase().includes(query) ||
+        c.topic.toLowerCase().includes(query) ||
+        (c.subtopic && c.subtopic.toLowerCase().includes(query)) ||
+        'chamados da estaca'.includes(query)
+    );
+  }, [unitStakeCallings, searchTerm]);
+
   // Se o usuário pesquisar por texto, expande automaticamente os tópicos e subtópicos com resultados
   useEffect(() => {
     if (searchTerm.trim()) {
       const newTopics = new Set<string>();
       const newSubtopics = new Set<string>();
+
+      if (
+        filteredUnitStakeCallings.length > 0 ||
+        'chamados da estaca'.includes(searchTerm.trim().toLowerCase())
+      ) {
+        newTopics.add('Chamados da Estaca');
+      }
 
       for (const g of filteredGroups) {
         newTopics.add(g.topic);
@@ -183,7 +214,7 @@ export default function ChamadosPage() {
       setExpandedTopics(newTopics);
       setExpandedSubtopics(newSubtopics);
     }
-  }, [searchTerm, filteredGroups]);
+  }, [searchTerm, filteredGroups, filteredUnitStakeCallings]);
 
   const toggleTopic = (topic: string) => {
     setExpandedTopics(prev => {
@@ -436,7 +467,112 @@ export default function ChamadosPage() {
 
       {/* Estrutura de Tópicos e Subtópicos em Cards Acordeão */}
       <div className="flex flex-col gap-3 mt-1">
-        {filteredGroups.length === 0 ? (
+        {/* TÓPICO: CHAMADOS DA ESTACA (Membros desta unidade com chamado na Estaca) */}
+        {(!searchTerm || filteredUnitStakeCallings.length > 0 || 'chamados da estaca'.includes(searchTerm.trim().toLowerCase())) && (
+          <div className="bg-surface border border-outline-variant/60 rounded-2xl overflow-hidden shadow-sm transition-all">
+            <button
+              type="button"
+              onClick={() => toggleTopic('Chamados da Estaca')}
+              aria-expanded={expandedTopics.has('Chamados da Estaca')}
+              className="w-full flex items-center justify-between p-3.5 sm:p-4 text-left hover:bg-surface-container-low/50 active:bg-surface-container-low transition-colors select-none cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-management/10 text-management flex items-center justify-center shrink-0">
+                  <MaterialSymbol name="corporate_fare" size={22} />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-semibold text-base text-on-surface truncate">
+                      Chamados da Estaca
+                    </h3>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-management bg-management/10 px-2 py-0.5 rounded-full border border-management/20">
+                      Estaca
+                    </span>
+                  </div>
+                  <p className="text-xs text-on-surface-variant mt-0.5">
+                    {unitStakeCallings.length}{' '}
+                    {unitStakeCallings.length === 1 ? 'membro com chamado na Estaca' : 'membros com chamado na Estaca'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 ml-3">
+                <div
+                  className={cn(
+                    "w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant transition-transform duration-200",
+                    expandedTopics.has('Chamados da Estaca') && "rotate-180"
+                  )}
+                >
+                  <MaterialSymbol name="expand_more" size={24} />
+                </div>
+              </div>
+            </button>
+
+            {expandedTopics.has('Chamados da Estaca') && (
+              <div className="border-t border-outline-variant/40 bg-surface-container-lowest/50">
+                {filteredUnitStakeCallings.length === 0 ? (
+                  <div className="p-4 text-center text-xs sm:text-sm text-on-surface-variant italic">
+                    {searchTerm
+                      ? 'Nenhum membro da Estaca encontrado para esta busca.'
+                      : 'Nenhum membro desta unidade possui chamado ativo na Estaca no momento.'}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-outline-variant/20">
+                    {filteredUnitStakeCallings.map((c) => (
+                      <div
+                        key={c.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 sm:px-4 hover:bg-surface-container-low/60 transition-colors"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 min-w-0 sm:w-1/2">
+                          <span className="text-sm font-semibold text-on-surface break-words">
+                            {c.callingTitle}
+                          </span>
+                          <span className="text-[10px] font-semibold text-management bg-management/10 border border-management/20 rounded px-1.5 py-0.5 whitespace-nowrap">
+                            {c.topic}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-3 min-w-0 sm:w-1/2">
+                          <div className="flex flex-col items-start sm:items-end min-w-0">
+                            <span className="text-sm font-bold text-on-surface truncate max-w-[240px] sm:max-w-[280px]">
+                              {c.memberName}
+                            </span>
+                            {c.responsibilities && c.responsibilities.length > 0 && (
+                              <div className="flex flex-wrap items-center sm:justify-end gap-1 mt-0.5">
+                                {c.responsibilities.map((resp, rIdx) => (
+                                  <span
+                                    key={rIdx}
+                                    className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-secondary-container/50 text-secondary border border-secondary/30"
+                                  >
+                                    {resp}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {c.dateAssigned && (
+                              <span className="text-[11px] text-on-surface-variant">
+                                Designado em {c.dateAssigned}
+                              </span>
+                            )}
+                          </div>
+
+                          <div
+                            className="text-on-surface-variant/40 shrink-0 p-1"
+                            title="Chamado administrado na Estaca"
+                          >
+                            <MaterialSymbol name="lock" size={16} />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {filteredGroups.length === 0 && (!(!searchTerm || filteredUnitStakeCallings.length > 0 || 'chamados da estaca'.includes(searchTerm.trim().toLowerCase()))) ? (
           <div className="flex flex-col items-center justify-center p-8 bg-surface border border-outline-variant/40 rounded-2xl text-center">
             <MaterialSymbol name="person_search" size={40} className="text-on-surface-variant mb-2" />
             <p className="font-semibold text-on-surface text-base">Nenhum chamado encontrado</p>

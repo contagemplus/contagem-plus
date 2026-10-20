@@ -36,7 +36,7 @@ export function ManagedGroupList({
       {groups.map(group => (
         <Card key={group.id} className="p-4 border border-outline-variant/30 space-y-3">
           <div className="flex items-start gap-3">
-            <div className="h-10 w-10 shrink-0 rounded-xl bg-primary-container text-primary flex items-center justify-center">
+            <div className="h-10 w-10 shrink-0 rounded-full bg-primary-container text-primary flex items-center justify-center">
               <MaterialSymbol name="groups" size={22} />
             </div>
             <div className="min-w-0 flex-1">

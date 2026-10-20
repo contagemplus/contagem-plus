@@ -185,9 +185,9 @@ describe('SUMO - Mordomias e Acompanhamento', () => {
     );
     assert.match(html, /Mordomias e Acompanhamento/);
     assert.match(html, /Responsabilidades dos líderes e acompanhamento das unidades/);
-    assert.match(html, /Voltar para Home do SUMO/);
-    assert.match(html, /Nova designação/);
-    assert.match(html, /Conselheiros com designações ativas/);
+    assert.match(html, /Voltar/);
+    assert.match(html, /INDICADORES DO GUIA DE ATUAÇÃO/);
+    assert.match(html, /Editar textos do Guia/);
   });
 
   it('mantém Member, Unit, UnitGroup, AttendanceSession e AttendanceRecord intactos', () => {

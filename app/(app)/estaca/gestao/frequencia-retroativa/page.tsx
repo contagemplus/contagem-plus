@@ -9,6 +9,7 @@ import {
   SecondaryButton,
   Input,
   Select,
+  BackButton,
   toast,
 } from "@/components/design-system";
 import { useStakeScope } from "@/components/stake/management/stake-scope-provider";
@@ -141,14 +142,8 @@ export default function FrequenciaRetroativaPage() {
   return (
     <div className="space-y-5 max-w-2xl mx-auto pb-10">
       {/* Navegação e Cabeçalho */}
-      <div className="space-y-1">
-        <Link
-          href="/estaca/gestao"
-          className="inline-flex items-center gap-1.5 text-sm text-on-surface-variant hover:text-on-surface mb-1 transition-colors font-medium"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar para Gestão</span>
-        </Link>
+      <div className="space-y-3 pt-1">
+        <BackButton href="/estaca/gestao" />
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface">
           Frequência Retroativa
         </h1>

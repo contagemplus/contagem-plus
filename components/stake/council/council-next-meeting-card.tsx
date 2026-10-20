@@ -47,15 +47,17 @@ export function CouncilNextMeetingCard({
     e.stopPropagation();
 
     const currentHour = new Date().getHours();
-    let greeting = 'Bom dia amigos, segue abaixo as informações da nossa reunião de amanhã!';
+    let greeting = 'Prezados irmãos, seguem as informações da nossa próxima reunião:';
     if (currentHour >= 12 && currentHour < 18) {
-      greeting = 'Boa tarde amigos, segue abaixo as informações da nossa reunião de amanhã!';
+      greeting = 'Boa tarde, queridos irmãos. Seguem as informações da nossa reunião:';
     } else if (currentHour >= 18 || currentHour < 5) {
-      greeting = 'Boa noite amigos, segue abaixo as informações da nossa reunião de amanhã!';
+      greeting = 'Boa noite, queridos irmãos. Seguem as informações da nossa reunião:';
+    } else {
+      greeting = 'Bom dia, queridos irmãos. Seguem as informações da nossa reunião:';
     }
 
-    const time = meeting.time || '19:30';
-    const link = meeting.onlineUrl?.trim() || 'Link do Zoom será enviado pela Presidência';
+    const time = meeting.time || '06:30';
+    const link = meeting.onlineUrl?.trim() || 'Link será disponibilizado pela Presidência';
 
     const rawTopics = topics.length > 0
       ? topics
@@ -67,25 +69,24 @@ export function CouncilNextMeetingCard({
 
     let text = `${greeting}
 
-REUNIÃO DO SUMO CONSELHO
+📋 *REUNIÃO DO SUMO CONSELHO*
 
-Dia: ${displayDate}
-
-Horário: ${time}`;
+📅 *Data:* ${displayDate} (${dayOfWeek})
+⏰ *Horário:* ${time}`;
 
     if (isOnline || meeting.onlineUrl) {
-      text += `\n\nLink para o Zoom:\n${link}\n\nAo entrar no link clique no botão "Ingressar"`;
+      text += `\n📍 *Formato:* Online\n🔗 *Link da Transmissão:*\n${link}`;
     } else if (meeting.location) {
-      text += `\n\nLocal:\n${meeting.location}`;
+      text += `\n📍 *Local:* ${meeting.location}`;
     }
 
-    text += `\n\nAssunto da Reunião:\n${formattedTopics}\n\nAguardamos a presença de todos!`;
+    text += `\n\n📌 *Assuntos Planejados:*\n${formattedTopics}\n\nContamos com a pontualidade e presença de todos!`;
 
     try {
       const success = await copyToClipboard(text);
       if (success) {
         setCopied(true);
-        toast.success('Mensagem copiada');
+        toast.success('Mensagem da reunião copiada para a área de transferência!');
         setTimeout(() => setCopied(false), 2500);
       } else {
         toast.error('Erro ao copiar mensagem.');
@@ -96,58 +97,49 @@ Horário: ${time}`;
   };
 
   return (
-    <Card className="p-5 sm:p-6 border border-management/20 bg-surface-container-lowest space-y-5">
-      {/* Topo: Informações da reunião e botão Copiar no canto superior direito */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3.5 min-w-0 flex-1">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-management/10 text-management">
-            <MaterialSymbol name="event_upcoming" size={26} />
+    <Card className="p-4 sm:p-6 border border-management/20 bg-surface-container-lowest space-y-4">
+      {/* Topo: Header com título, chip de formato e botão Copiar integrado */}
+      <div className="flex items-center justify-between gap-2 border-b border-outline-variant/20 pb-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-bold uppercase tracking-wider text-management">
+            Próximo Sumo Conselho
           </span>
-          <div className="space-y-1 min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-management">
-                Próximo Sumo Conselho
-              </span>
-              <StatusChip label={meetingStatusLabel(meeting.status)} variant="info" />
-              <StatusChip
-                label={isOnline ? 'Online' : 'Presencial'}
-                variant={isOnline ? 'info' : 'neutral'}
-              />
-            </div>
-
-            <div className="pt-1">
-              <p className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">
-                {dayOfWeek}
-              </p>
-              <h3 className="text-2xl sm:text-3xl font-extrabold text-on-surface tracking-tight">
-                {displayDate}
-              </h3>
-            </div>
-
-            {meeting.time && (
-              <div className="flex items-center gap-1.5 text-base sm:text-lg font-bold text-management">
-                <MaterialSymbol name="schedule" size={19} />
-                <span>{meeting.time}</span>
-              </div>
-            )}
-          </div>
+          <StatusChip
+            label={isOnline ? 'Online' : 'Presencial'}
+            variant={isOnline ? 'info' : 'neutral'}
+          />
         </div>
 
-        {/* Botão copiar no canto superior direito próximo ao título */}
-        <div className="self-end sm:self-start shrink-0">
-          <button
-            type="button"
-            onClick={handleCopyInvite}
-            title="Copiar mensagem da reunião"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-surface-container-low hover:bg-surface-container-high text-management border border-outline-variant/30 transition shadow-2xs active:scale-95 cursor-pointer"
-          >
-            <MaterialSymbol
-              name={copied ? 'check' : 'content_copy'}
-              size={16}
-              className={copied ? 'text-green-600' : 'text-management'}
-            />
-            <span>{copied ? 'Mensagem copiada' : 'Copiar'}</span>
-          </button>
+        <button
+          type="button"
+          onClick={handleCopyInvite}
+          title="Copiar mensagem da reunião"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-surface-container-low hover:bg-surface-container-high text-management border border-outline-variant/30 transition shadow-2xs active:scale-95 cursor-pointer shrink-0"
+        >
+          <MaterialSymbol
+            name={copied ? 'check' : 'content_copy'}
+            size={16}
+            className={copied ? 'text-green-600' : 'text-management'}
+          />
+          <span>{copied ? 'Copiado' : 'Copiar'}</span>
+        </button>
+      </div>
+
+      {/* Corpo: Ícone + Data e Horário Lado a Lado */}
+      <div className="flex items-center gap-3.5 min-w-0">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-management/10 text-management">
+          <MaterialSymbol name="event_upcoming" size={26} />
+        </span>
+        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap min-w-0 flex-1">
+          <h3 className="text-2xl sm:text-3xl font-extrabold text-on-surface tracking-tight">
+            {displayDate}
+          </h3>
+          {meeting.time && (
+            <span className="inline-flex items-center gap-1.5 text-base sm:text-lg font-bold text-management bg-management/10 px-2.5 py-1 rounded-xl">
+              <MaterialSymbol name="schedule" size={18} />
+              <span>{meeting.time}</span>
+            </span>
+          )}
         </div>
       </div>
 

@@ -1,10 +1,11 @@
 import {
   AttendanceRecord, AttendanceSession, Member, Stake, Unit, UnitGroup, User, UnitProfile, UnitCalling,
   StakeOrganization, StakeCalling, StakeAssignment, StakeCouncilMeeting, StakeCouncilRegularSchedule, StakeSpeakingProgram, StakeSpeakingAssignment, StakeConference, StakeConferenceSession, StakeConferenceSessionSpeaker, ConferenceAssignment, ConferenceAttendance, StakeConferenceContent, StakeConferenceTransmissionUnit, StakeMissionCoordination, StakeSumoProfile,
-  MissionaryCoordinationMeeting, MissionaryCoordinationStatus, RetroactivePermission,
+  MissionaryCoordinationMeeting, MissionaryCoordinationStatus, MissionaryCoordinationAction, RetroactivePermission,
   UserAccount, UserInvite, PasswordResetToken,
   UnitFamily,
   UnitReorganization,
+  UnitConference,
 } from './types';
 import { seedDemoData } from './demo-data';
 import { 
@@ -13,6 +14,7 @@ import {
   syncCallingToLeadership, 
   syncLeadershipToCallings 
 } from './services/callings';
+import { seedDefaultStakeCallings } from './services/stake-leadership-callings';
 import { migrateLegacyUnitsToContagem, CONTAGEM_STAKE_ID } from './services/stakes';
 import {
   activateGroup as activateGroupEntity,
@@ -76,13 +78,16 @@ export interface DbData {
   stakeSumoProfiles?: StakeSumoProfile[];
   missionaryCoordinationMeetings?: MissionaryCoordinationMeeting[];
   missionaryCoordinationStatuses?: MissionaryCoordinationStatus[];
+  missionaryActions?: MissionaryCoordinationAction[];
   unitCallings?: UnitCalling[];
+  stakeLeadershipCallings?: UnitCalling[];
   retroactivePermissions?: RetroactivePermission[];
   userAccounts?: UserAccount[];
   userInvites?: UserInvite[];
   passwordResetTokens?: PasswordResetToken[];
   families?: UnitFamily[];
   unitReorganizations?: UnitReorganization[];
+  unitConferences?: UnitConference[];
   _version?: number;
 }
 
@@ -112,6 +117,10 @@ class LocalStorageDB {
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  notify(): void {
+    this.notifyListeners();
   }
 
   private notifyListeners(): void {
@@ -191,8 +200,16 @@ class LocalStorageDB {
       parsed.missionaryCoordinationStatuses = [];
       migrated = true;
     }
+    if (!Array.isArray(parsed.missionaryActions)) {
+      parsed.missionaryActions = [];
+      migrated = true;
+    }
     if (!Array.isArray(parsed.unitCallings)) {
       parsed.unitCallings = [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.stakeLeadershipCallings)) {
+      parsed.stakeLeadershipCallings = [];
       migrated = true;
     }
     if (!Array.isArray(parsed.userAccounts)) {
@@ -209,6 +226,10 @@ class LocalStorageDB {
     }
     if (!Array.isArray(parsed.families)) {
       parsed.families = demoData?.families ?? [];
+      migrated = true;
+    }
+    if (!Array.isArray(parsed.unitConferences)) {
+      parsed.unitConferences = demoData?.unitConferences ?? [];
       migrated = true;
     }
     if (!Array.isArray(parsed.users) || parsed.users.length === 0) {
@@ -514,6 +535,34 @@ class LocalStorageDB {
     this.data = d;
   }
 
+  // Missionary Actions (Designações Perpétuas da Coordenação Missionária)
+  getMissionaryActions(stakeId?: string, unitId?: string): MissionaryCoordinationAction[] {
+    let list = this.data.missionaryActions || [];
+    if (stakeId) list = list.filter(a => a.stakeId === stakeId);
+    if (unitId) list = list.filter(a => a.unitId === unitId);
+    return list;
+  }
+
+  getMissionaryAction(id: string): MissionaryCoordinationAction | undefined {
+    return (this.data.missionaryActions || []).find(a => a.id === id);
+  }
+
+  saveMissionaryAction(item: MissionaryCoordinationAction): void {
+    const d = this.data;
+    if (!d.missionaryActions) d.missionaryActions = [];
+    const index = d.missionaryActions.findIndex(a => a.id === item.id);
+    if (index >= 0) d.missionaryActions[index] = { ...item };
+    else d.missionaryActions.push({ ...item });
+    this.data = d;
+  }
+
+  deleteMissionaryAction(id: string): void {
+    const d = this.data;
+    if (!d.missionaryActions) return;
+    d.missionaryActions = d.missionaryActions.filter(a => a.id !== id);
+    this.data = d;
+  }
+
   getMissionaryCoordinationStatuses(stakeId?: string, year?: number, month?: number): MissionaryCoordinationStatus[] {
     let list = this.data.missionaryCoordinationStatuses || [];
     if (stakeId) list = list.filter(s => s.stakeId === stakeId);
@@ -555,6 +604,13 @@ class LocalStorageDB {
     const index = d.stakeCouncilMeetings.findIndex(item => item.id === meeting.id);
     if (index >= 0) d.stakeCouncilMeetings[index] = { ...meeting };
     else d.stakeCouncilMeetings.push({ ...meeting });
+    this.data = d;
+  }
+
+  deleteStakeCouncilMeeting(id: string): void {
+    const d = this.data;
+    if (!d.stakeCouncilMeetings) return;
+    d.stakeCouncilMeetings = d.stakeCouncilMeetings.filter(m => m.id !== id);
     this.data = d;
   }
 
@@ -602,6 +658,13 @@ class LocalStorageDB {
     const index = d.stakeSpeakingAssignments.findIndex(item => item.id === assignment.id);
     if (index >= 0) d.stakeSpeakingAssignments[index] = { ...assignment };
     else d.stakeSpeakingAssignments.push({ ...assignment });
+    this.data = d;
+  }
+
+  deleteStakeSpeakingAssignmentsForProgram(programId: string): void {
+    const d = this.data;
+    if (!d.stakeSpeakingAssignments) return;
+    d.stakeSpeakingAssignments = d.stakeSpeakingAssignments.filter(item => item.programId !== programId);
     this.data = d;
   }
 
@@ -874,6 +937,60 @@ class LocalStorageDB {
       if (normName && c.memberName && c.memberName.trim().toLowerCase() === normName) return true;
       return false;
     });
+  }
+
+  getStakeLeadershipCallings(stakeId: string = CONTAGEM_STAKE_ID): UnitCalling[] {
+    const d = this.data;
+    if (!d.stakeLeadershipCallings) {
+      d.stakeLeadershipCallings = [];
+    }
+    let callings = d.stakeLeadershipCallings.filter(c => !c.unitId || c.unitId === stakeId);
+    if (callings.length === 0) {
+      const seeded = seedDefaultStakeCallings(stakeId);
+      d.stakeLeadershipCallings.push(...seeded);
+      this.data = d;
+      callings = seeded;
+    }
+    return callings;
+  }
+
+  saveStakeLeadershipCallingsList(stakeId: string, callings: UnitCalling[]): void {
+    const d = this.data;
+    if (!d.stakeLeadershipCallings) {
+      d.stakeLeadershipCallings = [];
+    }
+    d.stakeLeadershipCallings = d.stakeLeadershipCallings.filter(c => c.unitId && c.unitId !== stakeId);
+    d.stakeLeadershipCallings.push(...callings);
+    this.data = d;
+  }
+
+  saveStakeLeadershipCalling(calling: UnitCalling): void {
+    const d = this.data;
+    if (!d.stakeLeadershipCallings) {
+      d.stakeLeadershipCallings = [];
+    }
+    const index = d.stakeLeadershipCallings.findIndex(c => c.id === calling.id);
+    const now = new Date().toISOString();
+    const updated: UnitCalling = {
+      ...calling,
+      updatedAt: now,
+    };
+    if (index >= 0) {
+      d.stakeLeadershipCallings[index] = updated;
+    } else {
+      d.stakeLeadershipCallings.push(updated);
+    }
+    this.data = d;
+  }
+
+  deleteStakeLeadershipCalling(id: string): void {
+    const d = this.data;
+    if (!d.stakeLeadershipCallings) return;
+    const index = d.stakeLeadershipCallings.findIndex(c => c.id === id);
+    if (index >= 0) {
+      d.stakeLeadershipCallings.splice(index, 1);
+      this.data = d;
+    }
   }
 
   private syncCallingWithProfile(calling: UnitCalling): void {
@@ -1690,6 +1807,31 @@ class LocalStorageDB {
     this.persist();
   }
 
+  deleteStakeConference(id: string): void {
+    this.data.stakeConferences = (this.data.stakeConferences || []).filter(c => c.id !== id);
+    this.persist();
+  }
+
+  getStakeConferenceSession(sessionId: string): StakeConferenceSession | undefined {
+    return (this.data.stakeConferenceSessions || []).find(s => s.id === sessionId);
+  }
+
+  deleteStakeConferenceSession(sessionId: string): void {
+    this.data.stakeConferenceSessions = (this.data.stakeConferenceSessions || []).filter(s => s.id !== sessionId);
+    this.data.stakeConferenceSessionSpeakers = (this.data.stakeConferenceSessionSpeakers || []).filter(s => s.sessionId !== sessionId);
+    this.persist();
+  }
+
+  deleteConferenceAssignment(assignmentId: string): void {
+    this.data.conferenceAssignments = (this.data.conferenceAssignments || []).filter(a => a.id !== assignmentId);
+    this.persist();
+  }
+
+  deleteStakeConferenceTransmission(id: string): void {
+    this.data.stakeConferenceTransmissions = (this.data.stakeConferenceTransmissions || []).filter(t => t.id !== id);
+    this.persist();
+  }
+
   // Users (Demo Auth)
   getUser(username: string): User | undefined {
     const list = this.data.users || [];
@@ -1896,6 +2038,39 @@ class LocalStorageDB {
     const index = d.passwordResetTokens.findIndex(t => t.id === resetToken.id || t.token === resetToken.token);
     if (index >= 0) d.passwordResetTokens[index] = resetToken;
     else d.passwordResetTokens.push(resetToken);
+    this.persist();
+  }
+
+  // --- Conferências das Unidades (Alas e Ramos) ---
+  getUnitConferences(stakeId?: string): UnitConference[] {
+    const list = this.data.unitConferences || [];
+    if (!stakeId) return list;
+    return list.filter(c => c.stakeId === stakeId);
+  }
+
+  getUnitConference(id: string): UnitConference | undefined {
+    return (this.data.unitConferences || []).find(c => c.id === id);
+  }
+
+  saveUnitConference(conference: UnitConference): void {
+    const d = this.data;
+    if (!d.unitConferences) d.unitConferences = [];
+    const index = d.unitConferences.findIndex(c => c.id === conference.id);
+    if (index >= 0) {
+      d.unitConferences[index] = { ...conference, updatedAt: new Date().toISOString() };
+    } else {
+      d.unitConferences.push({
+        ...conference,
+        createdAt: conference.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    this.persist();
+  }
+
+  deleteUnitConference(id: string): void {
+    if (!this.data.unitConferences) return;
+    this.data.unitConferences = this.data.unitConferences.filter(c => c.id !== id);
     this.persist();
   }
 

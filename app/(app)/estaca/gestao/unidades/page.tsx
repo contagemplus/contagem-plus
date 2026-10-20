@@ -12,6 +12,7 @@ import {
   Input,
   Select,
   ConfirmDialog,
+  BackButton,
   toast,
 } from "@/components/design-system";
 import { useStakeScope } from "@/components/stake/management/stake-scope-provider";
@@ -596,16 +597,9 @@ export default function GestaoUnidadesPage() {
         onConfirm={handleGateConfirm}
       />
 
-      {/* Navegação e Cabeçalho (Padrão idêntico ao Gerenciamento de Contas) */}
-      <div className="space-y-1">
-        <Link
-          href="/estaca/gestao"
-          className="inline-flex items-center gap-1.5 text-sm text-on-surface-variant hover:text-on-surface mb-1 transition-colors font-medium"
-          id="link-voltar-gestao"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar</span>
-        </Link>
+      {/* Navegação e Cabeçalho */}
+      <div className="space-y-3 pt-1">
+        <BackButton href="/estaca/gestao" />
         <h1
           className="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface"
           id="title-unidades-estaca"

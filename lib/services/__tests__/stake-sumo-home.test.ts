@@ -59,14 +59,27 @@ describe('SUMO - Painel Executivo Oficial da Liderança (getStakeSumoHomeOvervie
     assert.equal(mordomiasCard.available, true);
     assert.equal(mordomiasCard.statusBadge, 'Acessar');
 
-    const futureCards = overview.navigationCards.filter(
-      c => c.id !== 'lideranca' && c.id !== 'mordomias' && c.id !== 'guia'
-    );
-    assert.equal(futureCards.length, 3);
-    futureCards.forEach(c => {
-      assert.equal(c.available, false);
-      assert.equal(c.statusBadge, 'Em breve');
-    });
+    const escalasCard = overview.navigationCards.find(c => c.id === 'escalas');
+    assert.ok(escalasCard);
+    assert.equal(escalasCard.title, 'Oradores de 4° domingo');
+    assert.equal(escalasCard.available, true);
+    assert.equal(escalasCard.statusBadge, 'Acessar');
+
+    const conferenciasCard = overview.navigationCards.find(c => c.id === 'conferencias');
+    assert.ok(conferenciasCard);
+    assert.equal(conferenciasCard.title, 'Conferências da Estaca');
+    assert.equal(conferenciasCard.available, true);
+    assert.equal(conferenciasCard.statusBadge, 'Acessar');
+
+    const confUnidadesCard = overview.navigationCards.find(c => c.id === 'conferencias-unidades');
+    assert.ok(confUnidadesCard);
+    assert.equal(confUnidadesCard.title, 'Conferências das Unidades');
+    assert.equal(confUnidadesCard.available, true);
+    assert.equal(confUnidadesCard.statusBadge, 'Acessar');
+
+    // Card de recursos foi removido
+    const recursosCard = overview.navigationCards.find(c => c.id === 'recursos');
+    assert.equal(recursosCard, undefined);
 
     // Smart cards nulos quando não há dados (não exibe cards vazios)
     assert.equal(overview.smartCards.nextMeeting, null);
