@@ -1,7 +1,13 @@
 import { Member, AttendanceSession, AttendanceRecord } from '../../types';
 import { getUnitAnalytics } from '../../analytics/unit-metrics';
+import { getUnitNewMemberRetention } from '../../analytics/new-member-retention';
 import { getUnitReportData } from '../reports/unit-report';
-import { getMemberAgeSummary, getMemberAttendanceGroup } from '../../utils';
+import type { UnitExportOptions } from '../reports/types';
+import { getMemberAgeSummary, getMemberAttendanceGroup, formatarTelefoneBrasil } from '../../utils';
+import {
+  DEFAULT_ACTIVITY_MEETINGS_WINDOW,
+  formatActivityWindowCriteria,
+} from '../../services/stake-system-settings';
 import { ConsolidatedDateResult, isMemberEligibleForSession, getCompletedSessions } from '../../analytics/core';
 import { parseISO, format } from 'date-fns';
 
@@ -12,6 +18,7 @@ import {
   ExcelConstancyData,
   ExcelOrganizationData,
   ExcelFollowUpData,
+  ExcelEvolutionPoint,
   ExcelReportData
 } from './types';
 
@@ -22,7 +29,7 @@ function mapCategoryToLabel(category: string): string {
     case 'low': return "Baixa constância";
     case 'zero': return "Sem participação recente";
     case 'new': return "Sem base";
-    case 'unclassified': return "Sem base"; // Unclassified gets grouped similarly visually or just "Sem base"
+    case 'unclassified': return "Sem base";
     default: return "Desconhecida";
   }
 }
@@ -34,26 +41,67 @@ export function getExcelUnitReportData(
   allMembers: Member[],
   sessions: AttendanceSession[],
   records: AttendanceRecord[],
-  retentionData?: any
+  retentionData?: any,
+  extraOptions?: UnitExportOptions
 ): ExcelReportData {
-  const reportData = getUnitReportData(unitName, periodLabel, analytics, allMembers, { includeContactInfo: false }, retentionData);
+  const includeContactInfo = Boolean(extraOptions?.includeContactInfo);
+  const reportData = getUnitReportData(
+    unitName,
+    periodLabel,
+    analytics,
+    allMembers,
+    {
+      includeContactInfo,
+      familySummary: extraOptions?.familySummary,
+      callingsSummary: extraOptions?.callingsSummary,
+      aaronicPriesthood: extraOptions?.aaronicPriesthood,
+    },
+    retentionData
+  );
+
+  // Tenta resolver data ISO do pico de presença para gravar Date real no Excel
+  let maxAttendanceDateIso: string | null = null;
+  if (analytics.consolidatedResults && analytics.consolidatedResults.length > 0) {
+    const sortedRes = [...analytics.consolidatedResults].sort((a, b) => a.date.localeCompare(b.date));
+    const maxRes = sortedRes.reduce(
+      (best, cur) => (cur.totalParticipation > best.totalParticipation ? cur : best),
+      sortedRes[0]
+    );
+    maxAttendanceDateIso = maxRes?.date ?? null;
+  }
 
   const summary: ExcelSummaryData = {
     unitName: reportData.unitName,
     periodLabel: reportData.periodLabel,
     totalMembers: reportData.totalMembers,
     averageAttendance: reportData.averageAttendance,
+    averageDifference: reportData.averageDifference ?? null,
+    uniqueParticipants: reportData.uniqueParticipants,
     totalEligibleMeetings: reportData.totalEligibleMeetings,
     maxAttendance: reportData.maxAttendance?.value || 0,
-    maxAttendanceDate: reportData.maxAttendance?.date || ''
+    maxAttendanceDate: reportData.maxAttendance?.date || '',
+    maxAttendanceDateIso,
   };
+
+  const sortedConsolidated = [...(analytics.consolidatedResults || [])].sort((a, b) =>
+    a.date.localeCompare(b.date)
+  );
+  const evolution: ExcelEvolutionPoint[] = (analytics.evolutionChart || []).map((point, idx) => ({
+    dateLabel: point.label,
+    dateIso: sortedConsolidated[idx]?.date,
+    members: point.membros ?? 0,
+    visitors: point.amigos ?? 0,
+    online: point.transmissao ?? 0,
+    total: point.total ?? 0,
+  }));
 
   const participants = getParticipantsExportData(allMembers, reportData, sessions, records);
   const attendanceHistory = getAttendanceHistoryExportData(
     reportData,
     sessions,
     records,
-    analytics.consolidatedResults
+    analytics.consolidatedResults,
+    analytics.rosterByDate
   );
   const constancy = getConstancyExportData(reportData);
   const organizations = getOrganizationExportData(reportData);
@@ -62,7 +110,6 @@ export function getExcelUnitReportData(
   let rawRetention = retentionData ?? null;
   if (!rawRetention && allMembers.length > 0 && allMembers[0]?.unitId) {
     try {
-      const { getUnitNewMemberRetention } = require('../../analytics/new-member-retention');
       rawRetention = getUnitNewMemberRetention(allMembers[0].unitId);
     } catch {
       // ignore
@@ -70,15 +117,20 @@ export function getExcelUnitReportData(
   }
 
   let retention = undefined;
-  if (rawRetention) {
-    const formatExcelDate = (dStr: string | null | undefined): string => {
-      if (!dStr) return '—';
-      const clean = String(dStr).split('T')[0];
-      const parts = clean.split('-');
-      if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
-      return clean;
-    };
+  const formatExcelDate = (dStr: string | null | undefined): string => {
+    if (!dStr) return '—';
+    const clean = String(dStr).split('T')[0];
+    const parts = clean.split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    return clean;
+  };
+  const toIsoDateOnly = (dStr: string | null | undefined): string | null => {
+    if (!dStr) return null;
+    const clean = String(dStr).split('T')[0];
+    return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : null;
+  };
 
+  if (rawRetention) {
     const periodStart = rawRetention.period?.startDate ? formatExcelDate(rawRetention.period.startDate) : '';
     const periodEnd = rawRetention.period?.endDate ? formatExcelDate(rawRetention.period.endDate) : '';
     const periodLabelText = periodStart && periodEnd ? `${periodStart} a ${periodEnd}` : (rawRetention.periodLabel || 'Últimos 12 meses');
@@ -89,13 +141,27 @@ export function getExcelUnitReportData(
       const presences = m.attendedMeetingsCount ?? m.presencesInWindow ?? 0;
       const eligible = m.eligibleMeetingsCount ?? rawRetention.consideredMeetings?.count ?? 12;
 
+      let aaronicStatus = '—';
+      if (memberObj && memberObj.gender === 'M') {
+        if (memberObj.hasAaronicPriesthood) {
+          aaronicStatus = memberObj.aaronicPriesthoodDate
+            ? `Ordenado (${formatExcelDate(memberObj.aaronicPriesthoodDate)})`
+            : 'Ordenado';
+        } else {
+          aaronicStatus = 'Aguardando ordenação';
+        }
+      }
+
       return {
-        name: m.fullName || memberObj?.fullName || 'Membro',
+        name: sanitizeExcelString(m.fullName || memberObj?.fullName || 'Membro'),
         baptismDate: formatExcelDate(m.baptismDate),
+        baptismDateIso: toIsoDateOnly(m.baptismDate),
         organization: orgName,
         status: m.isActive ? 'Ativo' : 'Inativo',
         lastPresence: m.lastPresenceDate ? formatExcelDate(m.lastPresenceDate) : '—',
+        lastPresenceIso: toIsoDateOnly(m.lastPresenceDate),
         consideredPresences: `${presences} de ${eligible}`,
+        aaronicStatus,
       };
     });
 
@@ -113,7 +179,11 @@ export function getExcelUnitReportData(
       inactiveCount: rawRetention.inactiveCount ?? 0,
       totalBaptized: rawRetention.totalBaptized ?? 0,
       periodLabel: periodLabelText,
-      criteriaDescription: rawRetention.criteria || 'Pelo menos 1 presença nas últimas 12 reuniões sacramentais (definido pela Estaca)',
+      criteriaDescription:
+        rawRetention.criteria ||
+        `${formatActivityWindowCriteria(
+          rawRetention.activityMeetingsWindow ?? DEFAULT_ACTIVITY_MEETINGS_WINDOW
+        )} (definido pela Estaca)`,
       consideredMeetingsCount: rawRetention.consideredMeetings?.count ?? 0,
       members,
       cohorts,
@@ -128,12 +198,13 @@ export function getExcelUnitReportData(
       criteriaDescription: reportData.retention.criteriaDescription,
       consideredMeetingsCount: reportData.retention.consideredMeetingsCount,
       members: reportData.retention.members.map(m => ({
-        name: m.name,
+        name: sanitizeExcelString(m.name),
         baptismDate: m.baptismDate,
         organization: m.organization,
         status: m.status,
         lastPresence: m.lastPresenceDate || '—',
         consideredPresences: m.isActive ? '1+ presença' : '0 presenças',
+        aaronicStatus: '—',
       })),
       cohorts: [],
     };
@@ -142,20 +213,35 @@ export function getExcelUnitReportData(
   return {
     unitName,
     periodLabel,
+    includeContactInfo,
+    unclassifiedCount: reportData.unclassifiedCount ?? 0,
     summary,
+    evolution,
     participants,
     attendanceHistory,
     constancy,
     organizations,
     followUp,
-    retention
+    retention,
+    meetingBreakdown: reportData.meetingBreakdown,
+    qualityStats: reportData.qualityStats,
+    familySummary: reportData.familySummary,
+    callingsSummary: reportData.callingsSummary,
+    aaronicPriesthood: reportData.aaronicPriesthood,
   };
 }
 
 export function sanitizeExcelString(val: string | null | undefined): string {
   if (!val) return '';
   const s = String(val).trim();
-  if (s.startsWith('=') || s.startsWith('+') || s.startsWith('-') || s.startsWith('@')) {
+  if (
+    s.startsWith('=') ||
+    s.startsWith('+') ||
+    s.startsWith('-') ||
+    s.startsWith('@') ||
+    s.startsWith('\t') ||
+    s.startsWith('\r')
+  ) {
     if (s === '-' || s === '—') return s;
     return `'${s}`;
   }
@@ -189,32 +275,40 @@ export function getParticipantsExportData(
   for (const org of reportData.organizations) {
     for (const mData of org.members) {
       const fullMember = allMembers.find(m => m.id === mData.memberId);
-      
+
       let ageText = "Não informado";
+      let ageNumber: number | null = null;
       if (fullMember) {
         const ageSummary = getMemberAgeSummary(fullMember);
+        ageNumber = ageSummary.exactAge ?? null;
         ageText = ageSummary.ageText || ageSummary.ageRangeText || "Não informado";
       }
-      
-      let lastPresenceLabel = "Nenhuma";
-      const lastPresenceIso = memberLastPresence.get(mData.memberId);
+
+      let lastPresenceLabel = "Nenhuma no período";
+      const lastPresenceIso = memberLastPresence.get(mData.memberId) ?? null;
       if (lastPresenceIso) {
         try {
           lastPresenceLabel = format(parseISO(lastPresenceIso), "dd/MM/yyyy");
-        } catch (e) {
+        } catch {
           lastPresenceLabel = lastPresenceIso;
         }
       }
-      
+
       participants.push({
         name: sanitizeExcelString(mData.name),
         organization: mData.organization,
         age: ageText,
+        ageNumber,
         presentMeetings: mData.presentMeetings,
         totalMeetings: mData.eligibleMeetings,
         percentage: mData.percentage,
         lastPresence: lastPresenceLabel,
-        classification: mapCategoryToLabel(mData.category)
+        lastPresenceIso,
+        classification: mapCategoryToLabel(mData.category),
+        phone:
+          reportData.includeContactInfo && mData.phone
+            ? sanitizeExcelString(formatarTelefoneBrasil(mData.phone) || mData.phone)
+            : undefined,
       });
     }
   }
@@ -226,7 +320,8 @@ export function getAttendanceHistoryExportData(
   reportData: ReturnType<typeof getUnitReportData>,
   sessions: AttendanceSession[],
   records: AttendanceRecord[],
-  consolidatedResults: ConsolidatedDateResult[] = []
+  consolidatedResults: ConsolidatedDateResult[] = [],
+  rosterByDate?: Map<string, Set<string>>
 ): { dates: string[], records: ExcelAttendanceHistoryData[] } {
   if (consolidatedResults.length > 0) {
     const sortedResults = [...consolidatedResults]
@@ -244,21 +339,29 @@ export function getAttendanceHistoryExportData(
       for (const member of org.members) {
         const dates: Record<string, string> = {};
         let presentCount = 0;
+        let eligibleCount = 0;
 
         sortedResults.forEach((result, index) => {
           const present = result.members[member.memberId]?.present === true;
-          dates[dateLabels[index]] = present ? '✓' : '×';
-          if (present) presentCount++;
+          const dateEligibleSet = rosterByDate?.get(result.date);
+          const isEligible = present || !dateEligibleSet || dateEligibleSet.has(member.memberId);
+          if (!isEligible) {
+            dates[dateLabels[index]] = '-';
+          } else {
+            dates[dateLabels[index]] = present ? '✓' : '×';
+            eligibleCount++;
+            if (present) presentCount++;
+          }
         });
 
         historyRecords.push({
           name: sanitizeExcelString(member.name),
           organization: member.organization,
           dates,
-          total: `${presentCount}/${sortedResults.length}`,
-          percentage: sortedResults.length > 0 ? presentCount / sortedResults.length : 0,
+          total: `${presentCount}/${eligibleCount}`,
+          percentage: eligibleCount > 0 ? presentCount / eligibleCount : 0,
           attendedCount: presentCount,
-          eligibleCount: sortedResults.length,
+          eligibleCount,
         });
       }
     }
@@ -378,10 +481,47 @@ export function getOrganizationExportData(
 export function getFollowUpExportData(
   reportData: ReturnType<typeof getUnitReportData>
 ): ExcelFollowUpData[] {
-  return reportData.attentionMembers.map(mData => ({
-    name: sanitizeExcelString(mData.name),
-    organization: mData.organization,
-    category: mData.context || mData.category,
-    participation: `${mData.presentMeetings} de ${mData.eligibleMeetings}`
-  }));
+  const seen = new Set<string>();
+  const rows: ExcelFollowUpData[] = [];
+
+  const pushItem = (
+    mData: ReturnType<typeof getUnitReportData>['attentionMembers'][number],
+    categoryOverride?: string
+  ) => {
+    const key = `${mData.memberId}:${categoryOverride || mData.context || mData.category}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const pct =
+      mData.eligibleMeetings > 0
+        ? mData.presentMeetings / mData.eligibleMeetings
+        : 0;
+    rows.push({
+      name: sanitizeExcelString(mData.name),
+      organization: mData.organization,
+      category: sanitizeExcelString(categoryOverride || mData.context || mData.category),
+      participation: `${mData.presentMeetings} de ${mData.eligibleMeetings}`,
+      presentMeetings: mData.presentMeetings,
+      eligibleMeetings: mData.eligibleMeetings,
+      percentage: pct,
+      phone:
+        reportData.includeContactInfo && mData.phone
+          ? sanitizeExcelString(formatarTelefoneBrasil(mData.phone) || mData.phone)
+          : undefined,
+    });
+  };
+
+  reportData.attentionMembers.forEach((m) => pushItem(m));
+
+  const attentionIds = new Set(reportData.attentionMembers.map((m) => m.memberId));
+  (reportData.absent4PlusMembers || []).forEach((m) => {
+    if (!attentionIds.has(m.memberId)) {
+      pushItem(m, 'Ausente 4+ domingos');
+    }
+  });
+
+  (reportData.returnedMembers || []).forEach((m) => {
+    pushItem(m, 'Retorno recente');
+  });
+
+  return rows;
 }

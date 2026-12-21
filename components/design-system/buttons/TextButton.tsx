@@ -3,7 +3,8 @@
 import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
-import { MaterialSymbol } from '@/components/design-system';
+import { MaterialSymbol } from '../icons/MaterialSymbol';
+import { MatrixLoader, ShimmerText } from '../skeletons';
 
 export interface TextButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   isLoading?: boolean;
@@ -27,17 +28,25 @@ export const TextButton = React.forwardRef<HTMLButtonElement, TextButtonProps>(
       <motion.button
         ref={ref}
         disabled={isDisabled}
+        suppressHydrationWarning
         whileTap={isDisabled || prefersReducedMotion ? undefined : { scale: 0.96 }}
         className={cn(
-          "inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-xl font-medium text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 select-none",
+          "inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-xl font-medium text-sm transition-[background-color,color,border-color,box-shadow,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 select-none",
           "bg-transparent text-primary hover:bg-surface-container-low hover:text-primary-hover active:bg-surface-container",
-          isDisabled && "opacity-60 cursor-not-allowed hover:bg-transparent hover:text-primary",
+          isDisabled && "opacity-70 cursor-not-allowed hover:bg-transparent hover:text-primary",
           className
         )}
         {...(props as any)}
       >
         {isLoading ? (
-          <MaterialSymbol name="progress_activity" size={20} className="animate-spin shrink-0" />
+          <>
+            <MatrixLoader size="sm" variant="pulse" className="text-primary" />
+            {typeof children === 'string' ? (
+              <ShimmerText>{children}</ShimmerText>
+            ) : (
+              children
+            )}
+          </>
         ) : (
           <>
             {iconLeft && <MaterialSymbol name={iconLeft} size={20} className="shrink-0" />}

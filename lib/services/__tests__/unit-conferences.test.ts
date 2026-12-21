@@ -8,7 +8,12 @@ import {
   deleteUnitConference,
   getUnitConferencesGroupedByMonth,
   getAvailableConferenceYears,
+  isSundayIsoDate,
+  getUnitConferenceLabel,
+  getUnitConferenceForDate,
+  getUpcomingUnitConference,
 } from '../unit-conferences';
+import { evaluateNewFrequencyFlow } from '../../attendance-new-flow';
 import { db } from '../../storage';
 import { UnitConference, UnitProfile } from '../../types';
 
@@ -111,4 +116,75 @@ test('Unit Conferences - save, month grouping, multiple units per month and dele
 
   const afterDelete = getUnitConferencesGroupedByMonth(testStakeId, 2026);
   assert.equal(afterDelete.length, 0);
+});
+
+test('Unit Conferences - validação de domingo, consulta por unidade e permissão normal de frequência', () => {
+  // 1. Validação de domingo local
+  assert.equal(isSundayIsoDate('2026-11-15'), true);
+  assert.equal(isSundayIsoDate('2026-11-14'), false);
+  assert.equal(isSundayIsoDate('invalid'), false);
+
+  // 2. Rótulo Ala vs Ramo
+  assert.equal(getUnitConferenceLabel('Ala Barreiro'), 'Conferência da Ala');
+  assert.equal(getUnitConferenceLabel('Ramo Ibirité'), 'Conferência do Ramo');
+  assert.equal(getUnitConferenceLabel('Unidade X', 'ramo'), 'Conferência do Ramo');
+
+  // 3. Integração com a base da unidade (u1 pertence a s1)
+  const confDate = '2026-10-18'; // Domingo
+  const prevUnitConfs = (db as any).data.unitConferences || [];
+  const prevSessions = (db as any).data.sessions || [];
+  (db as any).data.unitConferences = [];
+  (db as any).data.sessions = [];
+
+  try {
+    const unit1 = db.getUnit('u1')!;
+    const created = saveUnitConference({
+      stakeId: unit1.stakeId || 's1',
+      unitId: 'u1',
+      date: confDate,
+      time: '09:30',
+      notes: 'Presença da Presidência da Estaca',
+    });
+
+    const exact = getUnitConferenceForDate('u1', confDate);
+    assert.ok(exact);
+    assert.equal(exact?.conference.id, created.id);
+    assert.equal(exact?.meetingTime, '09:30');
+    assert.equal(getUnitConferenceForDate('u2', confDate), null);
+
+    // Consulta de próxima conferência respeitando janela maxDaysAhead
+    const withinWindow = getUpcomingUnitConference('u1', '2026-10-04', 30);
+    assert.ok(withinWindow);
+    assert.equal(withinWindow?.conference.id, created.id);
+    const outOfWindow = getUpcomingUnitConference('u1', '2026-09-01', 30);
+    assert.equal(outOfWindow, null);
+
+    // Domingo de Conferência da Ala NÃO bloqueia o lançamento da frequência da unidade
+    const flow = evaluateNewFrequencyFlow('u1', null, confDate);
+    assert.equal(flow.type, 'navigate');
+    if (flow.type === 'navigate') {
+      assert.equal(flow.date, confDate);
+    }
+
+    db.saveSession(
+      {
+        id: 's_unit_conf_test',
+        unitId: 'u1',
+        sessionDate: confDate,
+        visitorsCount: 2,
+        numericCount: 110,
+        onlineCount: 0,
+        status: 'completed',
+        createdAt: '',
+        updatedAt: '',
+      },
+      []
+    );
+    const savedSess = db.getSessionByDate('u1', confDate);
+    assert.ok(savedSess);
+    assert.equal(savedSess?.numericCount, 110);
+  } finally {
+    (db as any).data.unitConferences = prevUnitConfs;
+    (db as any).data.sessions = prevSessions;
+  }
 });

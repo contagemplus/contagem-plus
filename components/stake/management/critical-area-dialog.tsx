@@ -29,10 +29,10 @@ export function CriticalAreaDialog({
   }, [isOpen]);
 
   return (
-    <AppDialog isOpen={isOpen} onClose={onCancel} className="max-w-md p-6">
+    <AppDialog isOpen={isOpen} onClose={onCancel} className="max-w-md">
       <div className="flex flex-col items-center text-center space-y-4">
         {/* Ícone de alerta em destaque */}
-        <div className="w-14 h-14 rounded-2xl bg-warning-container/80 text-warning-deep flex items-center justify-center shrink-0 shadow-sm border border-warning/30">
+        <div className="w-14 h-14 rounded-full bg-warning-container text-on-warning-container flex items-center justify-center shrink-0 shadow-sm border border-warning/30">
           <MaterialSymbol name="warning" size={30} filled />
         </div>
 

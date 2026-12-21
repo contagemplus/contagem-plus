@@ -1,5 +1,5 @@
 import React from 'react';
-import { MaterialSymbol } from '@/components/design-system';
+import { MaterialSymbol } from './icons/MaterialSymbol';
 import { SecondaryButton } from '@/components/design-system/buttons';
 import { FadeIn } from './motion-components';
 

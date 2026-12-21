@@ -4,13 +4,32 @@ import { pdf, Font } from '@react-pdf/renderer';
 // Evita tentativa do @react-pdf de carregar hyphenate/en-us em Node e preserva palavras em português
 Font.registerHyphenationCallback(word => [word]);
 import { UnitReportData, OrganizationReportData, ExecutiveReportData } from '../reports/types';
+import type { StakeReportData } from '../reports/stake-report';
 import { UnitReportPdf } from './templates/unit-report';
 import { OrganizationReportPdf } from './templates/organization-report';
 import { ExecutiveReportPdf } from './templates/executive-report';
+import { StakeReportPdf } from './templates/stake-report';
 import { SacramentalAtaPdf } from './templates/sacramental-minute-pdf';
+import { SacramentalIndicatorsPdf } from './templates/sacramental-indicators-pdf';
+import { SacramentalReportData } from '../sacramental-reports-data';
 import { SacramentalMeetingRecord } from '@/lib/types';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+
+function triggerPdfBlobDownload(blob: Blob, finalFilename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = finalFilename;
+
+  document.body.appendChild(link);
+  link.click();
+
+  document.body.removeChild(link);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 4000);
+}
 
 export const generateUnitReportPdfBlob = async (data: UnitReportData): Promise<Blob> => {
   const generationDate = format(new Date(), "dd 'de' MMMM 'de' yyyy, 'às' HH:mm", { locale: ptBR });
@@ -25,20 +44,9 @@ export const generateUnitReportPdfBlob = async (data: UnitReportData): Promise<B
 
 export const downloadUnitReportPdf = async (data: UnitReportData, filename?: string) => {
   const blob = await generateUnitReportPdfBlob(data);
-  const url = URL.createObjectURL(blob);
-  
-  const safeUnitName = data.unitName.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+  const safeUnitName = formatSafeUnitName(data.unitName);
   const defaultFilename = `relatorio_unidade_${safeUnitName}_${format(new Date(), 'yyyy-MM-dd')}.pdf`;
-  
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename || defaultFilename;
-  
-  document.body.appendChild(link);
-  link.click();
-  
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  triggerPdfBlobDownload(blob, filename || defaultFilename);
 };
 
 export const generateOrganizationReportPdfBlob = async (data: OrganizationReportData): Promise<Blob> => {
@@ -54,20 +62,9 @@ export const generateOrganizationReportPdfBlob = async (data: OrganizationReport
 
 export const downloadOrganizationReportPdf = async (data: OrganizationReportData, filename?: string) => {
   const blob = await generateOrganizationReportPdfBlob(data);
-  const url = URL.createObjectURL(blob);
-  
-  const safeOrgName = data.organizationName.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+  const safeOrgName = formatSafeUnitName(data.organizationName);
   const defaultFilename = `Relatorio_${safeOrgName}_${format(new Date(), 'yyyy-MM-dd')}.pdf`;
-  
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename || defaultFilename;
-  
-  document.body.appendChild(link);
-  link.click();
-  
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  triggerPdfBlobDownload(blob, filename || defaultFilename);
 };
 
 export const generateExecutiveReportPdfBlob = async (data: ExecutiveReportData): Promise<Blob> => {
@@ -83,23 +80,27 @@ export const generateExecutiveReportPdfBlob = async (data: ExecutiveReportData):
 
 export const downloadExecutiveReportPdf = async (data: ExecutiveReportData, filename?: string) => {
   const blob = await generateExecutiveReportPdfBlob(data);
-  const url = URL.createObjectURL(blob);
-  
-  const safeUnitName = data.unitName.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+  const safeUnitName = formatSafeUnitName(data.unitName);
   const defaultFilename = `Relatorio_Executivo_${safeUnitName}_${format(new Date(), 'yyyy-MM-dd')}.pdf`;
-  
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename || defaultFilename;
-  
-  document.body.appendChild(link);
-  link.click();
-  
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  triggerPdfBlobDownload(blob, filename || defaultFilename);
 };
 
-function formatSafeUnitName(unitName?: string): string {
+export const generateStakeReportPdfBlob = async (data: StakeReportData): Promise<Blob> => {
+  const generationDate = format(new Date(), "dd 'de' MMMM 'de' yyyy, 'às' HH:mm", { locale: ptBR });
+  const element = <StakeReportPdf data={data} generationDate={generationDate} />;
+  const asPdf = pdf(element);
+  return asPdf.toBlob();
+};
+
+export const downloadStakeReportPdf = async (data: StakeReportData, filename?: string) => {
+  const blob = await generateStakeReportPdfBlob(data);
+  const safeStakeName = formatSafeUnitName(data.stakeName);
+  const prefix = data.mode === 'compact' ? 'Resumo_Executivo_Estaca' : 'Indicadores_Estaca';
+  const defaultFilename = `${prefix}_${safeStakeName}_${format(new Date(), 'yyyy-MM-dd')}.pdf`;
+  triggerPdfBlobDownload(blob, filename || defaultFilename);
+};
+
+export function formatSafeUnitName(unitName?: string): string {
   if (!unitName) return 'Unidade';
   return unitName
     .trim()
@@ -134,6 +135,41 @@ export const downloadSacramentalAtaPdf = async (
   const datePart = (ata.date || format(new Date(), 'yyyy-MM-dd')).slice(0, 10);
   const typePart = mode === 'standard' ? 'Padrao' : 'Simplificado';
   const filename = `Ata_${safeUnitName}_${datePart}_${typePart}.pdf`;
+
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 4000);
+};
+
+export const generateSacramentalIndicatorsPdfBlob = async (
+  data: SacramentalReportData
+): Promise<Blob> => {
+  const generationDate = format(new Date(), "dd 'de' MMMM 'de' yyyy, 'às' HH:mm", { locale: ptBR });
+  const element = <SacramentalIndicatorsPdf data={data} generationDate={generationDate} />;
+  const asPdf = pdf(element);
+  const blob = await asPdf.toBlob();
+  return blob;
+};
+
+export const downloadSacramentalIndicatorsPdf = async (data: SacramentalReportData) => {
+  const blob = await generateSacramentalIndicatorsPdfBlob(data);
+  const url = URL.createObjectURL(blob);
+
+  const safeUnitName = formatSafeUnitName(data.unitName);
+  const safePeriod = data.periodSlug.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const prefix =
+    data.scope === 'participation'
+      ? 'Participacao_Reunioes'
+      : data.scope === 'hymns'
+        ? 'Hinos_Reunioes'
+        : 'Relatorio_Atas';
+  const filename = `${prefix}_${safeUnitName}_${safePeriod}.pdf`;
 
   const link = document.createElement('a');
   link.href = url;

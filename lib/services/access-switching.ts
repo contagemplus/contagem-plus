@@ -1,4 +1,12 @@
 import { db } from '../storage';
+import {
+  AUTH_USER_KEY,
+  LAST_LOGIN_UNIT_KEY,
+  STAKE_USER_KEY,
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from '../storage/keys';
 import { User, Unit } from '../types';
 import { CONTAGEM_STAKE_ID } from './stakes';
 
@@ -48,13 +56,8 @@ export function setMemoryStakeUser(user: User | null): void {
 export function getStoredStakeUser(): User | null {
   if (memoryStakeUser) return memoryStakeUser;
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const item = window.localStorage.getItem('contagem_stake_user');
-      if (item) return JSON.parse(item);
-    } else if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
-      const item = (globalThis as any).localStorage.getItem('contagem_stake_user');
-      if (item) return JSON.parse(item);
-    }
+    const item = readStorageItem(STAKE_USER_KEY);
+    if (item) return JSON.parse(item);
   } catch {
     // Ignora erro de parse
   }
@@ -88,13 +91,33 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
   // Avalia o usuário efetivo para permissões (se estiver visitando unidade, usa a conta de estaca original)
   const evalUser = (isVisitingUnit && originalStakeUser) ? originalStakeUser : user;
 
+  // Usuários diretos da unidade (inclusive contas restritas à Coordenação Missionária) não trocam de área
+  if (evalUser.role !== 'estaca') {
+    return {
+      canSwitch: false,
+      isPresidency: false,
+      isHighCouncil: false,
+      isVisitingUnit: false,
+      responsibleUnits: [],
+      buttonLabel: 'Trocar para outra unidade',
+      targetHref: '/login?selecao=1',
+      isDirectSwitch: false,
+    };
+  }
+
   // Busca conta vinculada no gerenciamento de contas
   const account = db.getUserAccountByUsername(evalUser.username);
 
-  // Determina se é Presidência da Estaca (Presidente, Conselheiros e Secretários)
+  // Determina se é Presidência da Estaca (Presidente, Conselheiros e Secretários) ou possui Acesso Geral explícito
   const isDefaultStakeAdmin = evalUser.username.toLowerCase() === 'estaca' || evalUser.id === 'usr_estaca';
-  const hasPresidencyCalling = account ? isPresidencyCalling(account.callingTitle) : false;
-  const isPresidency = isDefaultStakeAdmin || hasPresidencyCalling || (evalUser.role === 'estaca' && !isHighCouncilCalling(account?.callingTitle));
+  const hasPresidencyCalling =
+    account?.accessArea === 'estaca' ? isPresidencyCalling(account.callingTitle) : false;
+  const hasExplicitGeneralAccess = account?.permissions?.accessMode === 'geral';
+  const isPresidency =
+    isDefaultStakeAdmin ||
+    hasPresidencyCalling ||
+    hasExplicitGeneralAccess ||
+    (evalUser.role === 'estaca' && !isHighCouncilCalling(account?.callingTitle));
 
   // Determina se é Sumo Conselho
   const isHighCouncil = !isPresidency && (
@@ -207,13 +230,13 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
       };
     }
 
-    // Mais de uma unidade: redireciona para a página de seleção de unidade no login
+    // Mais de uma unidade (ou nenhuma unidade designada): não faz fallback para allUnits
     return {
       canSwitch: true,
       isPresidency: false,
       isHighCouncil: true,
       isVisitingUnit,
-      responsibleUnits: responsibleUnits.length > 0 ? responsibleUnits : allUnits,
+      responsibleUnits,
       buttonLabel: user.role === 'unidade' ? 'Estaca Contagem' : 'Trocar para outra unidade',
       targetHref: '/login?selecao=1',
       isDirectSwitch: user.role === 'unidade',
@@ -258,12 +281,12 @@ export function switchActiveUnit(unitId: string): void {
     const unit = db.getUnit(unitId);
     if (!unit) return;
 
-    const currentRaw = localStorage.getItem('auth_user');
+    const currentRaw = readStorageItem(AUTH_USER_KEY);
     if (currentRaw) {
       const currentUser: User = JSON.parse(currentRaw);
       // Se era estaca, salva para permitir retorno posterior
       if (currentUser.role === 'estaca') {
-        localStorage.setItem('contagem_stake_user', JSON.stringify(currentUser));
+        writeStorageItem(STAKE_USER_KEY, JSON.stringify(currentUser));
       }
     }
 
@@ -275,8 +298,10 @@ export function switchActiveUnit(unitId: string): void {
       stakeId: CONTAGEM_STAKE_ID,
     };
 
-    localStorage.setItem('auth_user', JSON.stringify(newUnitUser));
-    localStorage.setItem('contagem_last_login_unit', unit.id);
+    writeStorageItem(AUTH_USER_KEY, JSON.stringify(newUnitUser));
+    writeStorageItem(LAST_LOGIN_UNIT_KEY, unit.id);
+    // Reload intencional fora do React para reiniciar todo o estado de contexto entre Estaca e Unidade
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = '/unidade/dashboard';
   } catch (e) {
     console.error('Erro ao alternar para unidade:', e);
@@ -290,7 +315,7 @@ export function switchActiveToStake(): void {
   if (typeof window === 'undefined') return;
 
   try {
-    const storedStake = localStorage.getItem('contagem_stake_user');
+    const storedStake = readStorageItem(STAKE_USER_KEY);
     let targetStakeUser: User;
     if (storedStake) {
       targetStakeUser = JSON.parse(storedStake);
@@ -303,8 +328,10 @@ export function switchActiveToStake(): void {
       };
     }
 
-    localStorage.removeItem('contagem_stake_user');
-    localStorage.setItem('auth_user', JSON.stringify(targetStakeUser));
+    removeStorageItem(STAKE_USER_KEY);
+    writeStorageItem(AUTH_USER_KEY, JSON.stringify(targetStakeUser));
+    // Reload intencional fora do React para reiniciar todo o estado de contexto ao retornar para a Estaca
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = '/estaca/inicio';
   } catch (e) {
     console.error('Erro ao retornar para a estaca:', e);

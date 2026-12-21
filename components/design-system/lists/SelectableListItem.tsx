@@ -1,6 +1,6 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { MaterialSymbol } from '@/components/design-system';
+import { MaterialSymbol } from '../icons/MaterialSymbol';
 import { PressFeedback } from '../motion-components';
 
 interface SelectableListItemProps {
@@ -42,11 +42,14 @@ export function SelectableListItem({
     <div 
       id={id}
       className={cn(
-        "flex items-center gap-2 py-1 px-3 min-h-[48px] bg-surface rounded-xl transition-colors border",
-        isSelected 
-          ? "border-primary-container bg-primary-container/20" 
-          : "border-transparent",
-        !isDisabled && "cursor-pointer hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+        "flex items-center gap-2 py-1 px-3 min-h-[48px] rounded-xl transition-colors border",
+        isSelected
+          ? "border-primary-container bg-primary-container/20"
+          : "border-transparent bg-surface",
+        !isDisabled && [
+          "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+          isSelected ? "hover:bg-primary-container/35" : "hover:bg-surface-container-low"
+        ],
         isDisabled && "opacity-60 cursor-not-allowed",
         className
       )}
@@ -88,7 +91,7 @@ export function SelectableListItem({
 
   if (!isDisabled) {
     return (
-      <PressFeedback className="block w-full">
+      <PressFeedback className="block w-full rounded-xl">
         {content}
       </PressFeedback>
     );

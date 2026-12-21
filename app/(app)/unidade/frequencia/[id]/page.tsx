@@ -5,7 +5,11 @@ import { useAuth } from "@/components/auth-provider";
 import { db } from "@/lib/storage";
 import { useDbSubscribe } from "@/lib/hooks/useDbSubscribe";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
-import { PrimaryButton, AppDialog, IconButton, TextButton, Input, Select } from "@/components/design-system";
+import { PrimaryButton, AppDialog, IconButton, TextButton, Input, Select, StatusChip, TextSwap } from "@/components/design-system";
+import {
+  getUnitConferenceForDate,
+  getUnitConferenceLabel,
+} from "@/lib/services/unit-conferences";
 
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { format, parseISO, isFuture } from "date-fns";
@@ -21,6 +25,7 @@ import {
   evaluateNewFrequencyFlow,
   NewFrequencyAction,
 } from "@/lib/attendance-new-flow";
+import { validateRetroactivePermission } from "@/lib/services/retroactive-attendance";
 import { AnimatePresence, motion } from "motion/react";
 import { useLayoutControls } from "@/components/layout/layout-context";
 import {
@@ -31,7 +36,7 @@ import {
   getNearestAvailableSunday,
   getNextAvailableSundayFromToday,
 } from "@/lib/attendance-utils";
-import { cn, parseMemberBirthData, calculateAge, getAgeRangeFromAge, normalizarTelefoneBrasil } from "@/lib/utils";
+import { cn, parseMemberBirthData, calculateAge, getAgeRangeFromAge, normalizarTelefoneBrasil, formatBrazilianPersonName } from "@/lib/utils";
 import { toast } from "sonner";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -60,6 +65,42 @@ function generateSessionId(unitId: string): string {
 function generateMemberId(): string {
   return `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
+
+type PresenceFilterMode = 'all' | 'present' | 'absent';
+
+const PRESENCE_FILTER_CONFIG: Record<
+  PresenceFilterMode,
+  {
+    label: string;
+    icon: string;
+    filled?: boolean;
+    ariaLabel: string;
+    buttonClass: string;
+  }
+> = {
+  all: {
+    label: 'Todos',
+    icon: 'groups',
+    ariaLabel: 'Exibindo todos os membros. Toque para mostrar apenas presentes',
+    buttonClass:
+      'bg-neutral-container text-on-neutral-container border-outline-variant/60 hover:bg-surface-container-high',
+  },
+  present: {
+    label: 'Presentes',
+    icon: 'check_circle',
+    filled: true,
+    ariaLabel: 'Exibindo apenas membros marcados como presentes. Toque para mostrar ausentes',
+    buttonClass:
+      'bg-primary text-on-primary border-primary shadow-xs hover:bg-primary/90',
+  },
+  absent: {
+    label: 'Ausentes',
+    icon: 'radio_button_unchecked',
+    ariaLabel: 'Exibindo apenas membros ainda não marcados. Toque para mostrar todos',
+    buttonClass:
+      'bg-warning-container text-on-warning-container border-warning/40 hover:bg-warning-container/80',
+  },
+};
 
 export default function FrequenciaForm() {
   const { setFocusMode, showBottomNavInFocus, setShowBottomNavInFocus, registerNavigationGuard, unregisterNavigationGuard } =
@@ -123,7 +164,12 @@ export default function FrequenciaForm() {
 
   const isEditing = params?.id !== "nova";
   const sessionId = isEditing ? (params?.id as string) : null;
-  const isRetroactive = searchParams?.get("retroativo") === "true";
+  const isRetroactiveRequested = searchParams?.get("retroativo") === "true";
+  const retroactiveToken = searchParams?.get("token") || "";
+  const [retroactiveDeniedReason, setRetroactiveDeniedReason] = useState<string | null>(null);
+  const lastSavedSessionIdRef = useRef<string | null>(null);
+  const retroactiveConsumedRef = useRef(false);
+  const isRetroactive = isRetroactiveRequested && !retroactiveDeniedReason;
 
   const [groupId, setGroupId] = useState<string | undefined>(undefined);
   const [date, setDate] = useState<string>("");
@@ -131,7 +177,14 @@ export default function FrequenciaForm() {
   const [numericCount, setNumericCount] = useState<number>(0);
   const [onlineCount, setOnlineCount] = useState<number>(0);
   const [searchTerm, setSearchTerm] = useState("");
+  const [presenceFilter, setPresenceFilter] = useState<PresenceFilterMode>('all');
   const [mainIsDirty, setMainIsDirty] = useState(false);
+
+  const cyclePresenceFilter = useCallback(() => {
+    setPresenceFilter((prev) =>
+      prev === 'all' ? 'present' : prev === 'present' ? 'absent' : 'all'
+    );
+  }, []);
   
   const isNotesDirty = 
     justifyingAbsence !== initialNotes.justifyingAbsence ||
@@ -171,6 +224,8 @@ export default function FrequenciaForm() {
   const [showConfirmSave, setShowConfirmSave] = useState(false);
   const [invalidDayModal, setInvalidDayModal] = useState(false);
   const [futureDateModal, setFutureDateModal] = useState(false);
+  const [initBlockAction, setInitBlockAction] =
+    useState<NewFrequencyAction | null>(null);
   const [duplicateDateRedirect, setDuplicateDateRedirect] = useState<{
     id: string;
     date: string;
@@ -178,17 +233,18 @@ export default function FrequenciaForm() {
 
   // Duplicate Date Validation on Change
   useEffect(() => {
-    if (!isEditing && date && user?.unitId) {
+    if (!isEditing && !initBlockAction && date && user?.unitId) {
       const existing = db.getSessionByDate(user.unitId, date, groupId);
       if (existing) {
         setDuplicateDateRedirect({ id: existing.id, date: date });
       }
     }
-  }, [date, isEditing, user?.unitId, groupId]);
+  }, [date, isEditing, initBlockAction, user?.unitId, groupId]);
 
   const unitId = user?.unitId;
   const dbTick = useDbSubscribe();
   const meetingName = useMemo(() => {
+    void dbTick;
     if (!unitId) return "";
     if (groupId) {
       const group = db.getGroup(groupId);
@@ -197,6 +253,18 @@ export default function FrequenciaForm() {
     const unit = db.getUnit(unitId);
     return unit?.name || "";
   }, [unitId, groupId, dbTick]);
+
+  const unitConferenceForDate = useMemo(() => {
+    void dbTick;
+    if (!unitId || !date || groupId) return null;
+    return getUnitConferenceForDate(unitId, date);
+  }, [unitId, date, groupId, dbTick]);
+
+  const unitConferenceLabel = useMemo(() => {
+    void dbTick;
+    const unit = unitId ? db.getUnit(unitId) : undefined;
+    return getUnitConferenceLabel(unit?.name);
+  }, [unitId, dbTick]);
 
   // Set up beforeunload listener
   useEffect(() => {
@@ -328,9 +396,6 @@ export default function FrequenciaForm() {
   useEffect(() => { attendanceMapRef.current = attendanceMap; }, [attendanceMap]);
 
   const [loading, setLoading] = useState(true);
-
-  const [initBlockAction, setInitBlockAction] =
-    useState<NewFrequencyAction | null>(null);
   const [pendingPreviousModal, setPendingPreviousModal] = useState<{
     isOpen: boolean;
     prevDate: string;
@@ -379,12 +444,37 @@ export default function FrequenciaForm() {
     // Load all unit members for search with call list priority
     setAllUnitMembers(sortMembersForCallList(db.getMembers(user.unitId), effectiveGroupId));
 
-    const isRetroactive = searchParams?.get("retroativo") === "true";
+    const requestedRetro = searchParams?.get("retroativo") === "true";
+    const reqToken = searchParams?.get("token");
 
     if (!isEditing) {
       const queryDate = searchParams?.get("date") || undefined;
       setGroupId(queryGroupId);
-      if (!isRetroactive) {
+      let retroactiveAuthorized = false;
+
+      if (requestedRetro && !retroactiveConsumedRef.current) {
+        const validation = validateRetroactivePermission(reqToken, {
+          unitId: user.unitId,
+          targetSunday: queryDate,
+        });
+        if (validation.valid) {
+          retroactiveAuthorized = true;
+          setRetroactiveDeniedReason(null);
+        } else {
+          const reasonMessage =
+            validation.reason === "used"
+              ? "Este link de lançamento retroativo já foi utilizado."
+              : validation.reason === "expired"
+                ? "Este link de lançamento retroativo expirou (prazo de 48 horas encerrado)."
+                : validation.reason === "unit_mismatch" || validation.reason === "date_mismatch"
+                  ? "Este link retroativo não corresponde à unidade ou data informada."
+                  : "Link retroativo inválido ou ausente. Solicite uma nova liberação à liderança da Estaca.";
+          setRetroactiveDeniedReason(reasonMessage);
+          setError(reasonMessage);
+        }
+      }
+
+      if (!retroactiveAuthorized) {
         const flowTargetGroup = isMainExplicit ? null : queryGroupId;
         const flow = evaluateNewFrequencyFlow(user.unitId, flowTargetGroup, queryDate);
         if (flow.type !== "navigate") {
@@ -427,6 +517,7 @@ export default function FrequenciaForm() {
         setNumericCount(session.numericCount || 0);
         setOnlineCount(session.onlineCount || 0);
         const savedNotes = session.notes || "";
+        const savedJustification = session.justificationReason || savedNotes;
         let initJustifying = false;
         let initTextoJustif = "";
         let initAddingObs = false;
@@ -434,9 +525,9 @@ export default function FrequenciaForm() {
 
         if (session.status === "no_meeting") {
           setJustifyingAbsence(true);
-          setTextoJustificativa(savedNotes);
+          setTextoJustificativa(savedJustification);
           initJustifying = true;
-          initTextoJustif = savedNotes;
+          initTextoJustif = savedJustification;
         } else if (savedNotes) {
           setAddingObservation(true);
           setTextoObservacao(savedNotes);
@@ -525,19 +616,27 @@ export default function FrequenciaForm() {
 
   const searchResults = useMemo(() => {
     const inactiveBase = allUnitMembers.filter(m => !activeMembers.some(a => a.id === m.id));
-    
-    if (!searchTerm.trim()) {
-      return { 
-        activeList: activeMembers, 
-        inactiveList: [] 
-      };
+    const hasSearch = searchTerm.trim().length > 0;
+
+    let activeList = hasSearch
+      ? activeMembers.filter(m => matchesNormalizedSearch(m.fullName, searchTerm))
+      : activeMembers;
+
+    if (presenceFilter === 'present') {
+      activeList = activeList.filter(m => !!attendanceMap[m.id]);
+    } else if (presenceFilter === 'absent') {
+      activeList = activeList.filter(m => !attendanceMap[m.id]);
     }
-    
-    const activeList = activeMembers.filter(m => matchesNormalizedSearch(m.fullName, searchTerm));
-    const inactiveList = inactiveBase.filter(m => matchesNormalizedSearch(m.fullName, searchTerm));
-    
+
+    const inactiveList =
+      hasSearch && presenceFilter !== 'present'
+        ? inactiveBase.filter(m => matchesNormalizedSearch(m.fullName, searchTerm))
+        : [];
+
     return { activeList, inactiveList };
-  }, [activeMembers, allUnitMembers, searchTerm]);
+  }, [activeMembers, allUnitMembers, searchTerm, attendanceMap, presenceFilter]);
+
+  const filterConfig = PRESENCE_FILTER_CONFIG[presenceFilter];
 
   const handleToggle = useCallback((member: Member) => {
     const currentActiveMembers = activeMembersRef.current;
@@ -546,12 +645,13 @@ export default function FrequenciaForm() {
     if (!currentActiveMembers.some((m) => m.id === member.id)) {
       const updatedMembers = sortMembersForCallList([...currentActiveMembers, member], groupId);
       setActiveMembers(updatedMembers);
-      const updatedGlobalMember = {
-        ...member,
-        participatesInAttendance: true,
-      };
-      if (unitId) db.saveMemberForUnit(updatedGlobalMember, unitId);
-
+      if (!member.isFriendOfChurch && unitId && member.unitId === unitId) {
+        const updatedGlobalMember = {
+          ...member,
+          participatesInAttendance: true,
+        };
+        db.saveMemberForUnit(updatedGlobalMember, unitId);
+      }
     }
 
     const willBePresent = !currentAttendanceMap[member.id];
@@ -578,12 +678,13 @@ export default function FrequenciaForm() {
   const total = nominalPresentCount + friendsPresentCount + (visitors || 0) + (onlineCount || 0);
 
   const handleInlineAddMember = () => {
-    if (!newMemberName.trim() || !user?.unitId) return;
+    const formattedName = formatBrazilianPersonName(newMemberName);
+    if (!formattedName || !user?.unitId) return;
 
     const newMember: Member = {
       id: generateMemberId(),
       unitId: user.unitId,
-      fullName: newMemberName.trim(),
+      fullName: formattedName,
       gender: newMemberGender,
       birthDate: newMemberBirth,
       participatesInAttendance: !newMemberIsVisitor,
@@ -616,6 +717,25 @@ export default function FrequenciaForm() {
 
   const executeSave = (finalDate: string) => {
     if (!user?.unitId) return;
+
+    if (isRetroactiveRequested) {
+      const validation = validateRetroactivePermission(retroactiveToken, {
+        unitId: user.unitId,
+        targetSunday: finalDate,
+      });
+      if (!validation.valid) {
+        const msg =
+          validation.reason === "used"
+            ? "Este link de lançamento retroativo já foi utilizado."
+            : validation.reason === "expired"
+              ? "Este link de lançamento retroativo expirou (prazo de 48 horas encerrado)."
+              : "Link retroativo inválido ou expirado para esta unidade/data.";
+        setRetroactiveDeniedReason(msg);
+        setError(msg);
+        toast.error(msg);
+        return;
+      }
+    }
 
     if (!isDateSunday(finalDate)) {
       setError(
@@ -650,6 +770,11 @@ export default function FrequenciaForm() {
 
       try {
         db.saveSessionForUnit(session, [], user.unitId);
+        lastSavedSessionIdRef.current = newSessionId;
+        if (isRetroactive && retroactiveToken) {
+          retroactiveConsumedRef.current = true;
+          db.markRetroactivePermissionUsed(retroactiveToken);
+        }
         toast("Frequência fechada sem lista.");
         router.push("/unidade/frequencia");
       } catch (err: any) {
@@ -717,9 +842,10 @@ export default function FrequenciaForm() {
 
     try {
       db.saveSessionForUnit(session, records, user.unitId);
-      const token = searchParams?.get("token");
-      if (token) {
-        db.markRetroactivePermissionUsed(token);
+      lastSavedSessionIdRef.current = newSessionId;
+      if (isRetroactive && retroactiveToken) {
+        retroactiveConsumedRef.current = true;
+        db.markRetroactivePermissionUsed(retroactiveToken);
       }
       setIsDirty(false);
 
@@ -825,7 +951,6 @@ export default function FrequenciaForm() {
 
   const executeConfirmedSave = () => {
     setShowConfirmSave(false);
-    const isRetroactive = searchParams?.get("retroativo") === "true";
     attemptSaveWithDate(date, isRetroactive, isRetroactive);
   };
 
@@ -940,10 +1065,11 @@ export default function FrequenciaForm() {
           formData.addressCity?.trim()
         );
 
-        const newMember = {
+        const newMember: Member = {
           id: generateMemberId(),
-          unitId: user.unitId,
-          fullName: formData.fullName,
+          unitId: currentUnitId,
+          fullName: formatBrazilianPersonName(formData.fullName),
+          gender: formData.gender === 'F' ? 'F' : 'M',
           birthDate: formData.birthDateStr,
           birthDay,
           birthMonth,
@@ -975,10 +1101,12 @@ export default function FrequenciaForm() {
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
-        db.saveMemberForUnit(newMember as any, currentUnitId);
+        db.saveMemberForUnit(newMember, currentUnitId);
         savedCount++;
-        const sessionsForUnit = db.getAllSessionsForUnit(currentUnitId);
-        const savedSessionId = isEditing && sessionId ? sessionId : (pendingSummaryData && sessionsForUnit.length > 0 ? sessionsForUnit.sort((a,b)=>(b.createdAt || "").localeCompare(a.createdAt || ""))[0].id : null);
+        const savedSessionId: string | null =
+          (isEditing && sessionId ? sessionId : null) ||
+          lastSavedSessionIdRef.current ||
+          (pendingSummaryData ? db.getSessionByDate(currentUnitId, date, groupId)?.id || null : null);
         if (savedSessionId) {
           const sess = db.getSessionForUnit(savedSessionId, currentUnitId);
           if (sess) {
@@ -1024,7 +1152,7 @@ export default function FrequenciaForm() {
         />
       )}
 
-      <div className="sticky top-0 z-40 bg-background pt-2 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 shadow-sm border-b border-surface-border mb-2">
+      <div className="bg-background pt-2 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 mb-2">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <IconButton icon="arrow_back" onClick={handleBackNavigation} id="btn-back-frequencia" aria-label="Voltar" variant="ghost" className="-ml-2" />
@@ -1050,6 +1178,28 @@ export default function FrequenciaForm() {
           </div>
         )}
 
+        {unitConferenceForDate && (
+          <div
+            role="status"
+            id="unit-conference-date-banner"
+            className="mb-2 p-3 rounded-xl bg-info-container text-on-info-container border border-info-border flex items-start gap-2.5 text-xs"
+          >
+            <MaterialSymbol name="event_available" size={20} className="shrink-0 mt-0.5" />
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusChip size="sm" variant="primary" label={unitConferenceLabel} />
+                <span className="font-bold">Horário: {unitConferenceForDate.meetingTime}</span>
+              </div>
+              <p className="leading-snug">
+                Domingo de {unitConferenceLabel}. Faça a chamada e a contagem da reunião sacramental normalmente.
+                {unitConferenceForDate.conference.notes
+                  ? ` (${unitConferenceForDate.conference.notes})`
+                  : ''}
+              </p>
+            </div>
+          </div>
+        )}
+
         {error && (
           <div
             className="p-3 bg-error-container text-on-error-container rounded-md text-sm flex gap-2 items-start mb-4"
@@ -1061,7 +1211,7 @@ export default function FrequenciaForm() {
         )}
 
         <div className="bg-surface rounded-xl p-3 shadow-sm relative z-10 mb-2">
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center justify-between mb-2.5 px-1.5 sm:px-3 pt-0.5">
             <div className="flex flex-col">
               {meetingName && meetingName !== "Reunião Principal" && meetingName !== "Grupo Vinculado" && (
                 <div className="flex items-center gap-1.5 mb-1" id="meeting-scope-header">
@@ -1092,61 +1242,104 @@ export default function FrequenciaForm() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-3.5 border-t border-outline-variant/20 pt-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs sm:text-sm font-bold text-on-surface uppercase tracking-wider">
-                Visitantes
-              </span>
-              <div className="flex items-center gap-3">
+          <div className="flex flex-col gap-3.5 border-t border-outline-variant/20 pt-3 md:flex-row md:flex-wrap md:items-center md:justify-center md:gap-x-6 lg:gap-x-8 md:gap-y-2.5">
+            <div className="flex items-center justify-between gap-2 sm:max-w-lg sm:mx-auto sm:w-full md:contents">
+              <button
+                type="button"
+                id="btn-filter-attendance-presence"
+                onClick={cyclePresenceFilter}
+                aria-label={filterConfig.ariaLabel}
+                className={cn(
+                  "min-h-[44px] px-2.5 sm:px-3.5 rounded-full border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-95 cursor-pointer shrink-0 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                  filterConfig.buttonClass
+                )}
+              >
+                <span key={`icon-${presenceFilter}`} className="t-text-swap-enter inline-flex items-center justify-center">
+                  <MaterialSymbol
+                    name={filterConfig.icon}
+                    size={17}
+                    filled={filterConfig.filled}
+                  />
+                </span>
+                <TextSwap textKey={presenceFilter}>
+                  {filterConfig.label}
+                </TextSwap>
+                <span className="sr-only" aria-live="polite">
+                  {filterConfig.ariaLabel}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-1.5 min-[360px]:gap-2.5 shrink-0">
+                <span className="text-[10px] min-[360px]:text-xs font-bold text-on-surface uppercase tracking-wide whitespace-nowrap">
+                  Visitantes
+                </span>
                 <button
                   type="button"
                   aria-label="Diminuir visitantes"
                   onClick={() => { setVisitors(Math.max(0, visitors - 1)); setIsDirty(true); }}
                   disabled={visitors <= 0}
-                  className="w-9 h-9 rounded-full flex items-center justify-center bg-surface-container-high text-on-surface hover:bg-surface-container-highest disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-90 cursor-pointer"
+                  className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 rounded-full flex items-center justify-center bg-surface-container-high text-on-surface hover:bg-surface-container-highest disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-90 cursor-pointer"
                 >
                   <MaterialSymbol name="remove" size={18} />
                 </button>
-                <span className="w-8 text-center font-bold text-on-surface text-xl tabular-nums">
+                <span className="w-6 min-[360px]:w-7 text-center font-bold text-on-surface text-lg sm:text-xl tabular-nums">
                   {visitors}
                 </span>
                 <button
                   type="button"
                   aria-label="Aumentar visitantes"
                   onClick={() => { setVisitors(visitors + 1); setIsDirty(true); }}
-                  className="w-9 h-9 rounded-full flex items-center justify-center bg-primary text-on-primary hover:bg-primary/90 transition-all active:scale-90 cursor-pointer shadow-xs"
+                  className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 rounded-full flex items-center justify-center bg-primary text-on-primary hover:bg-primary/90 transition-all active:scale-90 cursor-pointer shadow-xs"
                 >
                   <MaterialSymbol name="add" size={18} />
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs sm:text-sm">
-              <div className="flex items-center gap-2">
+            <div className="hidden lg:block h-6 w-px bg-outline-variant/30" aria-hidden="true" />
+
+            <div className="flex items-center justify-between text-xs sm:text-sm sm:max-w-lg sm:mx-auto sm:w-full md:contents">
+              <div className="flex items-center gap-2 text-xs sm:text-sm">
                 <span className="font-medium text-on-surface-variant">Transmissão:</span>
                 <input
                   type="number"
+                  min={0}
+                  step={1}
                   inputMode="numeric"
                   className="w-14 h-8 bg-surface-container-low border border-outline-variant/30 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-center px-1 font-bold text-sm tabular-nums transition-colors"
                   value={onlineCount === 0 ? "" : onlineCount}
                   placeholder="0"
+                  onKeyDown={(e) => {
+                    if (['-', '+', 'e', 'E', '.', ','].includes(e.key)) {
+                      e.preventDefault();
+                    }
+                  }}
                   onChange={(e) => {
-                    setOnlineCount(parseInt(e.target.value) || 0);
+                    const parsed = Math.max(0, parseInt(e.target.value.replace(/\D/g, ''), 10) || 0);
+                    setOnlineCount(parsed);
                     setIsDirty(true);
                   }}
                 />
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm">
                 <span className="font-medium text-on-surface-variant">Cont. manual:</span>
                 <input
                   type="number"
+                  min={0}
+                  step={1}
                   inputMode="numeric"
                   className="w-14 h-8 bg-surface-container-low border border-outline-variant/30 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-center px-1 font-bold text-sm tabular-nums transition-colors"
                   value={numericCount === 0 ? "" : numericCount}
                   placeholder="0"
+                  onKeyDown={(e) => {
+                    if (['-', '+', 'e', 'E', '.', ','].includes(e.key)) {
+                      e.preventDefault();
+                    }
+                  }}
                   onChange={(e) => {
-                    setNumericCount(parseInt(e.target.value) || 0);
+                    const parsed = Math.max(0, parseInt(e.target.value.replace(/\D/g, ''), 10) || 0);
+                    setNumericCount(parsed);
                     setIsDirty(true);
                   }}
                 />
@@ -1197,7 +1390,27 @@ export default function FrequenciaForm() {
 
         {/* Members List */}
         <div className="-mx-4 px-4 sm:mx-0 sm:px-0">
-          <AttendanceMemberList searchResults={searchResults} attendanceMap={attendanceMap} handleToggle={handleToggle} currentGroupId={groupId} />
+          <AttendanceMemberList
+            searchResults={searchResults}
+            attendanceMap={attendanceMap}
+            handleToggle={handleToggle}
+            currentGroupId={groupId}
+            resetKey={`${searchTerm.trim()}::${presenceFilter}`}
+            emptyTitle={
+              !searchTerm.trim() && presenceFilter === 'present'
+                ? 'Nenhum membro marcado'
+                : !searchTerm.trim() && presenceFilter === 'absent'
+                  ? 'Todos os membros marcados'
+                  : undefined
+            }
+            emptyDescription={
+              !searchTerm.trim() && presenceFilter === 'present'
+                ? 'Toque no filtro ou busque um membro para marcar presenças.'
+                : !searchTerm.trim() && presenceFilter === 'absent'
+                  ? 'Todos os membros da lista já foram marcados como presentes.'
+                  : undefined
+            }
+          />
         </div>
       </div>
 
@@ -1276,7 +1489,7 @@ export default function FrequenciaForm() {
       </AppDialog>
 
       {/* Modals bottom sheet for Notes */}
-      <JustificationSheet showNotesSheet={showNotesSheet} setShowNotesSheet={setShowNotesSheet} justifyingAbsence={justifyingAbsence} setJustifyingAbsence={setJustifyingAbsence} textoJustificativa={textoJustificativa} setTextoJustificativa={setTextoJustificativa} justificationError={justificationError} setJustificationError={setJustificationError} addingObservation={addingObservation} setAddingObservation={setAddingObservation} textoObservacao={textoObservacao} setTextoObservacao={setTextoObservacao} setIsDirty={setIsDirty} showConfirmJustify={showConfirmJustify} setShowConfirmJustify={setShowConfirmJustify} date={date} formatBrDate={formatBrDate} attemptSaveWithDate={attemptSaveWithDate} handleSaveNotes={handleSaveNotes} handleCancelNotes={handleCancelNotes} />
+      <JustificationSheet showNotesSheet={showNotesSheet} setShowNotesSheet={setShowNotesSheet} justifyingAbsence={justifyingAbsence} setJustifyingAbsence={setJustifyingAbsence} textoJustificativa={textoJustificativa} setTextoJustificativa={setTextoJustificativa} justificationError={justificationError} setJustificationError={setJustificationError} addingObservation={addingObservation} setAddingObservation={setAddingObservation} textoObservacao={textoObservacao} setTextoObservacao={setTextoObservacao} setIsDirty={setIsDirty} showConfirmJustify={showConfirmJustify} setShowConfirmJustify={setShowConfirmJustify} date={date} isRetroactive={isRetroactive} formatBrDate={formatBrDate} attemptSaveWithDate={attemptSaveWithDate} handleSaveNotes={handleSaveNotes} handleCancelNotes={handleCancelNotes} />
 
       {/* Popover for Info (Bottom Sheet Style) */}
       <AppDialog
@@ -1325,7 +1538,18 @@ export default function FrequenciaForm() {
                 <label className="block text-sm font-semibold text-on-surface mb-1">
                   Nome Completo
                 </label>
-                <Input id="input-quick-member-name" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} placeholder={newMemberIsVisitor ? "Nome do visitante" : "Nome do membro"} autoFocus />
+                <Input
+                  id="input-quick-member-name"
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  onBlur={() => {
+                    if (newMemberName.trim()) {
+                      setNewMemberName(formatBrazilianPersonName(newMemberName));
+                    }
+                  }}
+                  placeholder={newMemberIsVisitor ? "Nome do visitante" : "Nome do membro"}
+                  autoFocus
+                />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>

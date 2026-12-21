@@ -3,22 +3,11 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams, useParams } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
-import { SacramentalMinutesService } from '@/lib/services/sacramental-minutes';
+import { SacramentalMinutesService, formatAtaDate } from '@/lib/services/sacramental-minutes';
 import { SacramentalMeetingRecord } from '@/lib/types';
 import { PrimaryButton, MaterialSymbol, SecondaryButton, EmptyState, AppDialog, toast, FadeIn, SlideUp } from '@/components/design-system';
-import { format, parseISO } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import { AppBottomSheet } from '@/components/design-system/sheets/AppBottomSheet';
 import { AnimatePresence, motion } from 'motion/react';
-
-function formatAtaDate(dateStr: string) {
-  try {
-    const safeStr = dateStr.includes('T') ? dateStr : `${dateStr}T12:00:00`;
-    return format(parseISO(safeStr), "dd 'de' MMMM 'de' yyyy", { locale: ptBR });
-  } catch {
-    return dateStr;
-  }
-}
 
 function formatMinutesShort(expectedTime?: string) {
   if (!expectedTime) return null;
@@ -282,14 +271,18 @@ export default function AtaDetalhesPage() {
 
   const hasAssuntos = Boolean(ata.releases?.length || ata.sustainings?.length || ata.ordinations?.length || ata.welcomes?.length);
   const hasMusicaEspecial = Boolean(!ata.isFastAndTestimony && ata.specialHymn);
+  const hasMessages = Boolean(ata.messages && ata.messages.length > 0);
+  const showStandaloneMusicaBefore = hasMusicaEspecial && ata.specialHymnAfterMessageIndex === -1;
+  const showStandaloneMusicaAfter = hasMusicaEspecial && !showStandaloneMusicaBefore && !hasMessages;
 
   let stepCounter = 1;
   const stepInfo = stepCounter++;
   const stepAbertura = stepCounter++;
   const stepAssuntos = hasAssuntos ? stepCounter++ : null;
   const stepSacramento = stepCounter++;
+  const stepMusicaBefore = showStandaloneMusicaBefore ? stepCounter++ : null;
   const stepMensagens = stepCounter++;
-  const stepMusica = hasMusicaEspecial ? stepCounter++ : null;
+  const stepMusicaAfter = showStandaloneMusicaAfter ? stepCounter++ : null;
   const stepEncerramento = stepCounter++;
 
   return (
@@ -771,6 +764,31 @@ export default function AtaDetalhesPage() {
         </SectionCard>
       </SlideUp>
 
+      {/* CARD MÚSICA ESPECIAL (ANTES DOS DISCURSOS) */}
+      {showStandaloneMusicaBefore && (
+        <SlideUp delay={0.38}>
+          <SectionCard
+            id="musica"
+            number={stepMusicaBefore!}
+            title="Música Especial"
+            activeSectionId={activeSectionId}
+            onToggleFocus={handleToggleFocus}
+            isPulpitMode={isPulpitMode}
+          >
+            <div className="space-y-1">
+              <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-on-surface-variant block">
+                Hino Especial (Apresentação antes dos discursos)
+              </span>
+              <HymnDisplay
+                number={ata.specialHymnNumber}
+                title={ata.specialHymn}
+                isPulpit={isPulpitMode}
+              />
+            </div>
+          </SectionCard>
+        </SlideUp>
+      )}
+
       {/* CARD 5: MENSAGENS DO EVANGELHO / TESTEMUNHOS */}
       <SlideUp delay={0.4}>
         <SectionCard
@@ -849,12 +867,12 @@ export default function AtaDetalhesPage() {
         </SectionCard>
       </SlideUp>
 
-      {/* CARD 6: MÚSICA ESPECIAL (SE NÃO FOI MOSTRADA DENTRO DAS MENSAGENS) */}
-      {hasMusicaEspecial && ata.specialHymnAfterMessageIndex === -1 && (
+      {/* CARD 6: MÚSICA ESPECIAL (QUANDO NÃO HÁ DISCURSOS REGISTRADOS PARA POSICIONAMENTO INTERMEDIÁRIO) */}
+      {showStandaloneMusicaAfter && (
         <SlideUp delay={0.45}>
           <SectionCard
             id="musica"
-            number={stepMusica!}
+            number={stepMusicaAfter!}
             title="Música Especial"
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
@@ -862,7 +880,7 @@ export default function AtaDetalhesPage() {
           >
             <div className="space-y-1">
               <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-on-surface-variant block">
-                Hino Especial (Apresentação antes dos discursos)
+                Hino Especial / Intermediário
               </span>
               <HymnDisplay
                 number={ata.specialHymnNumber}

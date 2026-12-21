@@ -23,9 +23,8 @@ export default function CouncilMembersListCard() {
           incluindo unidades acompanhadas, mordomias, organizações e indicadores relacionados.
         </p>
       </div>
-      <Link href="/estaca/conselho/membros" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary">
+      <Link href="/estaca/conselho/membros" className="mt-4 inline-flex items-center text-sm font-semibold text-primary hover:underline">
         Acessar membros do Conselho
-        <MaterialSymbol name="arrow_forward" size={18} />
       </Link>
     </section>
   );

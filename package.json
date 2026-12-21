@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint .",
     "clean": "next clean",
-    "test:logic": "node --import tsx --test lib/analytics/__tests__/*.test.ts lib/services/__tests__/*.test.ts lib/services/__tests__/*.test.tsx lib/export/__tests__/*.test.ts lib/utils/__tests__/*.test.ts"
+    "test:logic": "node --import tsx --test lib/analytics/__tests__/*.test.ts lib/services/__tests__/*.test.ts lib/services/__tests__/*.test.tsx lib/export/__tests__/*.test.ts lib/utils/__tests__/*.test.ts",
+    "test:reference": "node --import tsx --test tests/reference/*.test.ts",
+    "test:e2e:local": "node tests/reference/browser-e2e-baseline.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -25,7 +27,7 @@
     "jspdf-autotable": "^5.0.8",
     "lightningcss": "^1.33.0",
     "motion": "^14.1.0",
-    "next": "^16.4.0",
+    "next": "^16.4.6",
     "postcss": "^8.5.6",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
@@ -43,7 +45,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.21.0",
-    "eslint-config-next": "^16.4.0",
+    "eslint-config-next": "^16.4.6",
     "firebase-tools": "^15.0.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.13",

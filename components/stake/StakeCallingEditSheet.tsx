@@ -14,6 +14,7 @@ import { StakeMemberAutocomplete } from './stake-member-autocomplete';
 import { CallingAutocomplete } from '@/components/unit/calling-autocomplete';
 import { Member, Unit, UnitCalling } from '@/lib/types';
 import { generateId } from '@/lib/utils/id';
+import { formatBrazilianPersonName, formatCallingTitle } from '@/lib/utils/name-formatting';
 import {
   adjustCallingTitleGender,
 } from '@/lib/services/callings';
@@ -159,8 +160,8 @@ export function StakeCallingEditSheet({
     setSubtopic(existing.subtopic || '');
   };
 
-  const finalTopic = topic === '__novo__' ? customTopicName.trim() : topic.trim();
-  const finalSubtopic = subtopic === '__novo__' ? customSubtopicName.trim() : subtopic.trim();
+  const finalTopic = formatCallingTitle(topic === '__novo__' ? customTopicName : topic);
+  const finalSubtopic = formatCallingTitle(subtopic === '__novo__' ? customSubtopicName : subtopic);
 
   // Título ajustado com gênero para visualização em tempo real
   const genderAdjustedTitle = useMemo(() => {
@@ -174,7 +175,7 @@ export function StakeCallingEditSheet({
       return;
     }
 
-    const finalTitle = title.trim();
+    const finalTitle = formatCallingTitle(title);
     if (!finalTitle) {
       setError('Por favor, informe o nome do chamado.');
       return;
@@ -182,7 +183,7 @@ export function StakeCallingEditSheet({
 
     setIsSubmitting(true);
     const now = new Date().toISOString();
-    const trimmedMemberName = memberName.trim();
+    const formattedMemberName = formatBrazilianPersonName(memberName);
 
     const savedCalling: UnitCalling = {
       id: calling?.id || `sc_${stakeId}_${generateId()}`,
@@ -190,10 +191,10 @@ export function StakeCallingEditSheet({
       organization: finalTopic,
       subtopic: finalSubtopic || undefined,
       title: finalTitle,
-      memberId: trimmedMemberName ? memberId : undefined,
-      memberName: trimmedMemberName ? trimmedMemberName : undefined,
-      memberUnitId: trimmedMemberName ? memberUnitId : undefined,
-      memberUnitName: trimmedMemberName ? memberUnitName : undefined,
+      memberId: formattedMemberName ? memberId : undefined,
+      memberName: formattedMemberName ? formattedMemberName : undefined,
+      memberUnitId: formattedMemberName ? memberUnitId : undefined,
+      memberUnitName: formattedMemberName ? memberUnitName : undefined,
       dateAssigned: dateAssigned ? dateAssigned : undefined,
       order: calling?.order,
       // Se for create, é customizado (líder pode excluir). Se for edit, preserva isCustom.
@@ -292,6 +293,11 @@ export function StakeCallingEditSheet({
               placeholder="Ex: Jovens Adultos, Atividades, etc."
               value={customTopicName}
               onChange={(e) => setCustomTopicName(e.target.value)}
+              onBlur={() => {
+                if (customTopicName.trim()) {
+                  setCustomTopicName(formatCallingTitle(customTopicName));
+                }
+              }}
               className="mt-1"
             />
           )}
@@ -321,6 +327,11 @@ export function StakeCallingEditSheet({
               placeholder="Ex: Secretárias, Serviço, etc."
               value={customSubtopicName}
               onChange={(e) => setCustomSubtopicName(e.target.value)}
+              onBlur={() => {
+                if (customSubtopicName.trim()) {
+                  setCustomSubtopicName(formatCallingTitle(customSubtopicName));
+                }
+              }}
               className="mt-1"
             />
           )}
@@ -340,6 +351,11 @@ export function StakeCallingEditSheet({
             selectedTopic={finalTopic}
             selectedSubtopic={finalSubtopic}
             placeholder="Ex: Presidente, Especialista de Armazenamento..."
+            onBlur={() => {
+              if (title.trim()) {
+                setTitle(formatCallingTitle(title));
+              }
+            }}
           />
 
           {insertBelowCalling ? (

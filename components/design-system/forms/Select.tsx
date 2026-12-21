@@ -1,6 +1,6 @@
 import React, { SelectHTMLAttributes, forwardRef, useId } from 'react';
 import { cn } from '@/lib/utils';
-import { MaterialSymbol } from '@/components/design-system';
+import { MaterialSymbol } from '../icons/MaterialSymbol';
 
 export interface SelectOption {
   value: string | number;
@@ -55,8 +55,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             {...props}
           >
             {options ? (
-              options.map(option => (
-                <option key={option.value} value={option.value} disabled={option.disabled}>
+              options.map((option, index) => (
+                <option key={`${option.value}-${index}`} value={option.value} disabled={option.disabled}>
                   {option.label}
                 </option>
               ))

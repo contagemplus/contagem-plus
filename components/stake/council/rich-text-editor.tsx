@@ -366,7 +366,7 @@ export function RichTextEditor({
         <div
           className={cn(
             'flex items-center flex-wrap gap-1 px-2.5 py-1.5 border-b border-outline-variant/30 bg-surface-container-lowest transition-colors',
-            isFocused ? 'opacity-100' : 'opacity-85'
+            isFocused ? 'opacity-100' : 'opacity-90'
           )}
         >
           {/* Negrito */}
@@ -374,7 +374,8 @@ export function RichTextEditor({
             type="button"
             onClick={handleBold}
             title="Negrito (Ctrl+B)"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest transition-colors cursor-pointer"
+            aria-label="Negrito"
+            className="min-w-[36px] min-h-[36px] sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors cursor-pointer"
           >
             <MaterialSymbol name="format_bold" size={18} />
           </button>
@@ -384,7 +385,8 @@ export function RichTextEditor({
             type="button"
             onClick={handleItalic}
             title="Itálico (Ctrl+I)"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest transition-colors cursor-pointer"
+            aria-label="Itálico"
+            className="min-w-[36px] min-h-[36px] sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors cursor-pointer"
           >
             <MaterialSymbol name="format_italic" size={18} />
           </button>
@@ -394,19 +396,21 @@ export function RichTextEditor({
             type="button"
             onClick={handleUnderline}
             title="Sublinhado (Ctrl+U)"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest transition-colors cursor-pointer"
+            aria-label="Sublinhado"
+            className="min-w-[36px] min-h-[36px] sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors cursor-pointer"
           >
             <MaterialSymbol name="format_underlined" size={18} />
           </button>
 
-          <div className="w-[1px] h-4 bg-outline-variant/40 mx-1" />
+          <div className="w-[1px] h-5 bg-outline-variant/40 mx-1" />
 
           {/* Lista com Marcadores */}
           <button
             type="button"
             onClick={handleBulletList}
             title="Lista com Marcadores (•)"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest transition-colors cursor-pointer"
+            aria-label="Lista com Marcadores"
+            className="min-w-[36px] min-h-[36px] sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors cursor-pointer"
           >
             <MaterialSymbol name="format_list_bulleted" size={18} />
           </button>
@@ -416,19 +420,21 @@ export function RichTextEditor({
             type="button"
             onClick={handleNumberedList}
             title="Lista Numerada Progressiva (1. - 1.1. - 1.1.2.)"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest transition-colors cursor-pointer"
+            aria-label="Lista Numerada Progressiva"
+            className="min-w-[36px] min-h-[36px] sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors cursor-pointer"
           >
             <MaterialSymbol name="format_list_numbered" size={18} />
           </button>
 
-          <div className="w-[1px] h-4 bg-outline-variant/40 mx-1" />
+          <div className="w-[1px] h-5 bg-outline-variant/40 mx-1" />
 
           {/* Aumentar Recuo */}
           <button
             type="button"
             onClick={handleIncreaseIndent}
             title="Aumentar Recuo (Tab / Nível 1.1)"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest transition-colors cursor-pointer"
+            aria-label="Aumentar Recuo"
+            className="min-w-[36px] min-h-[36px] sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors cursor-pointer"
           >
             <MaterialSymbol name="format_indent_increase" size={18} />
           </button>
@@ -438,7 +444,8 @@ export function RichTextEditor({
             type="button"
             onClick={handleDecreaseIndent}
             title="Diminuir Recuo (Shift+Tab)"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest transition-colors cursor-pointer"
+            aria-label="Diminuir Recuo"
+            className="min-w-[36px] min-h-[36px] sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high active:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors cursor-pointer"
           >
             <MaterialSymbol name="format_indent_decrease" size={18} />
           </button>

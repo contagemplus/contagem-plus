@@ -1,6 +1,54 @@
-import { SacramentalMeetingRecord } from '../types';
+import { format, parseISO } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import { Member, SacramentalMeetingRecord } from '../types';
+import { OFFICIAL_HYMNS } from '../data/hymns';
+import { isMemberNewConvert, isMemberYouth } from '../analytics/sacramental-indicators';
+import {
+  SACRAMENTAL_DEMO_SEED_PREFIX,
+  SACRAMENTAL_MINUTES_KEY,
+  SACRAMENTAL_WELCOME_TEMPLATES_KEY,
+} from '../storage/keys';
 
-const STORAGE_KEY = 'contagem_atas_sacramentais';
+const STORAGE_KEY = SACRAMENTAL_MINUTES_KEY;
+const DEMO_SEED_FLAG_PREFIX = SACRAMENTAL_DEMO_SEED_PREFIX;
+export const SACRAMENTAL_MINUTES_UPDATED_EVENT = 'contagem:sacramental-minutes-updated';
+
+function emitSacramentalMinutesUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SACRAMENTAL_MINUTES_UPDATED_EVENT));
+  }
+}
+
+export function formatAtaDate(
+  dateStr: string,
+  formatStr = "dd 'de' MMMM 'de' yyyy"
+): string {
+  try {
+    const safeStr = dateStr.includes('T') ? dateStr : `${dateStr}T12:00:00`;
+    return format(parseISO(safeStr), formatStr, { locale: ptBR });
+  } catch {
+    return dateStr;
+  }
+}
+
+export function resolveAtaUnitDisplay(
+  unit?: { id?: string; name?: string } | null,
+  profile?: { unitType?: string } | null
+): { unitType: 'ala' | 'ramo'; fullUnitName: string; cleanName: string } {
+  const lowerName = unit?.name?.toLowerCase() || '';
+  let detectedType: 'ala' | 'ramo' = 'ala';
+  if (profile?.unitType === 'ramo' || (!profile?.unitType && lowerName.startsWith('ramo'))) {
+    detectedType = 'ramo';
+  } else if (profile?.unitType === 'ala' || (!profile?.unitType && lowerName.startsWith('ala'))) {
+    detectedType = 'ala';
+  }
+  const resolved = SacramentalMinutesService.resolveUnitInfo(
+    unit?.id || '',
+    unit?.name,
+    detectedType
+  );
+  return resolved;
+}
 
 export const SacramentalMinutesService = {
   getAll: (unitId: string, groupId?: string | null): SacramentalMeetingRecord[] => {
@@ -36,14 +84,27 @@ export const SacramentalMinutesService = {
       const data = localStorage.getItem(STORAGE_KEY);
       const atas: SacramentalMeetingRecord[] = data ? JSON.parse(data) : [];
       const index = atas.findIndex(a => a.id === record.id);
+      const recordGroupId = record.groupId || null;
+      const duplicate = atas.find(
+        a =>
+          a.id !== record.id &&
+          a.unitId === record.unitId &&
+          (a.groupId || null) === recordGroupId &&
+          a.date === record.date
+      );
+      if (duplicate) {
+        throw new Error('Já existe uma ata sacramental cadastrada para este domingo.');
+      }
       if (index >= 0) {
         atas[index] = { ...record, updatedAt: new Date().toISOString() };
       } else {
         atas.push({ ...record, updatedAt: new Date().toISOString() });
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(atas));
+      emitSacramentalMinutesUpdated();
     } catch (e) {
       console.error(e);
+      throw e;
     }
   },
 
@@ -55,6 +116,7 @@ export const SacramentalMinutesService = {
       const atas: SacramentalMeetingRecord[] = JSON.parse(data);
       const filtered = atas.filter(a => a.id !== id);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+      emitSacramentalMinutesUpdated();
     } catch (e) {
       console.error(e);
     }
@@ -92,10 +154,388 @@ export const SacramentalMinutesService = {
     const typeLabel = type === 'ramo' ? 'Ramo' : 'Ala';
     const fullUnitName = cleanName ? `${typeLabel} ${cleanName}` : (baseName || typeLabel);
     return { unitType: type, fullUnitName, cleanName };
-  }
+  },
+
+  ensureDemoMinutesForUnit: (unitId: string, members: Member[]): boolean => {
+    if (typeof window === 'undefined' || unitId !== 'u1') return false;
+
+    const flagKey = `${DEMO_SEED_FLAG_PREFIX}${unitId}`;
+    try {
+      if (localStorage.getItem(flagKey) === 'true') return false;
+
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const existingAtas: SacramentalMeetingRecord[] = raw ? JSON.parse(raw) : [];
+      const existingDates = new Set(
+        existingAtas
+          .filter((a) => a.unitId === unitId && !a.groupId)
+          .map((a) => a.date)
+      );
+
+      const eligibleMembers = members.filter(
+        (m) =>
+          m.unitId === unitId &&
+          m.participatesInAttendance !== false &&
+          !m.isFriendOfChurch &&
+          m.memberStatus !== 'amigo_da_igreja'
+      );
+
+      const youthPool = eligibleMembers.filter(
+        (m) => isMemberYouth(m) && !isMemberNewConvert(m)
+      );
+      const convertPool = eligibleMembers.filter((m) => isMemberNewConvert(m));
+      const adultPool = eligibleMembers.filter(
+        (m) => !isMemberYouth(m) && !isMemberNewConvert(m)
+      );
+      const maleAdults = adultPool.filter((m) => m.gender === 'M');
+      const femaleAdults = adultPool.filter((m) => m.gender === 'F');
+
+      const pickFrom = (
+        pool: Member[],
+        index: number,
+        fallbackName: string,
+        altPool: Member[] = adultPool.length > 0 ? adultPool : eligibleMembers
+      ): { name: string; id?: string } => {
+        if (pool.length > 0) {
+          const m = pool[index % pool.length];
+          return { name: m.fullName, id: m.id };
+        }
+        if (altPool.length > 0) {
+          const m = altPool[index % altPool.length];
+          return { name: m.fullName, id: m.id };
+        }
+        return { name: fallbackName };
+      };
+
+      const hymnByNum = (num: number) => {
+        const found = OFFICIAL_HYMNS.find((h) => h.number === num);
+        return {
+          title: found?.title || `Hino ${num}`,
+          number: num,
+          id: found?.id,
+        };
+      };
+
+      const bishop = pickFrom(maleAdults, 0, 'Carlos Mendes', eligibleMembers);
+      const counselor1 = pickFrom(maleAdults, 1, 'Roberto Alves', eligibleMembers);
+      const counselor2 = pickFrom(maleAdults, 2, 'Marcelo Lima', eligibleMembers);
+      const chorister1 = pickFrom(femaleAdults, 0, 'Patrícia Costa', eligibleMembers);
+      const organist1 = pickFrom(femaleAdults, 1, 'Fernanda Rocha', eligibleMembers);
+
+      const nowIso = new Date().toISOString();
+
+      const buildRecord = (spec: {
+        id: string;
+        date: string;
+        isFastAndTestimony: boolean;
+        presided: { name: string; id?: string };
+        conducted: { name: string; id?: string };
+        welcome: string;
+        announcements: string;
+        openingHymnNum: number;
+        openingPrayer: { name: string; id?: string };
+        sacramentHymnNum: number;
+        specialHymnNum?: number;
+        specialAfterIdx?: number;
+        closingHymnNum: number;
+        closingPrayer: { name: string; id?: string };
+        messages: {
+          id: string;
+          person: { name: string; id?: string };
+          type: 'mensagem' | 'testemunho';
+          theme?: string;
+          expectedTime?: string;
+        }[];
+      }): SacramentalMeetingRecord => {
+        const oh = hymnByNum(spec.openingHymnNum);
+        const sh = hymnByNum(spec.sacramentHymnNum);
+        const sp = spec.specialHymnNum ? hymnByNum(spec.specialHymnNum) : undefined;
+        const ch = hymnByNum(spec.closingHymnNum);
+
+        return {
+          id: spec.id,
+          unitId: 'u1',
+          unitName: 'Ala Barreiro',
+          unitType: 'ala',
+          date: spec.date,
+          time: '10:00',
+          presidedBy: spec.presided.name,
+          presidedById: spec.presided.id,
+          conductedBy: spec.conducted.name,
+          conductedById: spec.conducted.id,
+          isFastAndTestimony: spec.isFastAndTestimony,
+          welcomeAndAcknowledgments: spec.welcome,
+          announcements: spec.announcements,
+          chorister: chorister1.name,
+          choristerId: chorister1.id,
+          organist: organist1.name,
+          organistId: organist1.id,
+          openingHymn: oh.title,
+          openingHymnNumber: oh.number,
+          openingHymnId: oh.id,
+          openingPrayer: spec.openingPrayer.name,
+          openingPrayerId: spec.openingPrayer.id,
+          releases: [],
+          sustainings: [],
+          ordinations: [],
+          welcomes: [],
+          sacramentHymn: sh.title,
+          sacramentHymnNumber: sh.number,
+          sacramentHymnId: sh.id,
+          messages: spec.messages.map((m) => ({
+            id: m.id,
+            person: m.person.name,
+            personId: m.person.id,
+            type: m.type,
+            theme: m.theme || '',
+            expectedTime: m.expectedTime || '',
+          })),
+          specialHymn: sp?.title,
+          specialHymnNumber: sp?.number,
+          specialHymnId: sp?.id,
+          specialHymnAfterMessageIndex: spec.specialAfterIdx ?? 0,
+          closingHymn: ch.title,
+          closingHymnNumber: ch.number,
+          closingHymnId: ch.id,
+          closingPrayer: spec.closingPrayer.name,
+          closingPrayerId: spec.closingPrayer.id,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+      };
+
+      const demoRecords: SacramentalMeetingRecord[] = [
+        buildRecord({
+          id: 'ata_demo_u1_2026_10_04',
+          date: '2026-10-04',
+          isFastAndTestimony: true,
+          presided: bishop,
+          conducted: bishop,
+          welcome: 'Boas-vindas a todos os irmãos, jovens, visitantes e novos membros presentes neste domingo de jejum.',
+          announcements: 'Conferência da Estaca no próximo domingo às 10h00.',
+          openingHymnNum: 1,
+          openingPrayer: pickFrom(youthPool, 0, 'Lucas Silva'),
+          sacramentHymnNum: 112,
+          closingHymnNum: 195,
+          closingPrayer: pickFrom(adultPool, 0, 'Paulo Ferreira'),
+          messages: [
+            {
+              id: 'demo_msg_1004_1',
+              person: pickFrom(youthPool, 1, 'Beatriz Martins'),
+              type: 'testemunho',
+            },
+            {
+              id: 'demo_msg_1004_2',
+              person: pickFrom(convertPool, 0, 'Mariana Souza'),
+              type: 'testemunho',
+            },
+            {
+              id: 'demo_msg_1004_3',
+              person: pickFrom(adultPool, 1, 'Marcos Ribeiro'),
+              type: 'testemunho',
+            },
+            {
+              id: 'demo_msg_1004_4',
+              person: pickFrom(adultPool, 2, 'Juliana Gomes'),
+              type: 'testemunho',
+            },
+          ],
+        }),
+        buildRecord({
+          id: 'ata_demo_u1_2026_10_18',
+          date: '2026-10-18',
+          isFastAndTestimony: false,
+          presided: bishop,
+          conducted: counselor1,
+          welcome: 'Agradecemos a presença de todos os irmãos e visitantes na reunião sacramental.',
+          announcements: 'Atividade conjunta dos Rapazes e Moças na sexta-feira às 19h30.',
+          openingHymnNum: 9,
+          openingPrayer: pickFrom(convertPool, 1, 'Rafael Duarte'),
+          sacramentHymnNum: 108,
+          specialHymnNum: 193,
+          specialAfterIdx: 1,
+          closingHymnNum: 194,
+          closingPrayer: pickFrom(adultPool, 3, 'Renata Teixeira'),
+          messages: [
+            {
+              id: 'demo_msg_1018_1',
+              person: pickFrom(youthPool, 2, 'Gabriel Costa'),
+              type: 'mensagem',
+              theme: 'Fé em Jesus Cristo',
+              expectedTime: '8',
+            },
+            {
+              id: 'demo_msg_1018_2',
+              person: pickFrom(convertPool, 2, 'Camila Nogueira'),
+              type: 'mensagem',
+              theme: 'A Alegria do Evangelho Restaurado',
+              expectedTime: '10',
+            },
+            {
+              id: 'demo_msg_1018_3',
+              person: pickFrom(adultPool, 4, 'Eduardo Barbosa'),
+              type: 'mensagem',
+              theme: 'Serviço Cristão no Lar',
+              expectedTime: '15',
+            },
+          ],
+        }),
+        buildRecord({
+          id: 'ata_demo_u1_2026_11_01',
+          date: '2026-11-01',
+          isFastAndTestimony: true,
+          presided: bishop,
+          conducted: counselor2,
+          welcome: 'Sejam bem-vindos à nossa reunião de jejum e testemunhos do mês de novembro.',
+          announcements: 'Caravana da ala ao templo marcada para o terceiro sábado do mês.',
+          openingHymnNum: 2,
+          openingPrayer: pickFrom(youthPool, 3, 'Sofia Azevedo'),
+          sacramentHymnNum: 112,
+          closingHymnNum: 195,
+          closingPrayer: pickFrom(convertPool, 3, 'Diego Moreira'),
+          messages: [
+            {
+              id: 'demo_msg_1101_1',
+              person: pickFrom(convertPool, 4, 'Larissa Monteiro'),
+              type: 'testemunho',
+            },
+            {
+              id: 'demo_msg_1101_2',
+              person: pickFrom(youthPool, 4, 'Matheus Rocha'),
+              type: 'testemunho',
+            },
+            {
+              id: 'demo_msg_1101_3',
+              person: pickFrom(adultPool, 5, 'Sandra Pires'),
+              type: 'testemunho',
+            },
+          ],
+        }),
+        buildRecord({
+          id: 'ata_demo_u1_2026_11_08',
+          date: '2026-11-08',
+          isFastAndTestimony: false,
+          presided: bishop,
+          conducted: bishop,
+          welcome: 'Reconhecemos com alegria os irmãos recém-batizados e todos os jovens participantes hoje.',
+          announcements: 'Mutirão de limpeza da capela no sábado pela manhã às 08h30.',
+          openingHymnNum: 12,
+          openingPrayer: pickFrom(adultPool, 6, 'Helena Moraes'),
+          sacramentHymnNum: 108,
+          specialHymnNum: 197,
+          specialAfterIdx: 1,
+          closingHymnNum: 189,
+          closingPrayer: pickFrom(youthPool, 5, 'Daniel Cardoso'),
+          messages: [
+            {
+              id: 'demo_msg_1108_1',
+              person: pickFrom(youthPool, 6, 'Isabela Mendes'),
+              type: 'mensagem',
+              theme: 'O Poder da Oração',
+              expectedTime: '8',
+            },
+            {
+              id: 'demo_msg_1108_2',
+              person: pickFrom(adultPool, 7, 'Rodrigo Farias'),
+              type: 'mensagem',
+              theme: 'Convênios do Templo',
+              expectedTime: '12',
+            },
+            {
+              id: 'demo_msg_1108_3',
+              person: pickFrom(convertPool, 5, 'Thiago Campos'),
+              type: 'mensagem',
+              theme: 'Gratidão pelas Bênçãos Diárias',
+              expectedTime: '12',
+            },
+          ],
+        }),
+        buildRecord({
+          id: 'ata_demo_u1_2026_11_15',
+          date: '2026-11-15',
+          isFastAndTestimony: false,
+          presided: bishop,
+          conducted: counselor1,
+          welcome: 'Damos as boas-vindas a todos que nos visitam neste domingo.',
+          announcements: 'Reunião de conselho de ala após o segundo bloco.',
+          openingHymnNum: 1,
+          openingPrayer: pickFrom(convertPool, 0, 'Mariana Souza'),
+          sacramentHymnNum: 111,
+          closingHymnNum: 3,
+          closingPrayer: pickFrom(adultPool, 8, 'Fábio Rezende'),
+          messages: [
+            {
+              id: 'demo_msg_1115_1',
+              person: pickFrom(youthPool, 7, 'Letícia Vieira'),
+              type: 'mensagem',
+              theme: 'Seguir o Profeta Vivo',
+              expectedTime: '10',
+            },
+            {
+              id: 'demo_msg_1115_2',
+              person: pickFrom(adultPool, 9, 'Cláudia Araújo'),
+              type: 'mensagem',
+              theme: 'Ministração e Amor ao Próximo',
+              expectedTime: '15',
+            },
+          ],
+        }),
+        buildRecord({
+          id: 'ata_demo_u1_2026_11_22',
+          date: '2026-11-22',
+          isFastAndTestimony: false,
+          presided: bishop,
+          conducted: counselor2,
+          welcome: 'É uma alegria estarmos reunidos novamente para renovar nossos convênios.',
+          announcements: 'Devocional de Natal da estaca será divulgado na próxima semana.',
+          openingHymnNum: 9,
+          openingPrayer: pickFrom(youthPool, 8, 'Vitor Cunha'),
+          sacramentHymnNum: 112,
+          specialHymnNum: 191,
+          specialAfterIdx: 1,
+          closingHymnNum: 195,
+          closingPrayer: pickFrom(adultPool, 10, 'Luciana Dias'),
+          messages: [
+            {
+              id: 'demo_msg_1122_1',
+              person: pickFrom(convertPool, 1, 'Rafael Duarte'),
+              type: 'mensagem',
+              theme: 'A Expiação de Jesus Cristo',
+              expectedTime: '10',
+            },
+            {
+              id: 'demo_msg_1122_2',
+              person: pickFrom(youthPool, 9, 'Clara Nascimento'),
+              type: 'mensagem',
+              theme: 'Estudo Diário das Escrituras',
+              expectedTime: '10',
+            },
+            {
+              id: 'demo_msg_1122_3',
+              person: pickFrom(adultPool, 11, 'André Santana'),
+              type: 'mensagem',
+              theme: 'Famílias Eternas',
+              expectedTime: '15',
+            },
+          ],
+        }),
+      ];
+
+      const toInsert = demoRecords.filter((rec) => !existingDates.has(rec.date));
+      if (toInsert.length > 0) {
+        const merged = [...existingAtas, ...toInsert];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        emitSacramentalMinutesUpdated();
+      }
+      localStorage.setItem(flagKey, 'true');
+      return toInsert.length > 0;
+    } catch (e) {
+      console.error('Erro ao semear atas de demonstração:', e);
+      return false;
+    }
+  },
 };
 
-const TEMPLATES_STORAGE_KEY = 'contagem_welcome_templates';
+const TEMPLATES_STORAGE_KEY = SACRAMENTAL_WELCOME_TEMPLATES_KEY;
 
 export const WelcomeMemberTemplatesService = {
   get: (unitId: string): import('../types').WelcomeMemberTemplates => {

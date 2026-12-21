@@ -6,7 +6,7 @@ import { calculateMemberStatus } from '@/lib/analytics/member-status';
 import { MemberListItem } from '../design-system/lists/MemberListItem';
 import { StatusChip } from '../design-system/chips/StatusChip';
 import { CategoryChip } from '../design-system/chips/CategoryChip';
-import { Switch } from '../design-system/forms/Switch';
+import { SquishSwitch } from '../design-system/forms/SquishSwitch';
 import { ContactActionButton } from '../design-system/buttons/ContactActionButton';
 import { db } from '@/lib/storage';
 
@@ -91,17 +91,34 @@ export const MemberRow = memo(({
         whatsappText={`Olá, ${member.fullName.split(' ')[0]}! Como você está?`} 
       />
       {onToggleParticipation && (
-        <div 
-          className="shrink-0 flex items-center" 
-          onClick={e => e.stopPropagation()}
-          title={member.participatesInAttendance !== false ? "Participa da contagem de frequência" : "Não participa da contagem de frequência"}
+        <div
+          className="shrink-0 flex items-center"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          title={
+            member.participatesInAttendance !== false
+              ? 'Participa da contagem de frequência'
+              : 'Não participa da contagem de frequência'
+          }
         >
-          <Switch 
-            checked={member.participatesInAttendance !== false} 
-            onChange={(e) => {
-              onToggleParticipation(member, e.target.checked);
-            }} 
-            aria-label={`Participação de ${member.fullName} na contagem`}
+          <SquishSwitch
+            checked={member.participatesInAttendance !== false}
+            onChange={(participates) => {
+              onToggleParticipation(member, participates);
+            }}
+            trackColor="var(--color-outline, #64748B)"
+            trackOnColor="var(--color-primary, #0F766E)"
+            thumbColor="var(--color-surface, #FFFFFF)"
+            thumbOnColor="var(--color-surface, #FFFFFF)"
+            width={52}
+            height={28}
+            radius={14}
+            speed={50}
+            stretch={36}
+            hoverScale={1.035}
+            colorDuration={320}
+            ariaLabel={`Participação de ${member.fullName} na contagem`}
           />
         </div>
       )}

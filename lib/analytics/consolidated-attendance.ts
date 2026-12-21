@@ -1,5 +1,5 @@
 import { AttendanceRecord, AttendanceSession, Member, UnitGroup } from '@/lib/types';
-import { isCompleted, getCompletedSessions } from '@/lib/analytics/core';
+import { isCompleted, getCompletedSessions, getNumericOnlyPhysicalFallback, isStakeConferenceSession } from './session-helpers';
 import { normalizeGroupId } from '@/lib/services/groups';
 
 export function isMainMeetingSession(
@@ -72,6 +72,8 @@ export interface ConsolidatedDateResult {
   totalOnline: number;
   totalPhysicalPresent: number;
   totalParticipation: number;
+  numericOnlyTotal?: number;
+  isStakeConference?: boolean;
   breakdown: {
     mainMeeting: {
       count: number;
@@ -180,8 +182,9 @@ export function calculateConsolidatedAttendanceForDate(
   // 4. Mapear sessões completadas e seus registros para acesso rápido
   const sessionData = completedSessions.map((session) => {
     const sessionRecords = getRecordsForSession(session.id);
+    const visitorIds = new Set(session.identifiedVisitorIds);
     const presentMemberIds = new Set(
-      sessionRecords.filter((r) => r.present).map((r) => r.memberId)
+      sessionRecords.filter((r) => r.present && !visitorIds.has(r.memberId)).map((r) => r.memberId)
     );
     const normGroupId = normalizeGroupId(session.groupId);
 
@@ -373,8 +376,16 @@ export function calculateConsolidatedAttendanceForDate(
     }
   }
 
-  // 6. Totais e agregados
+  // 6. Totais e agregados (inclui fallback de contagem numérica em sessões sem lista nominal)
   const totalNominalPresent = uniquePresentMemberIds.length;
+  let numericOnlyTotal = 0;
+  for (const s of completedSessions) {
+    const recs = getRecordsForSession(s.id);
+    const sessionNominal = recs.filter(
+      (r) => r.present && !relevantMembersMap.get(r.memberId)?.isFriendOfChurch
+    ).length;
+    numericOnlyTotal += getNumericOnlyPhysicalFallback(s, recs, sessionNominal);
+  }
   const totalVisitors = completedSessions.reduce(
     (acc, s) => acc + (s.visitorsCount || 0),
     0
@@ -383,8 +394,9 @@ export function calculateConsolidatedAttendanceForDate(
     (acc, s) => acc + (s.onlineCount || 0),
     0
   );
-  const totalPhysicalPresent = totalNominalPresent + totalVisitors;
+  const totalPhysicalPresent = totalNominalPresent + numericOnlyTotal + totalVisitors;
   const totalParticipation = totalPhysicalPresent + totalOnline;
+  const isStakeConference = completedSessions.some(isStakeConferenceSession);
 
   return {
     date,
@@ -398,6 +410,8 @@ export function calculateConsolidatedAttendanceForDate(
     totalOnline,
     totalPhysicalPresent,
     totalParticipation,
+    numericOnlyTotal,
+    isStakeConference,
     breakdown: {
       mainMeeting: {
         count: mainMeetingCount,
@@ -474,31 +488,37 @@ export function calculateMeetingBreakdown(
   }
 
   const completed = getCompletedSessions(periodSessions);
-  const nominalMembersSet = new Set(
-    members.filter((m) => !m.isFriendOfChurch).map((m) => m.id)
+  if (completed.length === 0) {
+    return [];
+  }
+  const friendIdsSet = new Set(
+    members.filter((m) => m.isFriendOfChurch).map((m) => m.id)
   );
 
   const items: MeetingBreakdownItem[] = [];
 
-  // 1. Reunião Principal (Ala)
-  const mainSessions = completed.filter((s) => isMainMeetingSession(s, groups));
-  if (mainSessions.length > 0 || groups.length > 0) {
+  // 1. Reunião Principal (Ala): apenas sessões sem groupId válido (não confunde groupId legado com Sede)
+  const mainSessions = completed.filter((s) => !normalizeGroupId(s.groupId));
+  if (mainSessions.length > 0 || groups.some((g) => g.status === 'active')) {
     let mainNominalSum = 0;
     let mainTotalSum = 0;
     const mainUniqueMembers = new Set<string>();
 
     for (const session of mainSessions) {
       const records = getRecordsForSession(session.id);
+      const sessionVisitors = new Set(session.identifiedVisitorIds || []);
       let sessionNominal = 0;
       for (const r of records) {
-        if (r.present && (nominalMembersSet.size === 0 || nominalMembersSet.has(r.memberId))) {
+        if (r.present && !friendIdsSet.has(r.memberId) && !sessionVisitors.has(r.memberId)) {
           sessionNominal++;
           mainUniqueMembers.add(r.memberId);
         }
       }
+      const numericFallback = getNumericOnlyPhysicalFallback(session, records, sessionNominal);
+      const physicalBase = numericFallback > 0 ? numericFallback : sessionNominal;
       mainNominalSum += sessionNominal;
       const totalSession =
-        sessionNominal + (session.visitorsCount || 0) + (session.onlineCount || 0);
+        physicalBase + (session.visitorsCount || 0) + (session.onlineCount || 0);
       mainTotalSum += totalSession;
     }
 
@@ -516,34 +536,40 @@ export function calculateMeetingBreakdown(
     });
   }
 
-  // 2. Cada Grupo Vinculado
-  // Mapear grupos conhecidos + grupos presentes em sessões
-  const groupMap = new Map<string, { id: string; name: string }>();
-  groups.forEach((g) => groupMap.set(g.id, { id: g.id, name: g.name }));
+  // 2. Cada Grupo Vinculado (ativos ou inativos que possuem sessões no período)
+  const groupMap = new Map<string, { id: string; name: string; status?: string }>();
+  groups.forEach((g) => groupMap.set(g.id, { id: g.id, name: g.name, status: g.status }));
   completed.forEach((s) => {
-    if (s.groupId && !groupMap.has(s.groupId)) {
-      groupMap.set(s.groupId, { id: s.groupId, name: `Grupo ${s.groupId}` });
+    const normalizedGid = normalizeGroupId(s.groupId);
+    if (normalizedGid && !groupMap.has(normalizedGid)) {
+      groupMap.set(normalizedGid, { id: normalizedGid, name: `Grupo ${normalizedGid}`, status: 'active' });
     }
   });
 
   for (const group of groupMap.values()) {
-    const groupSessions = completed.filter((s) => s.groupId === group.id);
+    const groupSessions = completed.filter((s) => normalizeGroupId(s.groupId) === group.id);
+    if (group.status === 'inactive' && groupSessions.length === 0) {
+      continue;
+    }
     let groupNominalSum = 0;
     let groupTotalSum = 0;
     const groupUniqueMembers = new Set<string>();
 
     for (const session of groupSessions) {
       const records = getRecordsForSession(session.id);
+      const sessionVisitors = new Set(session.identifiedVisitorIds || []);
       let sessionNominal = 0;
       for (const r of records) {
-        if (r.present && (nominalMembersSet.size === 0 || nominalMembersSet.has(r.memberId))) {
+        if (r.present && !friendIdsSet.has(r.memberId) && !sessionVisitors.has(r.memberId)) {
           sessionNominal++;
           groupUniqueMembers.add(r.memberId);
         }
       }
+      const numericFallback = getNumericOnlyPhysicalFallback(session, records, sessionNominal);
+      const physicalBase = numericFallback > 0 ? numericFallback : sessionNominal;
       groupNominalSum += sessionNominal;
       const totalSession =
-        sessionNominal + (session.visitorsCount || 0) + (session.onlineCount || 0);
+        physicalBase + (session.visitorsCount || 0) + (session.onlineCount || 0);
       groupTotalSum += totalSession;
     }
 

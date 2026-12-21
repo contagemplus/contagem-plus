@@ -55,8 +55,8 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 7.5,
+    fontFamily: 'Helvetica-Oblique',
     color: theme.colors.textMuted,
-    fontStyle: 'italic',
   }
 });
 
@@ -74,7 +74,7 @@ export interface PdfTableProps {
   fixedHeader?: boolean;
 }
 
-export const PdfTable = ({ columns, data, fixedHeader = false }: PdfTableProps) => {
+export const PdfTable = ({ columns, data, fixedHeader = true }: PdfTableProps) => {
   return (
     <View style={styles.table}>
       {/* Header Estilo Booktabs */}

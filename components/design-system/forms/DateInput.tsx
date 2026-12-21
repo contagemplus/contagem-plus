@@ -1,6 +1,6 @@
 import React, { InputHTMLAttributes, forwardRef, useId } from 'react';
 import { cn } from '@/lib/utils';
-import { MaterialSymbol } from '@/components/design-system';
+import { MaterialSymbol } from '../icons/MaterialSymbol';
 
 export interface DateInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   label?: string;

@@ -55,11 +55,15 @@ describe('estrutura administrativa da estaca', () => {
     ] as const;
     for (const [label, Page] of pages) {
       const html = renderToStaticMarkup(React.createElement(StakeScopeProvider, { scope }, React.createElement(Page)));
-      assert.match(html, /Estaca Contagem/);
-      if (label === 'GESTÃO') assert.match(html, /<h1[^>]*>Gestão<\/h1>/);
-      else if (label === 'SUMO') assert.match(html, /<h1[^>]*>Conselho da Estaca<\/h1>/);
-      else if (label === 'DADOS') assert.match(html, /<h1[^>]*>DADOS<\/h1>/);
-      else assert.match(html, /Frequência das unidades/);
+      if (label === 'INÍCIO') {
+        assert.match(html, /<h1[^>]*>Visão Geral<\/h1>/);
+        assert.match(html, /Frequência das unidades/);
+      } else {
+        assert.match(html, /Estaca Contagem/);
+        if (label === 'GESTÃO') assert.match(html, /<h1[^>]*>Gestão<\/h1>/);
+        else if (label === 'SUMO') assert.match(html, /<h1[^>]*>Conselho da Estaca<\/h1>/);
+        else if (label === 'DADOS') assert.match(html, /<h1[^>]*>Indicadores da Estaca<\/h1>/);
+      }
       assert.doesNotMatch(html, /Ala Vizinha/);
     }
   });

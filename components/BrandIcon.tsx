@@ -1,6 +1,7 @@
 import React from 'react';
+import type { BrandName } from '@/lib/utils/platform-detector';
 
-export type BrandName = 'youtube' | 'zoom' | 'googlemeet' | 'microsoftteams' | 'facebook' | 'instagram' | 'whatsapp';
+export type { BrandName };
 
 interface BrandIconProps {
   name: BrandName;

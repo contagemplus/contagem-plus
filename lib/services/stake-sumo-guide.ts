@@ -1429,6 +1429,20 @@ export function saveGuideCustomContent(
   }
 }
 
+export function removeGuideSectionOverrides(stakeId: string, sectionKeys: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const overrides = getGuideCustomContent(stakeId);
+    for (const key of sectionKeys) {
+      delete overrides[key];
+    }
+    localStorage.setItem(`${GUIDE_OVERRIDE_PREFIX}${stakeId}`, JSON.stringify(overrides));
+    window.dispatchEvent(new Event('contagem_plus_guide_updated'));
+  } catch (err) {
+    console.error('Erro ao remover customização da seção do guia:', err);
+  }
+}
+
 export function resetGuideCustomContent(stakeId: string): void {
   if (typeof window === 'undefined') return;
   try {

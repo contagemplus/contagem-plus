@@ -1,7 +1,7 @@
 "use client";
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { PrimaryButton, MaterialSymbol } from '@/components/design-system';
+import { PrimaryButton, MaterialSymbol, SubtleNumber } from '@/components/design-system';
 import { useLayoutControls } from '../layout/layout-context';
 
 interface AttendanceSummaryProps {
@@ -48,7 +48,7 @@ export function AttendanceSummary({
           id="text-total-attendance"
         >
           <span className="text-3xl font-extrabold text-primary leading-none tabular-nums">
-            {total}
+            <SubtleNumber value={total} />
           </span>
           <span className="text-sm sm:text-base font-semibold text-on-surface-variant">
             de {nominalMembersLength}

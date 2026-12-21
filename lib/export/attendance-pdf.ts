@@ -591,7 +591,8 @@ export function generateAttendancePdf(report: AttendanceReportData, options: PDF
     addSectionHeader('Conferência Manual da Reunião', 'Comparativo de contagem física manual em relação ao registro nominal');
 
     const mc = report.manualComparison;
-    const diffSign = mc.difference > 0 ? `+${mc.difference}` : mc.difference.toString();
+    const signedDiff = mc.physicalNominalCount - mc.manualCount;
+    const diffSign = signedDiff > 0 ? `+${signedDiff}` : signedDiff.toString();
     const diffPctStr = `${mc.differencePercentage.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
     const mcCardW = (contentWidth - 6) / 3;

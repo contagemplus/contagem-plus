@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
-import { Card, MaterialSymbol } from '@/components/design-system';
+import { BackButton, Card, MaterialSymbol, RouteLoadingView } from '@/components/design-system';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
 import {
   getStakeUnitAttendanceOverview,
@@ -36,10 +36,8 @@ export default function StakeUnitAttendanceDetailClient({ unitId }: { unitId: st
 
   if (!mounted) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6 animate-pulse">
-        <div className="h-6 w-48 bg-surface-container rounded-lg" />
-        <div className="h-32 bg-surface-container rounded-2xl" />
-        <div className="h-48 bg-surface-container rounded-2xl" />
+      <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
+        <RouteLoadingView variant="detail" title="Carregando unidade..." />
       </div>
     );
   }
@@ -48,14 +46,7 @@ export default function StakeUnitAttendanceDetailClient({ unitId }: { unitId: st
   if (error || !overview) {
     return (
       <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
-        <Link
-          href="/estaca/inicio"
-          id="btn-back-error"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-management hover:underline"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar para o Início da Estaca</span>
-        </Link>
+        <BackButton href="/estaca/inicio" id="btn-back-error" label="Voltar para o Início da Estaca" />
 
         <Card className="p-6 sm:p-8 border-amber-200 bg-amber-50/40 text-center space-y-4">
           <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center mx-auto">
@@ -88,15 +79,8 @@ export default function StakeUnitAttendanceDetailClient({ unitId }: { unitId: st
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6 sm:space-y-8" id="unit-detail-view">
       {/* Navegação Superior */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <Link
-          href="/estaca/inicio"
-          id="btn-back-to-home"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-management hover:text-management/80 transition-colors"
-        >
-          <MaterialSymbol name="arrow_back" size={18} />
-          <span>Voltar para o Início da Estaca</span>
-        </Link>
+      <div className="flex items-center justify-between gap-4">
+        <BackButton href="/estaca/inicio" id="btn-back-to-home" label="Voltar para o Início da Estaca" />
 
         {/* Abas Administrativas de Navegação da Unidade */}
         <div className="inline-flex p-1 bg-surface-container rounded-xl border border-outline-variant/30 text-xs sm:text-sm font-medium">

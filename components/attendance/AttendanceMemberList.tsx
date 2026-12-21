@@ -8,26 +8,37 @@ interface AttendanceMemberListProps {
   attendanceMap: Record<string, boolean>;
   handleToggle: (member: Member) => void;
   currentGroupId?: string;
+  resetKey?: string;
+  emptyTitle?: string;
+  emptyDescription?: string;
 }
 
 const BATCH_SIZE = 35;
 
-export const AttendanceMemberList = memo(function AttendanceMemberList({ searchResults, attendanceMap, handleToggle, currentGroupId }: AttendanceMemberListProps) {
+export const AttendanceMemberList = memo(function AttendanceMemberList({
+  searchResults,
+  attendanceMap,
+  handleToggle,
+  currentGroupId,
+  resetKey,
+  emptyTitle,
+  emptyDescription,
+}: AttendanceMemberListProps) {
   const [visibleActiveCount, setVisibleActiveCount] = useState(BATCH_SIZE);
   const [visibleInactiveCount, setVisibleInactiveCount] = useState(BATCH_SIZE);
 
   useEffect(() => {
     setVisibleActiveCount(BATCH_SIZE);
     setVisibleInactiveCount(BATCH_SIZE);
-  }, [searchResults.activeList.length, searchResults.inactiveList.length]);
+  }, [resetKey]);
 
   if (searchResults.activeList.length === 0 && searchResults.inactiveList.length === 0) {
     return (
       <div id="msg-empty-members" className="py-8">
         <EmptyState
           icon="group_off"
-          title="Nenhum membro encontrado"
-          description="Ajuste os filtros de busca ou verifique se o membro está cadastrado."
+          title={emptyTitle || "Nenhum membro encontrado"}
+          description={emptyDescription || "Ajuste os filtros de busca ou verifique se o membro está cadastrado."}
         />
       </div>
     );

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   AppBottomSheet,
   Input,
@@ -42,7 +42,7 @@ export function CouncilHeaderScheduleWidget({
   );
   const [draftUrl, setDraftUrl] = useState('');
 
-  const loadData = () => {
+  const loadData = useCallback(() => {
     if (stakeId) {
       const items = getStakeCouncilRegularSchedule(stakeId);
       setScheduleItems(items);
@@ -52,11 +52,11 @@ export function CouncilHeaderScheduleWidget({
       setDefaultUrl(currentUrl || '');
       setDraftUrl(currentUrl || '');
     }
-  };
+  }, [stakeId]);
 
   useEffect(() => {
     loadData();
-  }, [stakeId]);
+  }, [loadData]);
 
   const handleOpenSheet = () => {
     if (!canEdit) return;
@@ -119,27 +119,24 @@ export function CouncilHeaderScheduleWidget({
 
   return (
     <>
-      <div
-        onClick={handleOpenSheet}
-        className={cn(
-          "w-full bg-surface border border-outline-variant/60 rounded-2xl p-3 sm:p-4 shadow-xs space-y-3 transition-all",
-          canEdit && "cursor-pointer hover:border-primary/50 hover:shadow-sm group"
-        )}
-        title={canEdit ? 'Clique para editar a programação e o link padrão' : undefined}
-      >
-        {/* Top bar do widget com indicador de edição */}
-        {canEdit && (
-          <div className="flex items-center justify-between text-xs pb-1 border-b border-outline-variant/20">
-            <span className="font-semibold text-on-surface-variant flex items-center gap-1.5">
-              <MaterialSymbol name="calendar_month" size={16} className="text-primary" />
-              Programação Regular do Sumo Conselho
-            </span>
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-primary group-hover:text-primary-hover transition-colors">
+      <div className="w-full bg-surface border border-outline-variant/60 rounded-2xl p-3 sm:p-4 shadow-xs space-y-3">
+        {/* Top bar do widget com botão explícito de edição */}
+        <div className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-outline-variant/20">
+          <span className="font-semibold text-on-surface-variant flex items-center gap-1.5 min-w-0">
+            <MaterialSymbol name="calendar_month" size={16} className="text-primary shrink-0" />
+            <span className="truncate">Programação Regular do Sumo Conselho</span>
+          </span>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={handleOpenSheet}
+              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl text-xs font-bold text-primary bg-primary/10 hover:bg-primary/15 transition-colors cursor-pointer shrink-0"
+            >
               <MaterialSymbol name="edit" size={14} />
               <span>Editar</span>
-            </span>
-          </div>
-        )}
+            </button>
+          )}
+        </div>
 
         {/* 1. Grade de Horários Padrões por Domingo: 4 blocos */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
@@ -156,27 +153,30 @@ export function CouncilHeaderScheduleWidget({
                   !item.hasMeeting
                     ? "bg-surface-container-low/60 border-outline-variant/30"
                     : isOnline
-                    ? "bg-primary/5 border-primary/20"
-                    : "bg-amber-500/5 border-amber-500/20"
+                    ? "bg-info-container/45 border-info-border/60"
+                    : "bg-warning-container/55 border-warning-border/70"
                 )}
               >
                 <span className="text-xs font-bold text-on-surface whitespace-nowrap">
                   {sunday}º Domingo
                 </span>
-                <span
-                  className={cn(
-                    "text-xs whitespace-nowrap",
-                    !item.hasMeeting
-                      ? "font-medium text-on-surface-variant/80"
-                      : isOnline
-                      ? "font-bold text-primary"
-                      : "font-bold text-amber-700 dark:text-amber-400"
-                  )}
-                >
-                  {item.hasMeeting
-                    ? `${item.time || '06:30'} · ${isPresent ? 'Presencial' : 'Online'}`
-                    : 'Sem reunião'}
-                </span>
+                {item.hasMeeting ? (
+                  <div
+                    className={cn(
+                      "text-xs font-bold leading-tight",
+                      isOnline ? "text-on-info-container" : "text-on-warning-container"
+                    )}
+                  >
+                    <span className="block">{item.time || '06:30'}</span>
+                    <span className="block text-[11px] font-semibold opacity-90">
+                      {isPresent ? 'Presencial' : 'Online'}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-xs font-medium text-on-surface-variant">
+                    Sem reunião
+                  </span>
+                )}
               </div>
             );
           })}
@@ -209,7 +209,8 @@ export function CouncilHeaderScheduleWidget({
                   type="button"
                   onClick={handleCopyUrl}
                   title="Copiar link"
-                  className="p-1.5 text-on-surface-variant hover:text-primary rounded-md hover:bg-surface-container-high transition-colors cursor-pointer"
+                  aria-label="Copiar link padrão"
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center text-on-surface-variant hover:text-primary rounded-xl hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <MaterialSymbol name="content_copy" size={16} />
                 </button>

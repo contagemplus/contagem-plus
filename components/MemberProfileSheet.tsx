@@ -17,6 +17,7 @@ import { parseISO, format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { MemberAttendanceTimelineItem } from '@/lib/analytics/member-attendance';
 import { MemberAttendanceEvolutionCard } from './MemberAttendanceEvolutionCard';
+import { MemberSacramentalParticipationInfo } from './members/MemberSacramentalParticipationInfo';
 import { getMemberAttendanceSummary } from '@/lib/analytics/member-unit-attendance';
 import { resolveMemberAttendanceGroup, getMemberAgeSummary, formatAddressLines, getGoogleMapsUrl, formatarTelefoneBrasil } from '@/lib/utils';
 import { db } from '@/lib/storage';
@@ -37,7 +38,8 @@ interface MemberProfileSheetProps {
 }
 
 export function MemberProfileSheet({ member, onClose, user, onUpdate, summaryData } : MemberProfileSheetProps) {
-  const unitId = user?.unitId;
+  const unitId = member?.unitId || user?.unitId;
+  const isStakeRole = user?.role === 'estaca';
 
   const [editingCalling, setEditingCalling] = useState<UnitCalling | null>(null);
   const [callingsVersion, setCallingsVersion] = useState(0);
@@ -238,9 +240,13 @@ export function MemberProfileSheet({ member, onClose, user, onUpdate, summaryDat
               Histórico
             </SecondaryButton>
           </Link>
-          <Link href={`/unidade/membros/${member.id}`} className="flex-1" tabIndex={-1}>
-            <PrimaryButton className="w-full" iconLeft="edit">
-              Editar
+          <Link
+            href={isStakeRole ? `/estaca/conselho/membros/${member.id}` : `/unidade/membros/${member.id}`}
+            className="flex-1"
+            tabIndex={-1}
+          >
+            <PrimaryButton className="w-full" iconLeft={isStakeRole ? "person" : "edit"}>
+              {isStakeRole ? "Ver perfil" : "Editar"}
             </PrimaryButton>
           </Link>
         </div>
@@ -504,8 +510,13 @@ export function MemberProfileSheet({ member, onClose, user, onUpdate, summaryDat
                       <span className="text-sm font-semibold text-on-surface group-hover:text-primary transition-colors mt-0.5">
                         {calling.title}
                       </span>
+                      {calling.designation && (
+                        <span className="inline-flex self-start mt-1 text-xs font-medium bg-info-container text-on-info-container px-2.5 py-0.5 rounded-full">
+                          {calling.designation}
+                        </span>
+                      )}
                       {calling.dateAssigned && (
-                        <span className="text-[11px] text-on-surface-variant mt-0.5">
+                        <span className="text-xs text-on-surface-variant mt-0.5">
                           Designado em {formatCallingDate(calling.dateAssigned)}
                         </span>
                       )}
@@ -571,6 +582,12 @@ export function MemberProfileSheet({ member, onClose, user, onUpdate, summaryDat
                   <p className="text-sm text-on-surface-variant font-medium">Sem histórico de frequência registrado.</p>
                 </div>
               )}
+
+              <MemberSacramentalParticipationInfo
+                unitId={unitId}
+                member={member}
+                variant="inline"
+              />
             </div>
 
             <div className="h-px bg-outline-variant/30 w-full" />

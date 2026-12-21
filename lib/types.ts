@@ -132,6 +132,7 @@ export interface Member {
     responsibleOrg?: string;
     notes?: string;
     baptismDate?: string;
+    targetBaptismDate?: string;
     convertedToMember?: boolean;
   };
   ministrationNotes?: string;
@@ -140,9 +141,57 @@ export interface Member {
   hasAaronicPriesthood?: boolean;
   aaronicPriesthoodDate?: string;
 
+  /** Progresso persistente no Caminho do Convênio entre reuniões de coordenação missionária */
+  covenantProgress?: MemberCovenantProgress;
+
   /** Identificador do UnitGroup ativo para o qual o membro está prioritariamente designado. */
   assignedGroupId?: string;
 }
+
+export interface MemberWardFriend {
+  memberId?: string;
+  name: string;
+}
+
+export type OneTimeCovenantMilestoneKey =
+  | 'postBaptismLessonsStatus'
+  | 'churchAccount'
+  | 'tithingOrientationStatus'
+  | 'familySearchAccount'
+  | 'ordinanceCardStatus'
+  | 'firstTempleTripStatus'
+  | 'endowmentStatus'
+  | 'aaronicPriesthoodStatus'
+  | 'melchizedekPriesthoodStatus';
+
+export interface MemberCovenantProgress {
+  churchAccount?: 'aguardando_nrm' | 'precisa_ajuda' | 'ativa';
+  tithingOrientationStatus?: 'precisa_orientacao' | 'orientacao_agendada' | 'orientado';
+  familySearchAccount?: 'nao_conectada' | 'apoio_agendado' | 'conectada';
+  templeRecommendStatus?: 'aguardando_entrevista' | 'entrevista_agendada' | 'emitida';
+  ordinanceCardStatus?: 'em_preparacao' | 'pronto';
+  firstTempleTripStatus?: 'planejando' | 'agendada' | 'realizada';
+  aaronicPriesthoodStatus?: 'aguardando_entrevista' | 'entrevista_agendada' | 'entrevistado' | 'ordenado';
+  melchizedekPriesthoodStatus?: 'aguardando_aaronico' | 'em_preparacao' | 'entrevistado_bispo' | 'ordenado_elder';
+  ministeringStatus?: 'sem_dupla' | 'designada_sem_contato' | 'em_contato';
+  ministeringNames?: string;
+  postBaptismLessonsStatus?: 'a_iniciar' | 'em_andamento' | 'concluidas';
+  endowmentStatus?: 'convidar_curso' | 'em_curso' | 'entrevista_encaminhada' | 'investidura_realizada';
+  callingProgressStatus?: 'aguardando' | 'sugerir_bispado' | 'atribuicao_pontual' | 'chamado_ativo';
+  callingAssignmentDetail?: string;
+  seminaryStatus?: 'convidar' | 'matriculado_aguardando' | 'frequentando' | 'nao_se_aplica';
+  instituteStatus?: 'convidar' | 'inscrito' | 'frequentando' | 'nao_se_aplica';
+  wardFriends?: MemberWardFriend[];
+  coordinationNotes?: string;
+  coordinationNotesUpdatedAt?: string;
+  milestoneCompletedAt?: Partial<Record<OneTimeCovenantMilestoneKey, string>>;
+  updatedAt?: string;
+}
+
+/** Patch de atualização de marcos que admite string vazia ou null para desmarcar um marco salvo. */
+export type CovenantProgressPatch = {
+  [K in keyof MemberCovenantProgress]?: MemberCovenantProgress[K] | '' | null;
+};
 
 export interface AttendanceSession {
   id: string;
@@ -156,6 +205,7 @@ export interface AttendanceSession {
   numericCount?: number;
   onlineCount?: number;
   noSacrament?: boolean;
+  isStakeConference?: boolean;
   status?: 'completed' | 'no_meeting' | 'not_recorded';
   justificationReason?: string;
   callListCountAtMeeting?: number;
@@ -265,6 +315,7 @@ export interface UnitCalling {
   order?: number;
   isCustom?: boolean;    // true se adicionado pelo líder ou marcado como (Chamado Personalizado)
   sameAsBispo?: boolean; // true para "Presidente do Quórum de Sacerdotes"
+  designation?: string;  // Designação opcional de conselheiro (ex: Obra Missionária, Templo e História da Família)
   createdAt: string;
   updatedAt: string;
 }
@@ -733,7 +784,7 @@ export interface StakeSpeakingAssignment {
 /**
  * Status semanal do acompanhamento da coordenação missionária.
  */
-export type MissionaryCoordinationWeekStatus = 'completed' | 'not_completed' | 'not_informed';
+export type MissionaryCoordinationWeekStatus = 'completed' | 'not_completed' | 'not_informed' | 'not_applicable';
 
 /**
  * Entidade de controle mensal das reuniões de coordenação missionária (preparada para Supabase).
@@ -748,6 +799,8 @@ export interface MissionaryCoordinationStatus {
   week2: MissionaryCoordinationWeekStatus;
   week3: MissionaryCoordinationWeekStatus;
   week4: MissionaryCoordinationWeekStatus;
+  week5?: MissionaryCoordinationWeekStatus;
+  week6?: MissionaryCoordinationWeekStatus;
   updatedBy?: string;
   updatedAt: string;
 }
@@ -764,17 +817,19 @@ export interface MissionaryCoordinationAction {
   stakeId: string;
   unitId: string;
   meetingId?: string; // Reunião de origem
+  topicKey?: string;
   what: string;       // Ação combinada
   who: string;        // Responsável
   whoId?: string;
   how?: string;       // Forma de realização
-  when: string;       // Prazo (ISO ou textual)
+  when: string;       // Prazo amigável (ex: "Até o próximo domingo")
+  dueDate?: string;   // Data concreta ISO (ex: "2026-10-25")
   whoFollowsUp?: string; // Quem acompanha
   relatedPersonId?: string;
   relatedPersonName?: string;
   relatedCategory?: 'amigo' | 'novo_membro' | 'retornando' | 'geral';
-  status: 'planned' | 'in_progress' | 'completed' | 'reviewed' | 'cancelled';
-  outcome?: 'achieved' | 'needs_follow_up' | 'change_approach';
+  status: 'planned' | 'in_progress' | 'completed' | 'reviewed' | 'not_completed' | 'unverified' | 'cancelled';
+  outcome?: 'achieved' | 'needs_follow_up' | 'change_approach' | 'unassessed';
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -786,6 +841,11 @@ export interface MissionaryPersonDiscussion {
   personName: string;
   category: 'amigo' | 'novo_membro' | 'retornando';
   answers: Record<string, string>; // Pergunta -> Resposta rápida selecionada
+  covenantProgressPatch?: CovenantProgressPatch;
+  friendUpdates?: {
+    beingTaughtByMissionaries?: boolean;
+    targetBaptismDate?: string;
+  };
   actionsCreatedIds?: string[];
   notes?: string;
 }
@@ -805,6 +865,8 @@ export interface MissionaryGeneralTopics {
   stakeSupportNeeded?: 'sim' | 'nao';
   stakeSupportNeededDetail?: string;
   fiveNamesInitiative?: 'em_andamento' | 'pausada' | 'nao_utilizada';
+  previousWardCouncilStatus?: 'resolvido' | 'manter';
+  previousStakeSupportStatus?: 'resolvido' | 'manter';
 }
 
 /**
@@ -825,6 +887,7 @@ export interface MissionaryCoordinationMeeting {
   leaderName?: string;
   notes?: string;
   createdBy?: string;
+  createdByUserId?: string;
   createdAt: string;
   updatedAt?: string;
 
@@ -836,6 +899,10 @@ export interface MissionaryCoordinationMeeting {
     status: MissionaryCoordinationAction['status'];
     outcome?: MissionaryCoordinationAction['outcome'];
     notes?: string;
+    what?: string;
+    who?: string;
+    whoId?: string;
+    when?: string;
   }>;
   discussions?: MissionaryPersonDiscussion[];
   generalTopics?: MissionaryGeneralTopics;
@@ -976,6 +1043,25 @@ export interface HighCouncilDetails {
   isAuditor: boolean;
 }
 
+export type AccountAccessMode = 'geral' | 'restrito';
+
+export type UnitAccessScope = 'full' | 'missionary_coordination';
+
+export type ModuleCardAccessLevel = 'alterar' | 'visualizar' | 'indisponivel';
+
+export interface AccountModuleCardPermissions {
+  conselho: Record<string, ModuleCardAccessLevel>;
+  gestao: Record<string, ModuleCardAccessLevel>;
+}
+
+export interface UserAccountPermissions {
+  accessMode: AccountAccessMode;
+  modules: AccountModuleCardPermissions;
+  unitFullAccess: boolean;
+  unitAccessScope?: UnitAccessScope;
+  updatedAt?: string;
+}
+
 export type AccountStatus = 'pending' | 'active' | 'inactive';
 
 export interface UserAccount {
@@ -992,6 +1078,7 @@ export interface UserAccount {
   stakeId: string;
   unitId?: string;
   highCouncilDetails?: HighCouncilDetails;
+  permissions?: UserAccountPermissions;
   email?: string;
   passwordHash?: string;
   status: AccountStatus;
@@ -1090,4 +1177,167 @@ export interface UnitReorganization {
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
+}
+
+/**
+ * =========================================================
+ * GUIA PRÁTICO DE COORDENAÇÃO MISSIONÁRIA (SUMO CONSELHO)
+ * =========================================================
+ */
+export type MissionaryGuideBlockType =
+  | 'subtitle'
+  | 'paragraph'
+  | 'list'
+  | 'steps'
+  | 'highlight'
+  | 'questions'
+  | 'references';
+
+export interface MissionaryGuideStepItem {
+  stepNumber: number;
+  title: string;
+  description: string;
+  timing?: 'before' | 'during' | 'after' | string;
+}
+
+export interface MissionaryGuideReferenceItem {
+  title?: string;
+  source: string;
+  section?: string;
+  url: string;
+  isOfficial?: boolean;
+}
+
+export interface MissionaryGuideBlock {
+  id: string;
+  type: MissionaryGuideBlockType;
+  order: number;
+  text?: string;
+  title?: string;
+  items?: string[];
+  ordered?: boolean;
+  steps?: MissionaryGuideStepItem[];
+  references?: MissionaryGuideReferenceItem[];
+  isOriginal?: boolean;
+}
+
+export interface MissionaryGuideTopic {
+  id: string;
+  title: string;
+  description?: string;
+  order: number;
+  icon?: string;
+  visible: boolean;
+  isOriginal: boolean;
+  blocks: MissionaryGuideBlock[];
+}
+
+export interface MissionaryGuideData {
+  id: string;
+  stakeId: string;
+  version: number;
+  updatedAt: string;
+  title?: string;
+  subtitle?: string;
+  topics: MissionaryGuideTopic[];
+}
+
+/**
+ * Parâmetros configuráveis de indicadores da Estaca (gerenciados em Gestão > Base de Dados & Backup).
+ */
+export interface StakeIndicatorSettings {
+  stakeId: string;
+  /** Quantidade de domingos/reuniões sacramentais recentes para classificar membro como Ativo vs Inativo (padrão: 12). */
+  activityMeetingsWindow: number;
+  updatedAt?: string;
+}
+
+export type ConferenceFormFieldType =
+  | 'short_text'
+  | 'paragraph'
+  | 'single_choice'
+  | 'multiple_choice'
+  | 'select'
+  | 'birth_date';
+
+export type ConferenceFormFieldSystemRole =
+  | 'full_name'
+  | 'unit'
+  | 'organization'
+  | 'birth_date';
+
+export interface ConferenceConfirmationFormField {
+  id: string;
+  label: string;
+  type: ConferenceFormFieldType;
+  required: boolean;
+  options?: string[];
+  placeholder?: string;
+  imageUrl?: string;
+  systemRole?: ConferenceFormFieldSystemRole;
+}
+
+export interface ConferenceFormDirectoryMember {
+  ref: string;
+  memberId: string;
+  fullName: string;
+  gender: Gender;
+}
+
+export interface ConferenceFormUnitDirectory {
+  unitId: string;
+  unitName: string;
+  members: ConferenceFormDirectoryMember[];
+}
+
+export interface ConferenceFormSessionSnapshot {
+  id: string;
+  title: string;
+  date: string;
+  startTime?: string;
+  location?: string;
+}
+
+export interface ConferenceConfirmationForm {
+  id: string;
+  token: string;
+  stakeId: string;
+  stakeName: string;
+  conferenceId: string;
+  conferenceTitle: string;
+  title: string;
+  description?: string;
+  locationAddress?: string;
+  locationMapsUrl?: string;
+  headerImageUrl?: string;
+  headerOgImageUrl?: string;
+  headerImagePosition?: number;
+  headerImageFit?: 'cover' | 'contain';
+  themeColor?: string;
+  themeBackgroundTone?: 'soft' | 'medium' | 'tinted' | 'neutral';
+  sessionIds: string[];
+  sessionsSnapshot: ConferenceFormSessionSnapshot[];
+  transmissionUnitNames?: string[];
+  fields: ConferenceConfirmationFormField[];
+  unitDirectorySnapshot?: ConferenceFormUnitDirectory[];
+  status: 'open' | 'closed';
+  confirmationMessage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConferenceConfirmationResponse {
+  id: string;
+  formId: string;
+  formToken: string;
+  conferenceId: string;
+  stakeId: string;
+  memberName: string;
+  unitName?: string;
+  organization?: string;
+  matchedMemberId?: string;
+  birthDateIso?: string;
+  selectedSessionIds: string[];
+  answers: Record<string, string | string[]>;
+  submittedAt: string;
 }

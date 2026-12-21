@@ -1,6 +1,6 @@
 import React from "react";
 import { Card, CardProps } from "./Card";
-import { MaterialSymbol } from "@/components/design-system";
+import { MaterialSymbol } from "../icons/MaterialSymbol";
 import { cn } from "@/lib/utils";
 
 interface InsightCardProps extends Omit<CardProps, "children"> {
@@ -8,15 +8,15 @@ interface InsightCardProps extends Omit<CardProps, "children"> {
   title: string;
   description: string;
   action?: React.ReactNode;
-  intent?: "info" | "success" | "warning" | "primary";
+  intent?: "info" | "success" | "warning" | "error" | "primary";
 }
 
 /**
  * ==================================================
- * INSIGHT CARD
+ * INSIGHT CARD (MD3 SEMANTIC CALLOUT)
  * ==================================================
- * Uso: Informações de destaque para ajudar o líder. Não parece erro ou alerta fatal.
- * Ex: Sugestões de acompanhamento, padrões observados.
+ * Uso: Informações de destaque, alertas e orientações para ajudar o líder.
+ * Fundos suaves com bordas contidas e textos escuros de alto contraste (WCAG 2.2 AA).
  */
 export function InsightCard({
   icon,
@@ -31,28 +31,44 @@ export function InsightCard({
     switch (intent) {
       case "info":
         return {
-          bg: "bg-info-container/20 border-info-container/50",
-          iconBg: "bg-info-container",
-          iconColor: "text-info-deep",
+          bg: "bg-info-container/70 border-info-border/80",
+          iconBg: "bg-info-container border border-info-border/70",
+          iconColor: "text-on-info-container",
+          titleColor: "text-on-surface",
+          descColor: "text-on-surface-variant",
         };
       case "success":
         return {
-          bg: "bg-success-container/20 border-success-container/50",
-          iconBg: "bg-success-container",
-          iconColor: "text-success-deep",
+          bg: "bg-success-container/60 border-success-border/80",
+          iconBg: "bg-success-container border border-success-border/70",
+          iconColor: "text-on-success-container",
+          titleColor: "text-on-success-container",
+          descColor: "text-on-surface",
         };
       case "warning":
         return {
-          bg: "bg-warning-container/20 border-warning-container/50",
-          iconBg: "bg-warning-container",
-          iconColor: "text-warning-deep",
+          bg: "bg-warning-container border-warning-border/80",
+          iconBg: "bg-surface border border-warning-border/80",
+          iconColor: "text-on-warning-container",
+          titleColor: "text-on-warning-container",
+          descColor: "text-on-surface",
+        };
+      case "error":
+        return {
+          bg: "bg-error-container/75 border-error-border/80",
+          iconBg: "bg-surface border border-error-border/70",
+          iconColor: "text-on-error-container",
+          titleColor: "text-on-error-container",
+          descColor: "text-on-surface",
         };
       case "primary":
       default:
         return {
-          bg: "bg-primary-container/20 border-primary-container/50",
-          iconBg: "bg-primary-container",
-          iconColor: "text-primary-hover",
+          bg: "bg-primary-container/60 border-primary/25",
+          iconBg: "bg-primary-container border border-primary/20",
+          iconColor: "text-on-primary-container",
+          titleColor: "text-on-surface",
+          descColor: "text-on-surface-variant",
         };
     }
   };
@@ -61,28 +77,28 @@ export function InsightCard({
 
   return (
     <Card
-      className={cn("p-3 border", styles.bg, className)}
-      variant="default" // always keeps the base shadow/radius
+      className={cn("p-3.5 border", styles.bg, className)}
+      variant="default"
       isClickable={props.isClickable ?? Boolean(props.onClick)}
       {...props}
     >
       <div className="flex items-start gap-3">
         <div
           className={cn(
-            "w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0",
-            styles.iconBg,
+            "w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0",
+            styles.iconBg
           )}
         >
           <MaterialSymbol name={icon} size={20} className={styles.iconColor} />
         </div>
         <div className="flex-1 min-w-0">
-          <h4 className="text-sm font-semibold text-on-surface leading-tight mb-0.5">
+          <h4 className={cn("text-sm font-semibold leading-snug mb-0.5", styles.titleColor)}>
             {title}
           </h4>
-          <p className="text-xs text-on-surface-variant leading-snug">
+          <p className={cn("text-xs sm:text-sm leading-relaxed", styles.descColor)}>
             {description}
           </p>
-          {action && <div className="mt-2">{action}</div>}
+          {action && <div className="mt-2.5">{action}</div>}
         </div>
       </div>
     </Card>

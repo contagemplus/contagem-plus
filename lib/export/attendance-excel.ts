@@ -270,11 +270,12 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
 
     // Linha de Total com Fórmulas SUM
     if (endOrgRow >= startOrgRow) {
+      const totalRowNum = rRow;
       const totalOrgRow = addRow([
         'Total Consolidado',
         { formula: `SUM(B${startOrgRow}:B${endOrgRow})` },
         { formula: `SUM(C${startOrgRow}:C${endOrgRow})` },
-        { formula: `IF(C${rRow - 1}>0, B${rRow - 1}/C${rRow - 1}, 0)` }
+        { formula: `IF(C${totalRowNum}>0, B${totalRowNum}/C${totalRowNum}, 0)` }
       ]);
       createTextStyle(totalOrgRow.getCell(1), true);
       createNumberStyle(totalOrgRow.getCell(2), true, '#,##0');
@@ -337,7 +338,16 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
     addStatRow('Contagem nominal física', report.manualComparison.physicalNominalCount);
     addStatRow('Contagem manual física', report.manualComparison.manualCount);
     addStatRow('Diferença em pessoas', report.manualComparison.difference);
-    addStatRow('Diferença percentual', report.manualComparison.differencePercentage, null);
+    const diffPctRow = addRow([
+      'Diferença percentual',
+      '—',
+      report.manualComparison.differencePercentage / 100,
+    ]);
+    createTextStyle(diffPctRow.getCell(1));
+    diffPctRow.getCell(2).font = { color: { argb: colors.onSurfaceVariant }, name: 'Calibri', size: 10 };
+    diffPctRow.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+    diffPctRow.getCell(2).border = createThinBorder();
+    createNumberStyle(diffPctRow.getCell(3), false, '0.0%');
     addSpace();
   }
 

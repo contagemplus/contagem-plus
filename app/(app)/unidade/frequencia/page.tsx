@@ -11,7 +11,12 @@ import { FadeIn, SlideUp } from '@/components/design-system/motion-components';
 
 import { ListSection } from '@/components/design-system/lists/ListSection';
 
-import { MaterialSymbol, WardIcon } from '@/components/design-system';
+import { MaterialSymbol, StatusChip, WardIcon } from '@/components/design-system';
+import {
+  getUnitConferenceLabel,
+  getUnitConferencesForUnit,
+  getUpcomingUnitConference,
+} from '@/lib/services/unit-conferences';
 import { format, parseISO } from 'date-fns';
 
 import { useAuth } from '@/components/auth-provider';
@@ -34,7 +39,13 @@ const FrequencyLaunchDialog = dynamic(
   { ssr: false }
 );
 
-import { getCompletedSessions, getTotalParticipationCount, isNoMeeting, isCompleted } from '@/lib/analytics/core';
+import {
+  getCompletedSessions,
+  getTotalParticipationCount,
+  isNoMeeting,
+  isCompleted,
+  isStakeConferenceSession,
+} from '@/lib/analytics/core';
 
 const calculateAverages = (sessions: AttendanceSession[], targetMonthKey: string) => {
   // Group by month
@@ -108,15 +119,38 @@ export default function FrequenciaList() {
   const unitId = user?.unitId;
   const dbTick = useDbSubscribe();
 
-  const unit = useMemo(() => (unitId ? db.getUnit(unitId) : undefined), [unitId, dbTick]);
+  const unit = useMemo(() => {
+    void dbTick;
+    return unitId ? db.getUnit(unitId) : undefined;
+  }, [unitId, dbTick]);
+
+  const unitConferencesMap = useMemo(() => {
+    void dbTick;
+    const map = new Map<string, ReturnType<typeof getUnitConferencesForUnit>[number]>();
+    if (!unitId) return map;
+    for (const conf of getUnitConferencesForUnit(unitId)) {
+      map.set(conf.conference.date, conf);
+    }
+    return map;
+  }, [unitId, dbTick]);
+
+  const upcomingUnitConference = useMemo(() => {
+    void dbTick;
+    if (!unitId) return null;
+    return getUpcomingUnitConference(unitId, format(new Date(), 'yyyy-MM-dd'), 30);
+  }, [unitId, dbTick]);
+
+  const unitConferenceLabel = getUnitConferenceLabel(unit?.name);
 
   const availableGroups = useMemo(() => {
+    void dbTick;
     if (!unitId) return [];
     const groups = db.getGroupsForUnit(unitId, true);
     return groups.filter(g => g.status === 'active' || db.getGroupSessions(g.id).length > 0);
   }, [unitId, dbTick]);
 
   const currentMeetingName = useMemo(() => {
+    void dbTick;
     if (!selectedGroupId) {
       return unit?.name || 'Reunião Principal';
     }
@@ -124,10 +158,10 @@ export default function FrequenciaList() {
     return group?.name || 'Grupo Vinculado';
   }, [selectedGroupId, unit?.name, dbTick]);
 
-  const selectedGroup = useMemo(
-    () => (selectedGroupId ? db.getGroup(selectedGroupId) : undefined),
-    [selectedGroupId, dbTick]
-  );
+  const selectedGroup = useMemo(() => {
+    void dbTick;
+    return selectedGroupId ? db.getGroup(selectedGroupId) : undefined;
+  }, [selectedGroupId, dbTick]);
   const canLaunchFrequency = !selectedGroupId || selectedGroup?.status === 'active';
 
   const handleNewFrequencyGuard = (e?: React.MouseEvent) => {
@@ -267,6 +301,27 @@ export default function FrequenciaList() {
       </FadeIn>
 
       <SlideUp delay={0.1} className="space-y-4">
+        {!selectedGroupId && upcomingUnitConference && (
+          <div
+            role="status"
+            id="unit-frequency-conference-notice"
+            className="p-3.5 rounded-2xl bg-info-container text-on-info-container border border-info-border flex items-start gap-3 text-xs"
+          >
+            <MaterialSymbol name="event_available" size={20} className="shrink-0 mt-0.5" />
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-bold text-sm">
+                {unitConferenceLabel} · {upcomingUnitConference.fullDisplayDate} ({upcomingUnitConference.meetingTime})
+              </p>
+              <p className="leading-relaxed">
+                O registro de frequência da unidade continua disponível normalmente neste domingo.
+                {upcomingUnitConference.conference.notes
+                  ? ` ${upcomingUnitConference.conference.notes}`
+                  : ''}
+              </p>
+            </div>
+          </div>
+        )}
+
         {averages && averages.hasData && (
           <MetricCard
             icon="bar_chart"
@@ -387,15 +442,23 @@ export default function FrequenciaList() {
                 const records = db.getRecordsForSession(session.id);
                 const isNoMeetingForSession = isNoMeeting(session);
                 const isCompletedSession = isCompleted(session);
+                const isConferenceSession = isCompletedSession && isStakeConferenceSession(session);
                 
                 const online = session.onlineCount || 0;
                 const visitors = session.visitorsCount || 0;
+                const numeric = session.numericCount || 0;
                 const present = isCompletedSession ? records.filter(r => r.present).length : 0;
                 
                 const total = isCompletedSession 
                   ? getTotalParticipationCount(session, records, db.getMembersForUnitAtDate(session.unitId, session.sessionDate)) 
                   : 0;
                 const dateStr = format(parseISO(session.sessionDate), "dd 'de' MMMM 'de' yyyy", { locale: ptBR });
+                const conferenceSubtitle =
+                  numeric > 0 && online > 0
+                    ? `${numeric} presencial · ${online} transmissão`
+                    : online > 0
+                    ? `${online} em transmissão · Conferência da Estaca`
+                    : 'Contagem geral · Conferência da Estaca';
                 
                 return (
                   <Link
@@ -410,8 +473,10 @@ export default function FrequenciaList() {
                     <div className="flex items-center gap-3.5">
                       <div
                         className={cn(
-                          "w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105",
-                          isCompletedSession
+                          "w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 transition-transform group-hover:scale-105",
+                          isConferenceSession
+                            ? "bg-attention-container text-on-attention-container"
+                            : isCompletedSession
                             ? "bg-primary-fixed text-on-primary-fixed"
                             : isNoMeetingForSession
                             ? "bg-error-container/40 text-error"
@@ -420,7 +485,9 @@ export default function FrequenciaList() {
                       >
                         <MaterialSymbol
                           name={
-                            isCompletedSession
+                            isConferenceSession
+                              ? 'campaign'
+                              : isCompletedSession
                               ? 'calendar_month'
                               : isNoMeetingForSession
                               ? 'event_busy'
@@ -431,15 +498,33 @@ export default function FrequenciaList() {
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider truncate">
                             {dateStr}
                           </span>
-                          {isNoMeetingForSession && (
-                            <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-error/10 text-error">
-                              Sem reunião
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                            {isConferenceSession && (
+                              <StatusChip
+                                size="sm"
+                                variant="attention"
+                                icon="campaign"
+                                label="Conferência da Estaca"
+                              />
+                            )}
+                            {!selectedGroupId && !isConferenceSession && unitConferencesMap.has(session.sessionDate) && (
+                              <StatusChip
+                                size="sm"
+                                variant="info"
+                                icon="event_available"
+                                label={unitConferenceLabel}
+                              />
+                            )}
+                            {isNoMeetingForSession && (
+                              <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-error/10 text-error">
+                                Sem reunião
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {isCompletedSession ? (
@@ -448,7 +533,9 @@ export default function FrequenciaList() {
                               {total} participantes
                             </div>
                             <div className="text-xs text-on-surface-variant mt-0.5 truncate">
-                              {present} membros · {visitors} {visitors === 1 ? 'amigo da igreja' : 'amigos da igreja'}{online > 0 ? ` · ${online} transmissão` : ''}
+                              {isConferenceSession && present === 0
+                                ? conferenceSubtitle
+                                : `${present} membros · ${visitors} ${visitors === 1 ? 'amigo da igreja' : 'amigos da igreja'}${online > 0 ? ` · ${online} transmissão` : ''}`}
                             </div>
                           </div>
                         ) : isNoMeetingForSession ? (

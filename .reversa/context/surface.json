@@ -1,0 +1,133 @@
+{
+  "generated_at": "2026-12-15T19:20:00Z",
+  "project_root": ".",
+  "languages": [
+    {
+      "name": "TypeScript",
+      "extensions": [".tsx", ".ts"],
+      "file_count": 659
+    },
+    {
+      "name": "JavaScript",
+      "extensions": [".mjs", ".js"],
+      "file_count": 26
+    },
+    {
+      "name": "CSS",
+      "extensions": [".css"],
+      "file_count": 2
+    }
+  ],
+  "primary_language": "TypeScript",
+  "frameworks": [
+    {
+      "name": "Next.js",
+      "version": "16.4.6",
+      "source": "package.json"
+    },
+    {
+      "name": "React",
+      "version": "19.3.0",
+      "source": "package.json"
+    },
+    {
+      "name": "Tailwind CSS",
+      "version": "4.3.3",
+      "source": "package.json"
+    }
+  ],
+  "package_manager": "npm",
+  "entry_points": [
+    {
+      "path": "app/layout.tsx",
+      "type": "app_entry"
+    },
+    {
+      "path": "app/page.tsx",
+      "type": "root_router"
+    },
+    {
+      "path": "app/(app)/layout.tsx",
+      "type": "authenticated_shell"
+    },
+    {
+      "path": "app/api/conference-forms/route.ts",
+      "type": "api_route"
+    },
+    {
+      "path": "app/api/notifications/push/subscribe/route.ts",
+      "type": "api_route"
+    },
+    {
+      "path": "public/sw.js",
+      "type": "service_worker"
+    }
+  ],
+  "config_files": [
+    "next.config.ts",
+    "tsconfig.json",
+    "eslint.config.mjs",
+    "postcss.config.mjs",
+    ".env.example",
+    "public/manifest.json"
+  ],
+  "database_hints": [
+    {
+      "path": "lib/storage.ts",
+      "type": "localstorage_db_contagem_plus_data_v3"
+    },
+    {
+      "path": "lib/server/conference-forms-store.ts",
+      "type": "json_file_store_conference_forms"
+    },
+    {
+      "path": "lib/server/push-subscriptions-store.ts",
+      "type": "json_file_store_push_subscriptions"
+    }
+  ],
+  "test_framework": "node --test + tsx (vitest in devDependencies)",
+  "test_file_count": 85,
+  "modules": [
+    "auth-e-acesso",
+    "persistencia-e-servicos",
+    "frequencia-visitantes-e-rascunhos",
+    "atas-sacramentais",
+    "membros-familias-e-chamados",
+    "indicadores-e-dados",
+    "exportacoes-pdf-excel",
+    "coordenacao-missionaria",
+    "conferencias-e-formularios-publicos",
+    "sumo-conselho-e-conselho-estaca",
+    "gestao-unidades-e-contas",
+    "notificacoes-e-pwa",
+    "design-system-e-layout"
+  ],
+  "total_files": 708,
+  "organization_suggestion": {
+    "granularity": "hybrid",
+    "rationale": "Coexistem módulos de domínio bem definidos em lib/services/, lib/analytics/ e components/ com rotas App Router e endpoints API centralizados em app/(app)/ e app/api/.",
+    "signals": [
+      {
+        "type": "domain_modules",
+        "evidence": [
+          "lib/services/",
+          "lib/analytics/",
+          "lib/export/",
+          "components/stake/",
+          "components/attendance/",
+          "components/members/"
+        ]
+      },
+      {
+        "type": "centralized_app_and_api_routes",
+        "evidence": [
+          "app/(app)/unidade/",
+          "app/(app)/estaca/",
+          "app/api/conference-forms/",
+          "app/api/notifications/push/subscribe/"
+        ]
+      }
+    ],
+    "features": []
+  }
+}

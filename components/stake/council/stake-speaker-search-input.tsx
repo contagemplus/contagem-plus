@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Input, MaterialSymbol } from '@/components/design-system';
+import { transitions } from '@/lib/design-system/motion';
 import { StakeLeadershipSpeakerOption } from '@/lib/services/stake-schedules';
 import { cn } from '@/lib/utils';
 
@@ -29,6 +31,7 @@ export function StakeSpeakerSearchInput({
   const [query, setQuery] = useState(value || '');
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   // Sincroniza query com value externo quando o value mudar (ex: ao trocar de mês ou restaurar)
   useEffect(() => {
@@ -152,7 +155,7 @@ export function StakeSpeakerSearchInput({
               </button>
             ) : undefined
           }
-          className="text-sm bg-white dark:bg-surface"
+          className="text-sm bg-surface"
         />
       </div>
 
@@ -164,74 +167,90 @@ export function StakeSpeakerSearchInput({
       )}
 
       {/* Dropdown de sugestões interativo com fundo 100% sólido e opaco */}
-      {isOpen && !disabled && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white dark:bg-surface border border-outline-variant/60 rounded-2xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-outline-variant/20">
-          {/* Opção Rápida: (a definir) */}
-          <button
-            type="button"
-            onClick={handleClear}
-            className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold text-on-surface-variant bg-white dark:bg-surface hover:bg-surface-container-low transition-colors flex items-center justify-between gap-2 cursor-pointer"
+      <AnimatePresence>
+        {isOpen && !disabled && (
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.97 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              transition: prefersReducedMotion ? { duration: 0 } : transitions.dropdownEntry,
+            }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0, transition: { duration: 0 } }
+                : { opacity: 0, scale: 0.99, transition: transitions.dropdownExit }
+            }
+            style={{ transformOrigin: 'top center' }}
+            className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-surface border border-outline-variant/60 rounded-2xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-outline-variant/20"
           >
-            <span className="italic">(a definir - sem orador designado)</span>
-            <MaterialSymbol name="remove_circle_outline" size={16} className="text-on-surface-variant/60" />
-          </button>
-
-          {/* Opção de orador digitado customizado se não coincidir exatamente */}
-          {query.trim().length > 0 && !hasExactMatch && (
+            {/* Opção Rápida: (a definir) */}
             <button
               type="button"
-              onClick={handleSelectCustom}
-              className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs sm:text-sm font-bold text-management bg-white dark:bg-surface hover:bg-management/10 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+              onClick={handleClear}
+              className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold text-on-surface-variant bg-surface hover:bg-surface-container-low transition-colors flex items-center justify-between gap-2 cursor-pointer"
             >
-              <div className="space-y-0.5 truncate">
-                <span className="block truncate">Usar "{query.trim()}"</span>
-                <span className="text-[11px] font-normal text-on-surface-variant block">
-                  Registrar como orador convidado
-                </span>
-              </div>
-              <MaterialSymbol name="add_circle" size={18} className="text-management shrink-0" />
+              <span className="italic">(a definir - sem orador designado)</span>
+              <MaterialSymbol name="remove_circle_outline" size={16} className="text-on-surface-variant/60" />
             </button>
-          )}
 
-          {/* Lista de Líderes Encontrados */}
-          {filteredSpeakers.length > 0 ? (
-            filteredSpeakers.map((speaker) => (
+            {/* Opção de orador digitado customizado se não coincidir exatamente */}
+            {query.trim().length > 0 && !hasExactMatch && (
               <button
-                key={speaker.id}
                 type="button"
-                onClick={() => handleSelectSpeaker(speaker)}
-                className="w-full min-h-[48px] px-3.5 py-2.5 text-left bg-white dark:bg-surface hover:bg-surface-container-low transition-colors flex items-center justify-between gap-2 select-none group cursor-pointer"
+                onClick={handleSelectCustom}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs sm:text-sm font-bold text-management bg-surface hover:bg-management/10 transition-colors flex items-center justify-between gap-2 cursor-pointer"
               >
-                <div className="space-y-0.5 min-w-0 flex-1">
-                  <span className="text-xs sm:text-sm font-bold text-on-surface group-hover:text-primary transition-colors block truncate">
-                    {speaker.name}
-                  </span>
-                  <span className="text-[11px] text-on-surface-variant block truncate">
-                    {speaker.role} {speaker.unitName ? `· ${speaker.unitName}` : ''}
+                <div className="space-y-0.5 truncate">
+                  <span className="block truncate">Usar &quot;{query.trim()}&quot;</span>
+                  <span className="text-[11px] font-normal text-on-surface-variant block">
+                    Registrar como orador convidado
                   </span>
                 </div>
-
-                <span
-                  className={cn(
-                    'text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 border',
-                    speaker.organization === 'Presidência da Estaca'
-                      ? 'bg-primary/10 text-primary border-primary/20'
-                      : speaker.organization === 'Sumo Conselho'
-                      ? 'bg-management/10 text-management border-management/20'
-                      : 'bg-surface-container-high text-on-surface-variant border-outline-variant/30'
-                  )}
-                >
-                  {speaker.organization}
-                </span>
+                <MaterialSymbol name="add_circle" size={18} className="text-management shrink-0" />
               </button>
-            ))
-          ) : query.trim() ? (
-            <div className="p-3 text-center text-xs text-on-surface-variant bg-white dark:bg-surface italic">
-              Nenhum líder cadastrado com esse nome. Toque acima para usar como orador convidado.
-            </div>
-          ) : null}
-        </div>
-      )}
+            )}
+
+            {/* Lista de Líderes Encontrados */}
+            {filteredSpeakers.length > 0 ? (
+              filteredSpeakers.map((speaker) => (
+                <button
+                  key={speaker.id}
+                  type="button"
+                  onClick={() => handleSelectSpeaker(speaker)}
+                  className="w-full min-h-[48px] px-3.5 py-2.5 text-left bg-surface hover:bg-surface-container-low transition-colors flex items-center justify-between gap-2 select-none group cursor-pointer"
+                >
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <span className="text-xs sm:text-sm font-bold text-on-surface group-hover:text-primary transition-colors block truncate">
+                      {speaker.name}
+                    </span>
+                    <span className="text-[11px] text-on-surface-variant block truncate">
+                      {speaker.role} {speaker.unitName ? `· ${speaker.unitName}` : ''}
+                    </span>
+                  </div>
+
+                  <span
+                    className={cn(
+                      'text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 border',
+                      speaker.organization === 'Presidência da Estaca'
+                        ? 'bg-primary/10 text-primary border-primary/20'
+                        : speaker.organization === 'Sumo Conselho'
+                        ? 'bg-management/10 text-management border-management/20'
+                        : 'bg-surface-container-high text-on-surface-variant border-outline-variant/30'
+                    )}
+                  >
+                    {speaker.organization}
+                  </span>
+                </button>
+              ))
+            ) : query.trim() ? (
+              <div className="p-3 text-center text-xs text-on-surface-variant bg-surface italic">
+                Nenhum líder cadastrado com esse nome. Toque acima para usar como orador convidado.
+              </div>
+            ) : null}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

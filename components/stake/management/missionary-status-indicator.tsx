@@ -53,6 +53,12 @@ export function MissionaryStatusIndicator({
       icon: 'close',
       defaultTitle: 'Não realizada',
     };
+  } else if (status === 'not_applicable') {
+    config = {
+      bg: 'bg-surface-container text-on-surface-variant/50 border border-outline-variant/30',
+      icon: 'remove',
+      defaultTitle: 'Não aplicável (sem reunião programada)',
+    };
   }
 
   const resolvedTitle = title || config.defaultTitle;

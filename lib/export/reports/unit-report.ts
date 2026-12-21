@@ -1,7 +1,13 @@
 import { Member, AttendanceSession, AttendanceRecord } from "../../types";
 import { getUnitAnalytics } from "@/lib/analytics/unit-metrics";
 import { isMemberEligibleForSession, getCompletedSessions } from "@/lib/analytics/core";
-import { getMemberAttendanceGroup, resolveAttendanceGroupFromSnapshot, getMemberAgeSummary } from "@/lib/utils";
+import { getUnitNewMemberRetention } from "@/lib/analytics/new-member-retention";
+import { getMemberAttendanceGroup, getMemberAgeSummary, formatarTelefoneBrasil } from "@/lib/utils";
+import { format, parseISO } from "date-fns";
+import {
+  DEFAULT_ACTIVITY_MEETINGS_WINDOW,
+  formatActivityWindowCriteria,
+} from "@/lib/services/stake-system-settings";
 import { 
   UnitReportData, 
   OrganizationSummaryData,
@@ -11,6 +17,74 @@ import {
   NewMemberRetentionReportData,
   NewMemberRetentionReportMember
 } from "./types";
+
+function getAttentionSortRank(m: MemberParticipationData): number {
+  if (m.attentionStatus === "drop") return 1;
+  if (m.category === "zero") return 2;
+  if (m.category === "low") return 3;
+  return 99;
+}
+
+function buildMemberParticipationData(
+  m: Member,
+  organization: string,
+  analytics: ReturnType<typeof getUnitAnalytics>,
+  includeContactInfo?: boolean,
+  overrides?: {
+    lastPresence?: string;
+    lastPresenceIso?: string;
+    forcedContext?: string;
+    forcedAttentionStatus?: "drop" | "none";
+  }
+): MemberParticipationData {
+  const stats = analytics.retention.memberStats ? analytics.retention.memberStats[m.id] : null;
+  const eligible = stats ? stats.totalEligible : analytics.quality.completed;
+  const present = stats ? stats.presentCount : 0;
+  const percentage = eligible > 0 ? (present / eligible) * 100 : 0;
+  const participationStats = analytics.retention.participationStats;
+  const category = getAttendanceCategory(m.id, percentage, eligible, participationStats);
+
+  const isDrop = analytics.alerts.dropMembers.some((drop: any) => drop.id === m.id);
+  const attentionStatus: "drop" | "none" = overrides?.forcedAttentionStatus ?? (isDrop ? "drop" : "none");
+
+  let context = overrides?.forcedContext;
+  if (!context) {
+    if (attentionStatus === "drop") {
+      context = "Redução recente";
+    } else if (category === "zero") {
+      context = "Sem participação recente";
+    } else if (category === "low") {
+      context = "Baixa constância";
+    } else if (category === "medium") {
+      context = "Constância variável";
+    } else if (category === "high") {
+      context = "Alta constância";
+    }
+  }
+
+  const ageSummary = getMemberAgeSummary(m);
+
+  const data: MemberParticipationData = {
+    memberId: m.id,
+    name: m.fullName,
+    organization,
+    eligibleMeetings: eligible,
+    presentMeetings: present,
+    percentage: Math.round(percentage),
+    category,
+    attentionStatus,
+    context,
+    ageText: ageSummary.ageText || undefined,
+    lastPresence: overrides?.lastPresence,
+    lastPresenceIso: overrides?.lastPresenceIso,
+  };
+
+  if (includeContactInfo && m.phone) {
+    data.phone = formatarTelefoneBrasil(m.phone) || m.phone;
+  }
+
+  return data;
+}
 
 function formatSafeDate(dateStr?: string | null): string {
   if (!dateStr) return "—";
@@ -81,61 +155,20 @@ export function getUnitReportData(
     const uniqueGroupMembers = Array.from(new Map(groupMembers.map(m => [m.id, m])).values());
     
     const membersData = uniqueGroupMembers.map(m => {
-      // Use memberStats if available, otherwise calculate fallback
-      const stats = analytics.retention.memberStats ? analytics.retention.memberStats[m.id] : null;
-      const eligible = stats ? stats.totalEligible : analytics.quality.completed;
-      const present = stats ? stats.presentCount : 0;
-      const percentage = eligible > 0 ? (present / eligible) * 100 : 0;
-      
-      const participationStats = analytics.retention.participationStats;
-      let category = getAttendanceCategory(m.id, percentage, eligible, participationStats);
-      
-      let attentionStatus: "drop" | "none" = "none";
-      const isDrop = analytics.alerts.dropMembers.some((drop: any) => drop.id === m.id);
-      let context = undefined;
-      if (isDrop) {
-        attentionStatus = "drop";
-        context = "Redução recente";
-      } else if (category === "zero") {
-        context = "Sem participação recente";
-      } else if (category === "low") {
-        context = "Baixa constância";
-      } else if (category === "medium") {
-        context = "Constância variável";
-      } else if (category === "high") {
-        context = "Alta constância";
-      }
-      
-      let ageText = undefined;
-      const ageSummary = getMemberAgeSummary(m);
-      if (ageSummary.ageText) {
-        ageText = ageSummary.ageText;
-      }
-
-      const memberData: MemberParticipationData = {
-        memberId: m.id,
-        name: m.fullName,
-        organization: group.originalName,
-        eligibleMeetings: eligible,
-        presentMeetings: present,
-        percentage: Math.round(percentage),
-        category,
-        attentionStatus,
-        context,
-        ageText
-      };
-      
-      if (options?.includeContactInfo && m.phone) {
-        memberData.phone = m.phone;
-      }
+      const memberData = buildMemberParticipationData(
+        m,
+        group.originalName,
+        analytics,
+        options?.includeContactInfo
+      );
 
       // Add to attention lists if they fall in one of these categories
-      if (attentionStatus === "drop" || category === "zero" || category === "low") {
+      if (memberData.attentionStatus === "drop" || memberData.category === "zero" || memberData.category === "low") {
         attentionMembers.push(memberData);
-      } else if (category === "high") {
+      } else if (memberData.category === "high") {
         highlightMembers.push(memberData);
       }
-      
+
       return memberData;
     });
     
@@ -180,58 +213,19 @@ export function getUnitReportData(
   const uniqueNaoDefinido = Array.from(new Map(naoDefinidoMembers.map(m => [m.id, m])).values());
   
   const naoDefinidoMembersData = uniqueNaoDefinido.map(m => {
-    const stats = analytics.retention.memberStats ? analytics.retention.memberStats[m.id] : null;
-    const eligible = stats ? stats.totalEligible : analytics.quality.completed;
-    const present = stats ? stats.presentCount : 0;
-    const percentage = eligible > 0 ? (present / eligible) * 100 : 0;
-    const participationStats = analytics.retention.participationStats;
-    let category = getAttendanceCategory(m.id, percentage, eligible, participationStats);
-    
-    let attentionStatus: "drop" | "none" = "none";
-    const isDrop = analytics.alerts.dropMembers.some((drop: any) => drop.id === m.id);
-    let context = undefined;
-    if (isDrop) {
-      attentionStatus = "drop";
-      context = "Redução recente";
-    } else if (category === "zero") {
-      context = "Sem participação recente";
-    } else if (category === "low") {
-      context = "Baixa constância";
-    } else if (category === "medium") {
-      context = "Constância variável";
-    } else if (category === "high") {
-      context = "Alta constância";
-    }
-    
-    let ageText = undefined;
-    const ageSummary = getMemberAgeSummary(m);
-    if (ageSummary.ageText) {
-      ageText = ageSummary.ageText;
-    }
+    const memberData = buildMemberParticipationData(
+      m,
+      "Sem organização identificada",
+      analytics,
+      options?.includeContactInfo
+    );
 
-    const memberData: MemberParticipationData = {
-      memberId: m.id,
-      name: m.fullName,
-      organization: "Sem organização identificada",
-      eligibleMeetings: eligible,
-      presentMeetings: present,
-      percentage: Math.round(percentage),
-      category,
-      attentionStatus,
-      context,
-      ageText
-    };
-    
-    if (options?.includeContactInfo && m.phone) {
-      memberData.phone = m.phone;
-    }
-
-    if (attentionStatus === "drop" || category === "zero" || category === "low") {
+    if (memberData.attentionStatus === "drop" || memberData.category === "zero" || memberData.category === "low") {
       attentionMembers.push(memberData);
-    } else if (category === "high") {
+    } else if (memberData.category === "high") {
       highlightMembers.push(memberData);
     }
-    
+
     return memberData;
   });
 
@@ -286,22 +280,54 @@ export function getUnitReportData(
   }));
   
   // Sort attention members logically (drop first, then zero, then low, then by name)
-  const attentionCategoryOrder = { "drop": 1, "zero": 2, "low": 3 };
   attentionMembers.sort((a, b) => {
-    const orderA = attentionCategoryOrder[a.category as keyof typeof attentionCategoryOrder] || 99;
-    const orderB = attentionCategoryOrder[b.category as keyof typeof attentionCategoryOrder] || 99;
+    const orderA = getAttentionSortRank(a);
+    const orderB = getAttentionSortRank(b);
     if (orderA !== orderB) return orderA - orderB;
-    return a.name.localeCompare(b.name);
+    return a.name.localeCompare(b.name, "pt-BR");
   });
 
   // Sort highlight members alphabetically
-  highlightMembers.sort((a, b) => a.name.localeCompare(b.name));
+  highlightMembers.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+
+  const returnedMembers: MemberParticipationData[] = (analytics.alerts?.returnedMembers || []).map((m: Member) =>
+    buildMemberParticipationData(m, getMemberAttendanceGroup(m), analytics, options?.includeContactInfo, {
+      forcedContext: "Retorno recente",
+      forcedAttentionStatus: "none",
+    })
+  );
+
+  const absent4PlusMembers: MemberParticipationData[] = (analytics.alerts?.absent4PlusMembers || []).map((m: Member) =>
+    buildMemberParticipationData(m, getMemberAttendanceGroup(m), analytics, options?.includeContactInfo, {
+      forcedContext: "Ausente 4+ domingos",
+    })
+  );
+
+  const meetingBreakdown = (analytics.meetingBreakdown || []).map((item) => ({
+    name: item.name,
+    type: (item.isMainMeeting ? "main" : "group") as "main" | "group",
+    average: Math.round(item.averageAttendance),
+    sessionsCount: item.meetingsCount,
+    peak: item.uniqueParticipants,
+    uniqueParticipants: item.uniqueParticipants,
+  }));
+
+  const qCompleted = analytics.quality?.completed ?? 0;
+  const qNoMeeting = analytics.quality?.noMeeting ?? 0;
+  const qNotRecorded = analytics.quality?.notRecorded ?? 0;
+  const parsedManualDiff = Number.parseFloat(analytics.quality?.avgDifference ?? "0");
+  const qualityStats = {
+    completed: qCompleted,
+    noMeeting: qNoMeeting,
+    notRecorded: qNotRecorded,
+    totalExpected: qCompleted + qNoMeeting + qNotRecorded,
+    avgManualDiff: analytics.quality?.manualComparisons && Number.isFinite(parsedManualDiff) ? parsedManualDiff : null,
+  };
 
   // 4. Retenção de Membros Novos
   let rawRetention = options?.retention ?? retentionParam ?? null;
   if (!rawRetention && allMembers.length > 0 && allMembers[0]?.unitId) {
     try {
-      const { getUnitNewMemberRetention } = require("@/lib/analytics/new-member-retention");
       rawRetention = getUnitNewMemberRetention(allMembers[0].unitId);
     } catch {
       // ignore
@@ -332,7 +358,9 @@ export function getUnitReportData(
       periodLabel: periodLabelText,
       startDate: periodStart,
       endDate: periodEnd,
-      criteriaDescription: "Pelo menos 1 presença nas últimas 12 reuniões sacramentais (definido pela Estaca)",
+      criteriaDescription: `${formatActivityWindowCriteria(
+        rawRetention.activityMeetingsWindow ?? DEFAULT_ACTIVITY_MEETINGS_WINDOW
+      )} (definido pela Estaca)`,
       consideredMeetingsCount: rawRetention.consideredMeetings?.count ?? 0,
       totalBaptized: rawRetention.totalBaptized ?? 0,
       activeCount: rawRetention.activeCount ?? 0,
@@ -357,7 +385,18 @@ export function getUnitReportData(
     highlightMembers,
     needsAttentionCount: analytics.alerts.absent4PlusMembers.length,
     recentDropsCount: analytics.alerts.dropMembers.length,
-    retention: retentionFormatted
+    retention: retentionFormatted,
+    uniqueParticipants: analytics.summary.unique,
+    averageDifference: analytics.comparison ? analytics.comparison.percentChange : analytics.summary.avgDiff,
+    unclassifiedCount: Math.max(0, totalMembers - classifiedMembersCount),
+    meetingBreakdown,
+    returnedMembers,
+    absent4PlusMembers,
+    qualityStats,
+    familySummary: options?.familySummary ?? null,
+    callingsSummary: options?.callingsSummary ?? null,
+    aaronicPriesthood: options?.aaronicPriesthood ?? null,
+    includeContactInfo: Boolean(options?.includeContactInfo),
   };
 }
 
@@ -374,9 +413,13 @@ export function getOrganizationReportData(
   options?: UnitExportOptions
 ): OrganizationReportData | null {
   
-  // 1. Validate Organization exists
-  const org = analytics.groupAttendance.orgAverages.find(o => o.originalName === organizationName);
-  if (!org) return null;
+  // 1. Validate Organization exists (fallback to empty metrics on 0-meeting periods)
+  const org = analytics.groupAttendance.orgAverages.find(o => o.originalName === organizationName) ?? {
+    name: organizationName,
+    originalName: organizationName,
+    avg: 0,
+    memberIds: [],
+  };
 
   // 2. Identify organization members
   const orgMembers = allMembers.filter(m => 
@@ -402,40 +445,9 @@ export function getOrganizationReportData(
   let validMembersCount = 0;
 
   uniqueOrgMembers.forEach(m => {
-    // Member base stats
-    const stats = analytics.retention.memberStats ? analytics.retention.memberStats[m.id] : null;
-    const eligible = stats ? stats.totalEligible : analytics.quality.completed;
-    const present = stats ? stats.presentCount : 0;
-    const percentage = eligible > 0 ? (present / eligible) * 100 : 0;
-    
-    const participationStats = analytics.retention.participationStats;
-    let category = getAttendanceCategory(m.id, percentage, eligible, participationStats);
-
-    let attentionStatus: "drop" | "none" = "none";
-    const isDrop = analytics.alerts.dropMembers.some((drop: any) => drop.id === m.id);
-    let context = undefined;
-    if (isDrop) {
-      attentionStatus = "drop";
-      context = "Redução recente";
-    } else if (category === "zero") {
-      context = "Sem participação recente";
-    } else if (category === "low") {
-      context = "Baixa constância";
-    } else if (category === "medium") {
-      context = "Constância variável";
-    } else if (category === "high") {
-      context = "Alta constância";
-    }
-
-    let ageText = undefined;
-    const ageSummary = getMemberAgeSummary(m);
-    if (ageSummary.ageText) {
-      ageText = ageSummary.ageText;
-    }
-
     let lastPresenceIso: string | undefined;
     let lastPresenceLabel = "Nenhuma";
-    
+
     // Find the latest session this member attended
     const memberRecords = records.filter(r => r.memberId === m.id && r.present);
     if (memberRecords.length > 0) {
@@ -443,11 +455,10 @@ export function getOrganizationReportData(
         const s = sessions.find(sess => sess.id === r.sessionId);
         return s ? s.sessionDate : "";
       }).filter(Boolean).sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
-      
+
       if (memberSessions.length > 0) {
         lastPresenceIso = memberSessions[0];
         try {
-          const { format, parseISO } = require("date-fns");
           lastPresenceLabel = format(parseISO(lastPresenceIso), "dd/MM/yyyy");
         } catch {
           lastPresenceLabel = lastPresenceIso;
@@ -455,37 +466,27 @@ export function getOrganizationReportData(
       }
     }
 
-    const memberData: MemberParticipationData = {
-      memberId: m.id,
-      name: m.fullName,
-      organization: organizationName,
-      eligibleMeetings: eligible,
-      presentMeetings: present,
-      percentage: Math.round(percentage),
-      category,
-      attentionStatus,
-      context,
-      ageText,
-      lastPresence: lastPresenceLabel,
-      lastPresenceIso
-    };
-
-    if (options?.includeContactInfo && m.phone) {
-      memberData.phone = m.phone;
-    }
+    const memberData = buildMemberParticipationData(
+      m,
+      organizationName,
+      analytics,
+      options?.includeContactInfo,
+      { lastPresence: lastPresenceLabel, lastPresenceIso }
+    );
 
     membersData.push(memberData);
 
     // Collect constancy strictly by the core analytical category
+    const category = memberData.category;
     if (category === "high") constancyDistribution.high.count++;
     else if (category === "medium") constancyDistribution.medium.count++;
     else if (category === "low") constancyDistribution.low.count++;
     else if (category === "zero") constancyDistribution.zero.count++;
-    
+
     // Unclassified and New members are not part of the denominator
     if (category !== "new" && category !== "unclassified") validMembersCount++;
 
-    if (attentionStatus === "drop" || category === "zero" || category === "low") {
+    if (memberData.attentionStatus === "drop" || category === "zero" || category === "low") {
       attentionMembers.push(memberData);
     } else if (category === "high") {
       highlightMembers.push(memberData);
@@ -499,86 +500,127 @@ export function getOrganizationReportData(
     constancyDistribution.zero.percentage = (constancyDistribution.zero.count / validMembersCount) * 100;
   }
 
-  // 4. Calculate Max Attendance for the organization locally
+  // 4. Calculate Max Attendance & Weekly Evolution for the organization locally
   let maxAttendance = null;
   let max = 0;
   let maxDate = "";
-  
+  const evolutionChart: Array<{ date: string; total: number }> = [];
+
   const completedSessions = getCompletedSessions(sessions);
   const consolidatedResults = analytics.consolidatedResults || [];
   const orgMemberIds = new Set(uniqueOrgMembers.map(member => member.id));
+  const sortedSessions = [...completedSessions].sort((a, b) => a.sessionDate.localeCompare(b.sessionDate));
+  const sortedResults = [...consolidatedResults].sort((a, b) => a.date.localeCompare(b.date));
 
-  if (consolidatedResults.length > 0) {
-    consolidatedResults.forEach(result => {
+  const formatShortChartDate = (isoDate: string): string => {
+    try {
+      return format(parseISO(isoDate), "dd/MM");
+    } catch {
+      return isoDate;
+    }
+  };
+
+  if (sortedResults.length > 0) {
+    sortedResults.forEach(result => {
       const present = result.uniquePresentMemberIds
         .filter(memberId => orgMemberIds.has(memberId)).length;
+      evolutionChart.push({
+        date: formatShortChartDate(result.date),
+        total: present,
+      });
       if (present > max) {
         max = present;
         maxDate = result.date;
       }
     });
   } else {
-    completedSessions.forEach(s => {
-      const sRecords = records.filter(r => {
-        if (r.sessionId !== s.id || !r.present) return false;
-        return orgMemberIds.has(r.memberId);
+    // Group fallback sessions by date if consolidatedResults is empty
+    const sessionsByDate = new Map<string, AttendanceSession[]>();
+    sortedSessions.forEach(s => {
+      const list = sessionsByDate.get(s.sessionDate) || [];
+      list.push(s);
+      sessionsByDate.set(s.sessionDate, list);
+    });
+    sessionsByDate.forEach((daySessions, date) => {
+      const presentSet = new Set<string>();
+      daySessions.forEach(s => {
+        records.forEach(r => {
+          if (r.sessionId === s.id && r.present && orgMemberIds.has(r.memberId)) {
+            presentSet.add(r.memberId);
+          }
+        });
       });
-      if (sRecords.length > max) {
-        max = sRecords.length;
-        maxDate = s.sessionDate;
+      const count = presentSet.size;
+      evolutionChart.push({
+        date: formatShortChartDate(date),
+        total: count,
+      });
+      if (count > max) {
+        max = count;
+        maxDate = date;
       }
     });
   }
 
   if (max > 0) {
-    try {
-      const { format, parseISO } = require("date-fns");
-      maxAttendance = { value: max, date: format(parseISO(maxDate), "dd/MM") };
-    } catch {
-      maxAttendance = { value: max, date: maxDate };
-    }
+    maxAttendance = { value: max, date: formatShortChartDate(maxDate) };
   }
 
-  // 5. Build History Matrix
-  const sortedSessions = [...completedSessions].sort((a, b) => new Date(a.sessionDate).getTime() - new Date(b.sessionDate).getTime());
-  const sortedResults = [...consolidatedResults].sort((a, b) => a.date.localeCompare(b.date));
+  // 5. Sort members BEFORE building history matrix so Historico matches Participantes
+  membersData.sort((a, b) => {
+    if (b.percentage !== a.percentage) return b.percentage - a.percentage;
+    return a.name.localeCompare(b.name, "pt-BR");
+  });
+
+  // 6. Build History Matrix
   const dates = sortedResults.length > 0
     ? sortedResults.map(result => result.date)
-    : sortedSessions.map(s => s.sessionDate);
-  
+    : Array.from(new Set(sortedSessions.map(s => s.sessionDate)));
+
   const historyRecords = membersData.map(m => {
     const presences: Record<string, string> = {};
     let presentCount = 0;
     let eligibleCount = 0;
-    
+
     if (sortedResults.length > 0) {
       sortedResults.forEach(result => {
-        eligibleCount++;
         const present = result.members[m.memberId]?.present === true;
-        presences[result.date] = present ? '✓' : '×';
-        if (present) presentCount++;
+        const dateEligibleSet = analytics.rosterByDate?.get(result.date);
+        const isEligible = present || !dateEligibleSet || dateEligibleSet.has(m.memberId);
+        if (!isEligible) {
+          presences[result.date] = '-';
+        } else {
+          eligibleCount++;
+          presences[result.date] = present ? '✓' : '×';
+          if (present) presentCount++;
+        }
       });
     } else {
-      sortedSessions.forEach(s => {
-        const sessionRecords = records.filter(r => r.sessionId === s.id);
-        const isEligible = isMemberEligibleForSession(m.memberId, s, sessionRecords);
-        if (isEligible) {
-          eligibleCount++;
-          const rec = sessionRecords.find(r => r.memberId === m.memberId);
-          if (rec && rec.present) {
-            presences[s.sessionDate] = '✓';
-            presentCount++;
-          } else {
-            presences[s.sessionDate] = '×';
+      dates.forEach(date => {
+        const daySessions = sortedSessions.filter(s => s.sessionDate === date);
+        let eligibleForDate = false;
+        let presentOnDate = false;
+        for (const s of daySessions) {
+          const sessionRecords = records.filter(r => r.sessionId === s.id);
+          if (isMemberEligibleForSession(m.memberId, s, sessionRecords)) {
+            eligibleForDate = true;
+            if (sessionRecords.some(r => r.memberId === m.memberId && r.present)) {
+              presentOnDate = true;
+            }
           }
+        }
+        if (eligibleForDate) {
+          eligibleCount++;
+          presences[date] = presentOnDate ? '✓' : '×';
+          if (presentOnDate) presentCount++;
         } else {
-          presences[s.sessionDate] = '-';
+          presences[date] = '-';
         }
       });
     }
-    
+
     const percentage = eligibleCount > 0 ? (presentCount / eligibleCount) * 100 : 0;
-    
+
     return {
       memberId: m.memberId,
       name: m.name,
@@ -589,29 +631,36 @@ export function getOrganizationReportData(
     };
   });
 
-  // 6. Sorting
-  membersData.sort((a, b) => {
-    if (b.percentage !== a.percentage) return b.percentage - a.percentage;
-    return a.name.localeCompare(b.name);
-  });
-  
-  const attentionCategoryOrder = { "drop": 1, "zero": 2, "low": 3 };
   attentionMembers.sort((a, b) => {
-    const orderA = attentionCategoryOrder[a.category as keyof typeof attentionCategoryOrder] || 99;
-    const orderB = attentionCategoryOrder[b.category as keyof typeof attentionCategoryOrder] || 99;
+    const orderA = getAttentionSortRank(a);
+    const orderB = getAttentionSortRank(b);
     if (orderA !== orderB) return orderA - orderB;
-    return a.name.localeCompare(b.name);
+    return a.name.localeCompare(b.name, "pt-BR");
   });
 
-  highlightMembers.sort((a, b) => a.name.localeCompare(b.name));
+  highlightMembers.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+
+  const returnedMembers = (analytics.alerts?.returnedMembers || [])
+    .filter((m: Member) => orgMemberIds.has(m.id))
+    .map((m: Member) =>
+      buildMemberParticipationData(m, organizationName, analytics, options?.includeContactInfo, {
+        forcedContext: "Retorno recente",
+        forcedAttentionStatus: "none",
+      })
+    );
 
   return {
+    unitName: options?.unitName,
     organizationName,
     periodLabel,
-    totalMembers: orgMembers.length,
+    totalMembers: uniqueOrgMembers.length,
     averageAttendance: org.avg || 0,
     totalEligibleMeetings: analytics.quality.completed,
     maxAttendance,
+    unclassifiedCount: Math.max(0, uniqueOrgMembers.length - validMembersCount),
+    includeContactInfo: Boolean(options?.includeContactInfo),
+    evolutionChart,
+    returnedMembers,
     constancyDistribution,
     members: membersData,
     attentionMembers,

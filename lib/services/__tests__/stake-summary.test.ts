@@ -103,27 +103,38 @@ describe('SUMO - Painel Executivo e Métricas (Stake Summary)', () => {
   });
 
   it('4. Deve identificar a próxima reunião do Sumo Conselho agendada e ignorar concluídas e canceladas', () => {
+    const formatIso = (d: Date) => d.toISOString().slice(0, 10);
+    const today = new Date();
+    const pastDate = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const canceledDate = new Date(today.getTime() + 5 * 24 * 60 * 60 * 1000);
+    const nearFutureDate = new Date(today.getTime() + 10 * 24 * 60 * 60 * 1000);
+    const farFutureDate = new Date(today.getTime() + 40 * 24 * 60 * 60 * 1000);
+
+    const nearIso = formatIso(nearFutureDate);
+    const [ny, nm, nd] = nearIso.split('-');
+    const nearDisplay = `${nd}/${nm}/${ny}`;
+
     // Cria uma reunião concluída no passado
     const pastMeeting = createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
-      date: '2026-01-10',
+      date: formatIso(pastDate),
       agendaTopics: ['Alinhamento inicial'],
     });
     completeStakeCouncilMeeting(CONTAGEM_STAKE_ID, pastMeeting.id);
 
     // Cria uma reunião cancelada
     const canceledMeeting = createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
-      date: '2026-08-10',
+      date: formatIso(canceledDate),
       agendaTopics: ['Treinamento cancelado'],
     });
     cancelStakeCouncilMeeting(CONTAGEM_STAKE_ID, canceledMeeting.id);
 
     // Cria duas reuniões agendadas futuras
     createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
-      date: '2026-12-20',
+      date: formatIso(farFutureDate),
       agendaTopics: ['Aprovação orçamentária'],
     });
     const nearestFutureMeeting = createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
-      date: '2026-11-15',
+      date: nearIso,
       agendaTopics: ['Apoio de lideranças'],
       notes: 'Sala do Sumo Conselho às 08h',
     });
@@ -132,9 +143,9 @@ describe('SUMO - Painel Executivo e Métricas (Stake Summary)', () => {
 
     assert.ok(metrics.nextScheduledMeeting);
     assert.equal(metrics.nextScheduledMeeting.id, nearestFutureMeeting.id);
-    assert.equal(metrics.nextScheduledMeeting.date, '2026-11-15');
+    assert.equal(metrics.nextScheduledMeeting.date, nearIso);
     assert.equal(metrics.nextScheduledMeeting.status, 'scheduled');
-    assert.equal(formatMeetingDateDisplay(metrics.nextScheduledMeeting.date), '15/11/2026');
+    assert.equal(formatMeetingDateDisplay(metrics.nextScheduledMeeting.date), nearDisplay);
   });
 
   it('5. Não deve modificar nem interferir em frequência (sessões e registros permanecem intactos)', () => {

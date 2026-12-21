@@ -1,5 +1,5 @@
-import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { Input, MaterialSymbol } from '@/components/design-system';
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { FloatingDropdownPortal, Input, MaterialSymbol } from '@/components/design-system';
 import { Member } from '@/lib/types';
 import { searchMembers } from '@/lib/utils/member-search';
 import { cn } from '@/lib/utils';
@@ -33,6 +33,7 @@ export function MemberAutocomplete({
 }: MemberAutocompleteProps) {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const suggestions = useMemo(() => {
     if (!value || !value.trim()) return [];
@@ -50,15 +51,26 @@ export function MemberAutocomplete({
   }, [members, value, callingsMap]);
 
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+    function handleClickOutside(event: MouseEvent | TouchEvent) {
+      const target = event.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!dropdownRef.current || !dropdownRef.current.contains(target))
+      ) {
         setShowSuggestions(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
     };
+  }, []);
+
+  const handleCloseSuggestions = useCallback(() => {
+    setShowSuggestions(false);
   }, []);
 
   const handleSelectMember = (member: Member) => {
@@ -125,38 +137,39 @@ export function MemberAutocomplete({
           ) : undefined
         }
       />
-      {hasSuggestions && (
-        <div 
-          className="absolute z-50 left-0 right-0 top-full mt-1.5 bg-surface border border-outline-variant rounded-xl shadow-floating overflow-hidden max-h-60 overflow-y-auto divide-y divide-outline-variant/30"
-          role="listbox"
-        >
-          {suggestions.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              role="option"
-              aria-selected={false}
-              className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-on-surface hover:bg-surface-container-low transition-colors focus:bg-surface-container-low focus:outline-none cursor-pointer flex flex-col gap-0.5"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                handleSelectMember(m);
-              }}
-              onClick={() => {
-                handleSelectMember(m);
-              }}
-            >
-              <span className="font-medium text-on-surface">{m.fullName}</span>
-              {callingsMap?.get(m.id) ? (
-                <span className="text-xs font-semibold text-primary block truncate">
-                  Chamado: {callingsMap.get(m.id)}
-                </span>
-              ) : m.attendanceGroup ? (
-                <span className="text-xs text-on-surface-variant">{m.attendanceGroup}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      )}
+      <FloatingDropdownPortal
+        isOpen={hasSuggestions}
+        anchorRef={containerRef}
+        dropdownRef={dropdownRef}
+        onRequestClose={handleCloseSuggestions}
+        className="divide-y divide-outline-variant/30"
+      >
+        {suggestions.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="option"
+            aria-selected={false}
+            className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-on-surface hover:bg-surface-container-low transition-colors focus:bg-surface-container-low focus:outline-none cursor-pointer flex flex-col gap-0.5"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              handleSelectMember(m);
+            }}
+            onClick={() => {
+              handleSelectMember(m);
+            }}
+          >
+            <span className="font-medium text-on-surface">{m.fullName}</span>
+            {callingsMap?.get(m.id) ? (
+              <span className="text-xs font-semibold text-primary block truncate">
+                Chamado: {callingsMap.get(m.id)}
+              </span>
+            ) : m.attendanceGroup ? (
+              <span className="text-xs text-on-surface-variant">{m.attendanceGroup}</span>
+            ) : null}
+          </button>
+        ))}
+      </FloatingDropdownPortal>
     </div>
   );
 }

@@ -3,7 +3,8 @@
 import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
-import { MaterialSymbol } from '@/components/design-system';
+import { MaterialSymbol } from '../icons/MaterialSymbol';
+import { MatrixLoader } from '../skeletons';
 
 export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   icon: string;
@@ -36,9 +37,10 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         ref={ref}
         disabled={isDisabled}
         aria-label={ariaLabel}
+        suppressHydrationWarning
         whileTap={isDisabled || prefersReducedMotion ? undefined : { scale: 0.92 }}
         className={cn(
-          "inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 shrink-0 select-none",
+          "inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full transition-[background-color,color,border-color,box-shadow,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 shrink-0 select-none",
           variantStyles[variant],
           isDisabled && "opacity-60 cursor-not-allowed",
           className
@@ -46,7 +48,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         {...(props as any)}
       >
         {isLoading ? (
-          <MaterialSymbol name="progress_activity" size={24} className="animate-spin" />
+          <MatrixLoader size="sm" variant="pulse" />
         ) : (
           <MaterialSymbol name={icon} size={24} />
         )}

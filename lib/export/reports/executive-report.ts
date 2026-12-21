@@ -11,6 +11,10 @@ import {
 } from './types';
 import { getAttendanceCategory } from './unit-report';
 import { getMemberAttendanceGroup, getMemberAgeSummary } from '../../utils';
+import {
+  DEFAULT_ACTIVITY_MEETINGS_WINDOW,
+  formatActivityWindowCriteria,
+} from '../../services/stake-system-settings';
 
 export const CANONICAL_ORGANIZATION_ORDER = [
   'Primária',
@@ -61,7 +65,7 @@ export function getExecutiveReportData(
 
   const summary = {
     averageAttendance: analytics.summary.avg,
-    averageDifference: analytics.summary.avgDiff,
+    averageDifference: analytics.comparison ? analytics.comparison.percentChange : analytics.summary.avgDiff,
     uniqueParticipants: analytics.summary.unique,
     totalMembers,
     peakAttendance,
@@ -105,8 +109,7 @@ export function getExecutiveReportData(
     },
     unclassifiedCount: Math.max(
       0,
-      totalMembers - classifiedMembersCount,
-      analytics.retention.membersWithoutBase ?? 0
+      totalMembers - classifiedMembersCount
     ),
     membersWithoutBase: analytics.retention.membersWithoutBase ?? 0
   };
@@ -237,11 +240,26 @@ export function getExecutiveReportData(
     return createMemberParticipationData(member, undefined, 'none', 'Retorno recente');
   });
 
+  // Sem presença recente na unidade (4+ domingos consecutivos no histórico)
+  const absent4PlusList = analytics.alerts?.absent4PlusMembers || [];
+  const absent4Plus = buildLimitedList(absent4PlusList, 8, (item) => {
+    const member = typeof item === 'string' ? membersMap.get(item) : item;
+    if (!member) return null;
+    const isDrop = isDropMember(member.id);
+    return createMemberParticipationData(
+      member,
+      'zero',
+      isDrop ? 'drop' : 'none',
+      'Ausente 4+ domingos'
+    );
+  });
+
   const alerts = {
     dropRecent,
     lowParticipation,
     noRecentParticipation,
-    returnedRecent
+    returnedRecent,
+    absent4Plus
   };
 
   // 6. Organizações na ordem canônica oficial
@@ -316,16 +334,60 @@ export function getExecutiveReportData(
       : '';
     const rPeriodLabel = pStart && pEnd ? `${pStart} a ${pEnd}` : 'Últimos 12 meses';
 
+    const rawNominal = ret.nominalList || ret.listaNominal || [];
+    const inactiveMembers = rawNominal
+      .filter((m: any) => !m.isActive && !m.ativo)
+      .slice(0, 6)
+      .map((m: any) => {
+        const memObj = m.member || membersMap.get(m.memberId);
+        let formattedBaptism = '—';
+        if (m.baptismDate) {
+          const clean = String(m.baptismDate).split('T')[0];
+          const pts = clean.split('-');
+          formattedBaptism = pts.length === 3 ? `${pts[2]}/${pts[1]}/${pts[0]}` : clean;
+        }
+        return {
+          name: m.fullName || memObj?.fullName || 'Membro',
+          organization: memObj ? getMemberAttendanceGroup(memObj) : 'Não definido',
+          baptismDate: formattedBaptism,
+        };
+      });
+
+    const configuredWindow =
+      ret.activityMeetingsWindow ?? DEFAULT_ACTIVITY_MEETINGS_WINDOW;
     retention = {
       retentionRate: ret.retentionRate ?? 0,
       activeCount: ret.activeCount ?? 0,
       totalBaptized: ret.totalBaptized ?? 0,
       inactiveCount: ret.inactiveCount ?? 0,
       periodLabel: rPeriodLabel,
-      criteriaDescription: ret.criteria || 'Pelo menos 1 presença nas últimas 12 reuniões sacramentais',
-      consideredMeetingsCount: ret.consideredMeetings?.count || 12,
+      criteriaDescription:
+        ret.criteria || formatActivityWindowCriteria(configuredWindow),
+      consideredMeetingsCount: ret.consideredMeetings?.count ?? 0,
+      inactiveMembers,
     };
   }
+
+  const meetingBreakdown = (analytics.meetingBreakdown || []).map((item) => ({
+    name: item.name,
+    type: (item.isMainMeeting ? 'main' : 'group') as 'main' | 'group',
+    average: Math.round(item.averageAttendance),
+    sessionsCount: item.meetingsCount,
+    peak: item.uniqueParticipants,
+    uniqueParticipants: item.uniqueParticipants,
+  }));
+
+  const qCompleted = analytics.quality?.completed ?? 0;
+  const qNoMeeting = analytics.quality?.noMeeting ?? 0;
+  const qNotRecorded = analytics.quality?.notRecorded ?? 0;
+  const parsedManualDiff = Number.parseFloat(analytics.quality?.avgDifference ?? '0');
+  const qualityStats = {
+    completed: qCompleted,
+    noMeeting: qNoMeeting,
+    notRecorded: qNotRecorded,
+    totalExpected: qCompleted + qNoMeeting + qNotRecorded,
+    avgManualDiff: analytics.quality?.manualComparisons && Number.isFinite(parsedManualDiff) ? parsedManualDiff : null,
+  };
 
   return {
     unitName,
@@ -336,6 +398,11 @@ export function getExecutiveReportData(
     constancy,
     alerts,
     organizations,
-    retention
+    retention,
+    meetingBreakdown,
+    qualityStats,
+    familySummary: options?.familySummary ?? null,
+    callingsSummary: options?.callingsSummary ?? null,
+    aaronicPriesthood: options?.aaronicPriesthood ?? null,
   };
 }

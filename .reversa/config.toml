@@ -1,0 +1,11 @@
+[project]
+name = "Contagem+"
+doc_language = "Português"
+output_folder = "_reversa_sdd"
+
+[specs]
+layout = "feature-folder"
+granularity = "hybrid"
+custom_folders = []
+scout_suggestion = "hybrid"
+decided_at = "2026-12-15T19:35:00Z"

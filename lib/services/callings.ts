@@ -1,5 +1,6 @@
-import { UnitCalling, UnitProfile, Member, LeadershipGroup, LeadershipPosition } from '../types';
+import { UnitCalling, UnitProfile, Member, LeadershipGroup, LeadershipPosition, Unit, UserAccount, StakeSumoProfile } from '../types';
 import { normalizarTelefoneBrasil, isFakeOrPlaceholderPhone } from '../utils/phone';
+import { formatLocalDate } from '../utils/local-date';
 
 export interface CallingTemplateItem {
   topic: string;
@@ -543,15 +544,42 @@ export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroup
 }
 
 /**
+ * Verifica se o nome do tópico corresponde à seção "Membros do Sumo",
+ * que é sincronizada com a área da Estaca e não pode ser adicionada/editada manualmente na unidade.
+ */
+export function isSumoCallingTopic(topic?: string | null): boolean {
+  if (!topic) return false;
+  const normalized = topic
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+
+  return (
+    normalized === 'membros do sumo' ||
+    normalized === 'membros do sumo conselho' ||
+    normalized === 'sumo conselho' ||
+    normalized === 'membros do sumo conselheiro'
+  );
+}
+
+/**
  * Retorna todos os tópicos disponíveis no sistema (oficiais + customizados).
  */
-export function getAvailableTopics(existingCallings: UnitCalling[]): string[] {
+export function getAvailableTopics(
+  existingCallings: UnitCalling[],
+  options?: { excludeSumo?: boolean }
+): string[] {
   const topicsSet = new Set<string>();
   for (const item of OFFICIAL_CALLING_TEMPLATES) {
+    if (options?.excludeSumo && isSumoCallingTopic(item.topic)) continue;
     topicsSet.add(item.topic);
   }
   for (const c of existingCallings) {
-    if (c.organization) topicsSet.add(c.organization);
+    if (!c.organization) continue;
+    if (options?.excludeSumo && isSumoCallingTopic(c.organization)) continue;
+    topicsSet.add(c.organization);
   }
   return Array.from(topicsSet);
 }
@@ -714,6 +742,137 @@ export function ensureMembrosDoSumoGroup(leadership: LeadershipGroup[], unitId?:
   return list;
 }
 
+export interface ResolvedUnitSumoSlot {
+  memberId?: string;
+  memberName: string;
+  phone?: string;
+  dateAssigned?: string;
+}
+
+export interface ResolvedUnitSumoAssignments {
+  unidade: ResolvedUnitSumoSlot | null;
+  quorumElderes: ResolvedUnitSumoSlot | null;
+}
+
+/**
+ * Resolve os membros do Sumo Conselho designados pela área da Estaca para uma unidade
+ * diretamente a partir dos dados armazenados (sem depender do singleton db).
+ */
+export function resolveUnitSumoAssignmentsFromData(
+  unitId: string,
+  stakeId: string | undefined,
+  data: {
+    units?: Unit[];
+    userAccounts?: UserAccount[];
+    stakeSumoProfiles?: StakeSumoProfile[];
+    members?: Member[];
+  }
+): ResolvedUnitSumoAssignments {
+  if (!unitId) {
+    return { unidade: null, quorumElderes: null };
+  }
+
+  const units = data.units || [];
+  const targetUnit = units.find((u) => u.id === unitId);
+  const targetUnitName = targetUnit?.name?.trim().toLowerCase();
+  const effectiveStakeId = stakeId || targetUnit?.stakeId;
+  const members = data.members || [];
+
+  const resolveMemberPhone = (memberId?: string, memberName?: string, accountPhone?: string): string | undefined => {
+    if (memberId) {
+      const m = members.find((item) => item.id === memberId);
+      if (m?.phone && !isFakeOrPlaceholderPhone(m.phone)) {
+        return normalizarTelefoneBrasil(m.phone);
+      }
+    }
+    if (memberName) {
+      const m = members.find(
+        (item) => item.fullName.toLowerCase().trim() === memberName.toLowerCase().trim()
+      );
+      if (m?.phone && !isFakeOrPlaceholderPhone(m.phone)) {
+        return normalizarTelefoneBrasil(m.phone);
+      }
+    }
+    if (accountPhone && !isFakeOrPlaceholderPhone(accountPhone)) {
+      return normalizarTelefoneBrasil(accountPhone);
+    }
+    return undefined;
+  };
+
+  let unidade: ResolvedUnitSumoSlot | null = null;
+  let quorumElderes: ResolvedUnitSumoSlot | null = null;
+
+  // 1. Fonte principal: Contas da Estaca (/estaca/gestao/contas/editar)
+  const accounts = (data.userAccounts || []).filter(
+    (a) =>
+      a.accessArea === 'estaca' &&
+      a.status !== 'inactive' &&
+      (!effectiveStakeId || !a.stakeId || a.stakeId === effectiveStakeId)
+  );
+
+  for (const acc of accounts) {
+    const hc = acc.highCouncilDetails;
+    if (!hc || !acc.memberName?.trim()) continue;
+
+    const matchesUnit =
+      hc.responsibleUnitId === unitId ||
+      (Boolean(targetUnitName) &&
+        hc.responsibleUnitName?.trim().toLowerCase() === targetUnitName);
+
+    if (!matchesUnit) continue;
+
+    const cleanName = acc.memberName.trim();
+    const phone = resolveMemberPhone(acc.memberId, cleanName, acc.phone);
+
+    if (hc.assignmentType === 'unidade' && !unidade) {
+      unidade = {
+        memberId: acc.memberId,
+        memberName: cleanName,
+        phone,
+        dateAssigned: acc.supportDate,
+      };
+    } else if (hc.assignmentType === 'quorum_elderes' && !quorumElderes) {
+      quorumElderes = {
+        memberId: acc.memberId,
+        memberName: cleanName,
+        phone,
+        dateAssigned: acc.supportDate,
+      };
+    }
+  }
+
+  // 2. Fallback: Perfis salvos em StakeSumoProfile
+  if (!unidade || !quorumElderes) {
+    const sumoProfiles = (data.stakeSumoProfiles || []).filter(
+      (p) => !effectiveStakeId || !p.stakeId || p.stakeId === effectiveStakeId
+    );
+    for (const profile of sumoProfiles) {
+      if (profile.unitId !== unitId) continue;
+      const member = members.find((m) => m.id === profile.memberId);
+      if (!member?.fullName?.trim()) continue;
+
+      const quorumNorm = (profile.quorumType || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+      const slot: ResolvedUnitSumoSlot = {
+        memberId: member.id,
+        memberName: member.fullName.trim(),
+        phone: resolveMemberPhone(member.id, member.fullName),
+      };
+
+      if (quorumNorm.includes('quorum') || quorumNorm.includes('elderes')) {
+        if (!quorumElderes) quorumElderes = slot;
+      } else if (!unidade) {
+        unidade = slot;
+      }
+    }
+  }
+
+  return { unidade, quorumElderes };
+}
+
 /**
  * Sincroniza um chamado alterado na página de chamados com o perfil de liderança da unidade.
  * Puxa o telefone diretamente do membro cadastrado.
@@ -733,7 +892,11 @@ export function syncCallingToLeadership(
     targetGroupName = 'Membros do Sumo';
     if (title === 'unidade') targetTitle = 'UNIDADE';
     else if (title.includes('quórum') || title.includes('quorum') || title.includes('élderes') || title.includes('elderes')) targetTitle = 'QUÓRUM DE ÉLDERES';
-  } else if (org === 'bispado' || org === 'presidência do ramo' || org === 'presidencia do ramo' || org === 'bispado e secretários') {
+  } else if (
+    org.includes('bispado') ||
+    org.includes('presidência do ramo') ||
+    org.includes('presidencia do ramo')
+  ) {
     if (title === 'bispo' || title === 'presidente do ramo') {
       targetGroupName = 'Bispado';
       targetTitle = 'Bispo';
@@ -754,12 +917,17 @@ export function syncCallingToLeadership(
     targetGroupName = 'Quórum de Élderes';
     if (title.includes('primeiro conselheiro')) targetTitle = 'Primeiro Conselheiro';
     else if (title.includes('segundo conselheiro')) targetTitle = 'Segundo Conselheiro';
-    else if (title.includes('secretário') || title.includes('secretario')) targetTitle = 'Secretário';
-    else if (title.includes('presidente')) targetTitle = 'Presidente';
+    else if ((title.includes('secretário') || title.includes('secretario')) && !title.includes('assistente')) targetTitle = 'Secretário';
+    else if (title === 'presidente' || title.includes('presidente do quórum') || title.includes('presidente do quorum')) targetTitle = 'Presidente';
+    else return false;
   } else if (org === 'sociedade de socorro' && title.includes('presidente')) {
     targetGroupName = 'Conselho da Ala';
     targetTitle = 'Presidente da Sociedade de Socorro';
-  } else if ((org === 'moças' || org === 'mocas') && title.includes('presidente')) {
+  } else if (
+    (org === 'moças' || org === 'mocas') &&
+    title.includes('presidente') &&
+    (!calling.subtopic || calling.subtopic.toLowerCase().includes('presidência das moças') || calling.subtopic.toLowerCase().includes('presidencia das mocas'))
+  ) {
     targetGroupName = 'Conselho da Ala';
     targetTitle = 'Presidente das Moças';
   } else if ((org === 'primária' || org === 'primaria') && title.includes('presidente')) {
@@ -768,7 +936,11 @@ export function syncCallingToLeadership(
   } else if (org === 'escola dominical' && title.includes('presidente')) {
     targetGroupName = 'Conselho da Ala';
     targetTitle = 'Presidente da Escola Dominical';
-  } else if ((org === 'obra missionária' || org === 'missionários de ala' || org === 'missionários de ramo') && (title.includes('missão') || title.includes('missao'))) {
+  } else if (
+    (org === 'obra missionária' || org === 'missionários de ala' || org === 'missionários de ramo') &&
+    (title.includes('missão') || title.includes('missao')) &&
+    !title.includes('assistente')
+  ) {
     targetGroupName = 'Conselho da Ala';
     targetTitle = 'Líder da Missão da Ala';
   }
@@ -803,27 +975,50 @@ export function syncCallingToLeadership(
   if (!pos) return false;
 
   const isAssigned = Boolean(calling.memberName?.trim());
-  pos.name = isAssigned ? calling.memberName!.trim() : '';
-  pos.memberId = isAssigned ? calling.memberId : undefined;
+  const nextName = isAssigned ? calling.memberName!.trim() : '';
+  const nextMemberId = isAssigned ? calling.memberId : undefined;
+  const prevName = pos.isOpen ? '' : (pos.name?.trim() || '');
+  const isMemberChanged =
+    (pos.memberId || undefined) !== nextMemberId ||
+    prevName.toLowerCase() !== nextName.toLowerCase();
+
+  pos.name = nextName;
+  pos.memberId = nextMemberId;
   pos.isOpen = !isAssigned;
 
-  if (isAssigned) {
+  if (!isAssigned) {
+    pos.phone = '';
+    pos.designation = undefined;
+  } else {
+    if (isMemberChanged) {
+      // Limpa telefone e designação do líder anterior antes de resolver os do novo líder
+      pos.phone = '';
+      pos.designation = undefined;
+    }
+
+    if (calling.designation !== undefined) {
+      pos.designation = calling.designation?.trim() || undefined;
+    }
+
     let phone = '';
     if (calling.memberId && members) {
       const m = members.find(item => item.id === calling.memberId);
-      if (m?.phone) phone = m.phone;
+      if (m?.phone && !isFakeOrPlaceholderPhone(m.phone)) phone = m.phone;
     } else if (calling.memberName && members) {
       const m = members.find(item => item.fullName.toLowerCase().trim() === calling.memberName!.toLowerCase().trim());
-      if (m?.phone) phone = m.phone;
+      if (m?.phone && !isFakeOrPlaceholderPhone(m.phone)) phone = m.phone;
     }
     if (phone) {
       pos.phone = phone;
     }
-  } else {
-    pos.phone = '';
   }
 
   return true;
+}
+
+export interface SyncLeadershipToCallingsOptions {
+  preserveCallingAssignments?: boolean;
+  allowClearMemberPhone?: boolean;
 }
 
 /**
@@ -833,11 +1028,14 @@ export function syncLeadershipToCallings(
   leadership: LeadershipGroup[],
   callings: UnitCalling[],
   unitId: string,
-  members?: Member[]
+  members?: Member[],
+  options?: SyncLeadershipToCallingsOptions
 ): { updatedCallings: UnitCalling[]; modifiedMembers: Member[] } {
   const clone = [...callings];
   const modifiedMembers: Member[] = [];
   const now = new Date().toISOString();
+  const preserveCallingAssignments = Boolean(options?.preserveCallingAssignments);
+  const allowClearMemberPhone = Boolean(options?.allowClearMemberPhone);
 
   for (const group of leadership) {
     const groupNameNorm = group.groupName.trim().toLowerCase();
@@ -870,7 +1068,7 @@ export function syncLeadershipToCallings(
       } else if (groupNameNorm === 'secretários' || groupNameNorm === 'secretarios' || groupNameNorm === 'secretarias' || groupNameNorm === 'secretaria') {
         matchedCalling = clone.find(c => {
           const org = c.organization.trim().toLowerCase();
-          const isSecOrg = org === 'secretaria' || org === 'secretários' || org === 'secretarios' || org.includes('bispado');
+          const isSecOrg = org === 'secretaria' || org === 'secretários' || org === 'secretarios' || org.includes('bispado') || org.includes('presidência do ramo') || org.includes('presidencia do ramo');
           return isSecOrg && c.title.trim().toLowerCase() === posTitleNorm;
         });
       } else if (groupNameNorm === 'quórum de élderes' || groupNameNorm === 'quorum de elderes') {
@@ -881,7 +1079,7 @@ export function syncLeadershipToCallings(
           if (posTitleNorm === 'presidente') return t === 'presidente' || t === 'presidente do quórum de élderes' || t === 'presidente do quorum de elderes';
           if (posTitleNorm.includes('primeiro conselheiro')) return t.includes('primeiro conselheiro');
           if (posTitleNorm.includes('segundo conselheiro')) return t.includes('segundo conselheiro');
-          if (posTitleNorm.includes('secretário') || posTitleNorm.includes('secretario')) return t.includes('secretário') || t.includes('secretario');
+          if (posTitleNorm.includes('secretário') || posTitleNorm.includes('secretario')) return (t.includes('secretário') || t.includes('secretario')) && !t.includes('assistente');
           return false;
         });
       } else if (groupNameNorm === 'conselho da ala' || groupNameNorm === 'conselho do ramo' || groupNameNorm === 'conselho do grupo' || groupNameNorm === 'obra missionária') {
@@ -907,7 +1105,7 @@ export function syncLeadershipToCallings(
         });
       }
 
-      const isAssigned = !pos.isOpen && Boolean(pos.name?.trim());
+      const isAssigned = !pos.isOpen && Boolean(pos.name?.trim()) && pos.name?.trim() !== 'Chamado em Aberto';
       
       let effectiveMemberId = pos.memberId;
       if (isAssigned && !effectiveMemberId && members) {
@@ -915,13 +1113,23 @@ export function syncLeadershipToCallings(
         if (found) effectiveMemberId = found.id;
       }
 
-      // Se o usuário selecionou/vinculou um membro e o telefone foi preenchido ou alterado, atualiza o cadastro do membro!
-      if (isAssigned && effectiveMemberId && members && pos.phone?.trim() && !isFakeOrPlaceholderPhone(pos.phone)) {
+      // Atualiza ou limpa o telefone diretamente no cadastro do membro
+      if (isAssigned && effectiveMemberId && members) {
         const member = members.find(m => m.id === effectiveMemberId);
         if (member) {
-          const cleanPhone = normalizarTelefoneBrasil(pos.phone);
-          if (cleanPhone && member.phone !== cleanPhone) {
-            member.phone = cleanPhone;
+          const hasValidPosPhone = Boolean(pos.phone?.trim()) && !isFakeOrPlaceholderPhone(pos.phone);
+          if (hasValidPosPhone) {
+            const cleanPhone = normalizarTelefoneBrasil(pos.phone);
+            if (cleanPhone && member.phone !== cleanPhone) {
+              member.phone = cleanPhone;
+              member.updatedAt = now;
+              if (!modifiedMembers.some(m => m.id === member.id)) {
+                modifiedMembers.push(member);
+              }
+            }
+          } else if (allowClearMemberPhone && member.phone) {
+            member.phone = undefined;
+            member.updatedAt = now;
             if (!modifiedMembers.some(m => m.id === member.id)) {
               modifiedMembers.push(member);
             }
@@ -930,20 +1138,30 @@ export function syncLeadershipToCallings(
       }
 
       if (matchedCalling) {
-        if (isAssigned) {
+        if (preserveCallingAssignments) {
+          // A área de Chamados decide quem ocupa o cargo; o Perfil propaga apenas a designação.
+          const isCallingAssigned = Boolean(matchedCalling.memberName?.trim());
+          const nextDesignation = isCallingAssigned ? (pos.designation?.trim() || undefined) : undefined;
+          if (matchedCalling.designation !== nextDesignation) {
+            matchedCalling.designation = nextDesignation;
+            matchedCalling.updatedAt = now;
+          }
+        } else if (isAssigned) {
           matchedCalling.memberName = pos.name!.trim();
           matchedCalling.memberId = effectiveMemberId;
+          matchedCalling.designation = pos.designation?.trim() || undefined;
           if (!matchedCalling.dateAssigned) {
-            matchedCalling.dateAssigned = now.slice(0, 10);
+            matchedCalling.dateAssigned = formatLocalDate(new Date());
           }
           matchedCalling.updatedAt = now;
         } else {
           matchedCalling.memberName = undefined;
           matchedCalling.memberId = undefined;
           matchedCalling.dateAssigned = undefined;
+          matchedCalling.designation = undefined;
           matchedCalling.updatedAt = now;
         }
-      } else if (isAssigned) {
+      } else if (isAssigned && !preserveCallingAssignments) {
         // Se o chamado ainda não existe na lista (ex: Membros do Sumo ainda não semeado), cria!
         let orgName = group.groupName;
         if (groupNameNorm.includes('sumo')) orgName = 'Membros do Sumo';
@@ -956,7 +1174,8 @@ export function syncLeadershipToCallings(
           title: pos.title,
           memberName: pos.name!.trim(),
           memberId: effectiveMemberId,
-          dateAssigned: now.slice(0, 10),
+          designation: pos.designation?.trim() || undefined,
+          dateAssigned: formatLocalDate(new Date()),
           createdAt: now,
           updatedAt: now,
         });

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,10 +13,14 @@ import {
   Select,
   ConfirmDialog,
   BackButton,
+  useSlidingIndicator,
   toast,
 } from "@/components/design-system";
+import { cn } from "@/lib/utils";
 import { useStakeScope } from "@/components/stake/management/stake-scope-provider";
+import { GestaoModuleGuard } from "@/components/stake/management/gestao-module-guard";
 import { CriticalAreaDialog } from "@/components/stake/management/critical-area-dialog";
+import { CONFIRMED_UNITS_SESSION_KEY, writeSessionFlag } from "@/lib/storage/keys";
 import { listManagedUnits } from "@/lib/services/stake-management";
 import { db } from "@/lib/storage";
 import { useDbSubscribe } from "@/lib/hooks/useDbSubscribe";
@@ -33,6 +37,7 @@ import {
 } from "@/lib/services/unit-reorganization";
 import { downloadReorganizationExcel } from "@/lib/export/excel/reorganization-checklist";
 import { normalizeDateOnly } from "@/lib/services/unit-history";
+import { formatLocalDate } from "@/lib/attendance-utils";
 
 interface AvailableMemberItem extends Member {
   unitName: string;
@@ -52,7 +57,7 @@ export default function ReorganizarUnidadesPage() {
   // Verificação inicial de confirmação de área crítica
   useEffect(() => {
     try {
-      const confirmed = sessionStorage.getItem("contagem_unidades_confirmed");
+      const confirmed = sessionStorage.getItem(CONFIRMED_UNITS_SESSION_KEY);
       if (confirmed !== "true") {
         setIsGateOpen(true);
       } else {
@@ -64,9 +69,7 @@ export default function ReorganizarUnidadesPage() {
   }, []);
 
   const handleGateConfirm = () => {
-    try {
-      sessionStorage.setItem("contagem_unidades_confirmed", "true");
-    } catch {}
+    writeSessionFlag(CONFIRMED_UNITS_SESSION_KEY, true);
     setIsGateOpen(false);
     setIsVerified(true);
   };
@@ -83,6 +86,7 @@ export default function ReorganizarUnidadesPage() {
   const reloadData = useCallback(() => setRefreshKey((prev) => prev + 1), []);
 
   const managedUnits = useMemo(() => {
+    void refreshKey;
     return listManagedUnits(stakeId, { status: "all" });
   }, [stakeId, refreshKey]);
 
@@ -97,7 +101,7 @@ export default function ReorganizarUnidadesPage() {
   const [destinationUnitId, setDestinationUnitId] = useState<string>("");
   const [sourceUnitIds, setSourceUnitIds] = useState<string[]>([]);
   const [effectiveDate, setEffectiveDate] = useState<string>(() => {
-    return normalizeDateOnly(new Date().toISOString());
+    return formatLocalDate(new Date());
   });
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [explicitFamilyIds, setExplicitFamilyIds] = useState<string[]>([]);
@@ -107,6 +111,12 @@ export default function ReorganizarUnidadesPage() {
   // Filtros visuais
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"members" | "families">("members");
+  const viewModeTabsRef = useRef<HTMLDivElement>(null);
+  const viewModePillRef = useSlidingIndicator(viewMode, viewModeTabsRef);
+  const [viewTabsMounted, setViewTabsMounted] = useState(false);
+  useEffect(() => {
+    setViewTabsMounted(true);
+  }, []);
 
   // Diálogos de confirmação
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -142,6 +152,7 @@ export default function ReorganizarUnidadesPage() {
   // LISTA DE MEMBROS DISPONÍVEIS DAS UNIDADES DE ORIGEM
   // -------------------------------------------------------------
   const availableMembers = useMemo(() => {
+    void refreshKey;
     if (sourceUnitIds.length === 0) return [];
     const list: (Member & { unitName: string; familyName?: string; familyRole?: string })[] = [];
 
@@ -178,6 +189,7 @@ export default function ReorganizarUnidadesPage() {
 
   // Famílias das unidades de origem
   const availableFamilies = useMemo(() => {
+    void refreshKey;
     if (sourceUnitIds.length === 0) return [];
     const list: { family: UnitFamily; unitName: string }[] = [];
     for (const uid of sourceUnitIds) {
@@ -201,10 +213,12 @@ export default function ReorganizarUnidadesPage() {
   // ANÁLISES EM TEMPO REAL: FAMÍLIAS & CONTAS
   // -------------------------------------------------------------
   const familyIssues = useMemo(() => {
+    void refreshKey;
     return detectReorganizationFamilyIssues(selectedMemberIds, sourceUnitIds);
   }, [selectedMemberIds, sourceUnitIds, refreshKey]);
 
   const accountIssues = useMemo(() => {
+    void refreshKey;
     if (!destinationUnitId) return [];
     return detectReorganizationAccountIssues(selectedMemberIds, destinationUnitId);
   }, [selectedMemberIds, destinationUnitId, refreshKey]);
@@ -299,6 +313,9 @@ export default function ReorganizarUnidadesPage() {
     if (missing.length === 0) return;
     if (familyId) {
       setExplicitFamilyIds((prev) => Array.from(new Set([...prev, familyId])));
+    } else {
+      const allIssueFamilyIds = familyIssues.map((issue) => issue.familyId);
+      setExplicitFamilyIds((prev) => Array.from(new Set([...prev, ...allIssueFamilyIds])));
     }
     setSelectedMemberIds((prev) => Array.from(new Set([...prev, ...missing])));
     toast.success(`${missing.length} familiar(es) incluído(s) para transferência familiar completa.`);
@@ -406,7 +423,12 @@ export default function ReorganizarUnidadesPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-16">
+    <GestaoModuleGuard
+      cardId="unidades_estaca"
+      requiredLevel="edit"
+      backHref="/estaca/gestao/unidades"
+    >
+      <div className="space-y-6 max-w-5xl mx-auto pb-16">
       <CriticalAreaDialog
         isOpen={isGateOpen}
         onCancel={handleGateCancel}
@@ -568,28 +590,49 @@ export default function ReorganizarUnidadesPage() {
               </div>
             </div>
 
-            {/* Alternância de Modo de Visualização */}
-            <div className="flex items-center gap-1 bg-surface-container-low p-1 rounded-xl border border-outline-variant/30 self-start sm:self-auto">
+            {/* Alternância de Modo de Visualização com pílula deslizante */}
+            <div
+              ref={viewModeTabsRef}
+              role="tablist"
+              aria-label="Modo de exibição dos membros"
+              className="relative inline-flex items-center gap-1 bg-surface-container-low p-1 rounded-xl border border-outline-variant/30 self-start sm:self-auto"
+            >
+              <span
+                ref={viewModePillRef}
+                aria-hidden="true"
+                className={cn(
+                  "t-tabs-pill pointer-events-none absolute top-0 left-0 z-0 rounded-lg bg-surface shadow-sm",
+                  !viewTabsMounted && "opacity-0"
+                )}
+              />
               <button
                 type="button"
+                role="tab"
+                aria-selected={viewMode === "members"}
+                data-tab-active={viewMode === "members" ? "true" : "false"}
                 onClick={() => setViewMode("members")}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                className={cn(
+                  "relative z-10 min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer",
                   viewMode === "members"
-                    ? "bg-surface text-primary shadow-sm"
+                    ? cn("text-primary", !viewTabsMounted && "bg-surface shadow-sm")
                     : "text-on-surface-variant hover:text-on-surface"
-                }`}
+                )}
                 id="btn-view-membros"
               >
                 Por Membro
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={viewMode === "families"}
+                data-tab-active={viewMode === "families" ? "true" : "false"}
                 onClick={() => setViewMode("families")}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                className={cn(
+                  "relative z-10 min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer",
                   viewMode === "families"
-                    ? "bg-surface text-primary shadow-sm"
+                    ? cn("text-primary", !viewTabsMounted && "bg-surface shadow-sm")
                     : "text-on-surface-variant hover:text-on-surface"
-                }`}
+                )}
                 id="btn-view-familias"
               >
                 Agrupado por Família
@@ -621,7 +664,10 @@ export default function ReorganizarUnidadesPage() {
                 <span className="text-outline-variant">•</span>
                 <button
                   type="button"
-                  onClick={() => setSelectedMemberIds([])}
+                  onClick={() => {
+                    setSelectedMemberIds([]);
+                    setExplicitFamilyIds([]);
+                  }}
                   className="text-xs font-semibold text-on-surface-variant hover:underline"
                 >
                   Limpar seleção
@@ -1234,5 +1280,6 @@ export default function ReorganizarUnidadesPage() {
         </div>
       </AppDialog>
     </div>
+    </GestaoModuleGuard>
   );
 }

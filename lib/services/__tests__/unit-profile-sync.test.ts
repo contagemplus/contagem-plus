@@ -186,4 +186,102 @@ describe('Perfil da Unidade - Membros do Sumo, Sincronização Bidirecional e Su
     assert.ok(sumoTemplates.some(t => t.title === 'UNIDADE'));
     assert.ok(sumoTemplates.some(t => t.title === 'QUÓRUM DE ÉLDERES'));
   });
+
+  // 5. Atualização de WhatsApp não deve criar duplicidade no cadastro de membros
+  it('5. deve atualizar o telefone do membro existente sem duplicar cadastro ao salvar perfil da unidade', () => {
+    const memberId = 'mem_bispado_1';
+    const testMember: Member = {
+      id: memberId,
+      unitId: testUnitId,
+      fullName: 'Antônio Ferreira Bispo',
+      phone: '31988881111',
+      gender: 'M',
+      address: '',
+      participatesInAttendance: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    db.saveMember(testMember);
+
+    const initialMembers = db.getMembers(testUnitId);
+    const initialCount = initialMembers.length;
+
+    // Altera o telefone na liderança do perfil
+    const novoWhats = '31988882222';
+    const currentProfile = db.getUnitProfile(testUnitId) || {
+      unitId: testUnitId,
+      unitType: 'ala',
+      location: {},
+      sacramentMeeting: { dayOfWeek: 'Domingo', time: '09:00' },
+      otherMeetings: [],
+      leadership: [],
+      updatedAt: new Date().toISOString(),
+    };
+
+    const bispGroup = currentProfile.leadership.find(g => g.groupName === 'Bispado') || {
+      id: 'lg_bisp_test',
+      groupName: 'Bispado',
+      positions: []
+    };
+    let bispoPos = bispGroup.positions.find(p => p.title === 'Bispo');
+    if (!bispoPos) {
+      bispoPos = { id: 'pos_bispo_1', title: 'Bispo', name: testMember.fullName, memberId, phone: novoWhats, isOpen: false };
+      bispGroup.positions.push(bispoPos);
+    } else {
+      bispoPos.phone = novoWhats;
+      bispoPos.memberId = memberId;
+      bispoPos.name = testMember.fullName;
+      bispoPos.isOpen = false;
+    }
+    if (!currentProfile.leadership.some(g => g.groupName === 'Bispado')) {
+      currentProfile.leadership.push(bispGroup);
+    }
+
+    db.saveUnitProfile(currentProfile);
+
+    // 1. Não houve duplicidade de membros
+    const finalMembers = db.getMembers(testUnitId);
+    assert.equal(finalMembers.length, initialCount, 'Total de membros não deve aumentar (sem duplicidade)');
+
+    // 2. Telefone do membro foi alterado
+    const updatedMember = db.getMember(memberId);
+    assert.equal(updatedMember?.phone, novoWhats, 'Telefone do membro deve estar atualizado');
+    assert.equal(updatedMember?.fullName, 'Antônio Ferreira Bispo');
+  });
+
+  // 6. Análise de visibilidade canônica para chamados em aberto vs preenchidos
+  it('6. deve analisar e garantir quais chamados aparecem mesmo em aberto e quais não aparecem', () => {
+    // 1. Membros do Sumo: APARECEM mesmo em aberto
+    assert.equal(shouldDisplayLeadershipPosition('Membros do Sumo', { title: 'UNIDADE', isOpen: true, name: 'Chamado em Aberto' }), true);
+    assert.equal(shouldDisplayLeadershipPosition('Membros do Sumo', { title: 'QUÓRUM DE ÉLDERES', isOpen: true, name: '' }), true);
+
+    // 2. Bispado / Presidência do Ramo: APARECEM mesmo em aberto
+    assert.equal(shouldDisplayLeadershipPosition('Bispado', { title: 'Bispo', isOpen: true, name: 'Chamado em Aberto' }), true);
+    assert.equal(shouldDisplayLeadershipPosition('Bispado', { title: 'Primeiro Conselheiro', isOpen: true, name: '' }), true);
+    assert.equal(shouldDisplayLeadershipPosition('Bispado', { title: 'Segundo Conselheiro', isOpen: true }), true);
+    assert.equal(shouldDisplayLeadershipPosition('Presidência do Ramo', { title: 'Presidente do Ramo', isOpen: true }), true);
+
+    // 3. Quórum de Élderes: Presidência APARECE mesmo em aberto
+    assert.equal(shouldDisplayLeadershipPosition('Quórum de Élderes', { title: 'Presidente', isOpen: true, name: 'Chamado em Aberto' }), true);
+    assert.equal(shouldDisplayLeadershipPosition('Quórum de Élderes', { title: 'Primeiro Conselheiro', isOpen: true }), true);
+    assert.equal(shouldDisplayLeadershipPosition('Quórum de Élderes', { title: 'Segundo Conselheiro', isOpen: true }), true);
+
+    // 4. Secretário do Quórum de Élderes: NÃO APARECE em aberto (apenas preenchido)
+    assert.equal(shouldDisplayLeadershipPosition('Quórum de Élderes', { title: 'Secretário', isOpen: true }), false);
+    assert.equal(shouldDisplayLeadershipPosition('Quórum de Élderes', { title: 'Secretário', name: 'Lucas Secretário', isOpen: false }), true);
+
+    // 5. Secretários da Ala / Ramo: NÃO APARECEM em aberto (apenas preenchidos)
+    assert.equal(shouldDisplayLeadershipPosition('Secretários', { title: 'Secretário da Ala', isOpen: true, name: 'Chamado em Aberto' }), false);
+    assert.equal(shouldDisplayLeadershipPosition('Secretários', { title: 'Secretário Executivo da Ala', isOpen: true }), false);
+    assert.equal(shouldDisplayLeadershipPosition('Secretários', { title: 'Secretário da Ala', name: 'Marcos Secretário', isOpen: false }), true);
+
+    // 6. Conselho da Ala: NÃO APARECEM em aberto (apenas preenchidos)
+    assert.equal(shouldDisplayLeadershipPosition('Conselho da Ala', { title: 'Presidente da Sociedade de Socorro', isOpen: true }), false);
+    assert.equal(shouldDisplayLeadershipPosition('Conselho da Ala', { title: 'Líder da Missão da Ala', isOpen: true, name: 'Chamado em Aberto' }), false);
+    assert.equal(shouldDisplayLeadershipPosition('Conselho da Ala', { title: 'Presidente das Moças', isOpen: true }), false);
+    assert.equal(shouldDisplayLeadershipPosition('Conselho da Ala', { title: 'Presidente da Primária', isOpen: true }), false);
+    assert.equal(shouldDisplayLeadershipPosition('Conselho da Ala', { title: 'Presidente da Escola Dominical', isOpen: true }), false);
+
+    assert.equal(shouldDisplayLeadershipPosition('Conselho da Ala', { title: 'Presidente da Sociedade de Socorro', name: 'Ana Presidente', isOpen: false }), true);
+  });
 });

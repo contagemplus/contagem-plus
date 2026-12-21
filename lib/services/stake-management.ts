@@ -5,6 +5,7 @@ import { matchesNormalizedSearch, normalizeSearchString } from '../utils/member-
 import { generateId } from '../utils/id';
 import { recordMemberUnitTransfer, handleMemberCallingsOnTransfer } from './unit-history';
 import { handleMemberAccountTransfer } from './account-management';
+import { formatLocalDate } from '../utils/local-date';
 
 type ManagementStore = Pick<typeof db,
   'getStake' | 'getUnit' | 'getUnitsByStake' | 'getUnitProfile' | 'saveUnit' |
@@ -39,11 +40,41 @@ export interface UnitLocationForm {
   zipCode?: string;
 }
 
+export const MISSIONARY_COORDINATION_WEEKDAYS = [
+  'Domingo',
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado',
+] as const;
+
+/** Normaliza o nome do dia da semana da coordenação missionária para o rótulo canônico. */
+export function normalizeMissionaryWeekday(raw?: string): string {
+  const clean = (raw || '').trim();
+  if (!clean) return '';
+  const normalized = clean
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (normalized.startsWith('dom')) return 'Domingo';
+  if (normalized.startsWith('seg')) return 'Segunda-feira';
+  if (normalized.startsWith('ter')) return 'Terça-feira';
+  if (normalized.startsWith('qua')) return 'Quarta-feira';
+  if (normalized.startsWith('qui')) return 'Quinta-feira';
+  if (normalized.startsWith('sex')) return 'Sexta-feira';
+  if (normalized.startsWith('sab')) return 'Sábado';
+  return clean;
+}
+
 export interface UnitAdministrativeForm {
   name: string;
   unitType: ManagedUnitType;
   meetingTime: string;
   meetingLocation?: string;
+  missionaryCoordinationDay?: string;
   location?: UnitLocationForm;
 }
 
@@ -123,6 +154,14 @@ export function updateUnitFromAdministrativeForm(
     ...previous?.location,
     ...(input.location || {}),
   };
+  const missionaryCoordination =
+    input.missionaryCoordinationDay !== undefined
+      ? {
+          ...(previous?.missionaryCoordination || {}),
+          dayOfWeek: normalizeMissionaryWeekday(input.missionaryCoordinationDay) || undefined,
+        }
+      : previous?.missionaryCoordination;
+
   const profile: UnitProfile = {
     ...(previous ?? {
       unitId,
@@ -138,8 +177,12 @@ export function updateUnitFromAdministrativeForm(
       ...previous?.sacramentMeeting,
       dayOfWeek: previous?.sacramentMeeting?.dayOfWeek || 'Domingo',
       time: meetingTime,
-      location: input.meetingLocation?.trim() || [mergedLocation.street, mergedLocation.number].filter(Boolean).join(', ') || previous?.sacramentMeeting?.location || undefined,
+      location:
+        input.meetingLocation !== undefined
+          ? (input.meetingLocation.trim() || undefined)
+          : (previous?.sacramentMeeting?.location || [mergedLocation.street, mergedLocation.number].filter(Boolean).join(', ') || undefined),
     },
+    ...(missionaryCoordination ? { missionaryCoordination } : {}),
   };
   return updateUnit(stakeId, unitId, { name: input.name, profile }, store);
 }
@@ -353,17 +396,19 @@ export function graduateGroupToBranch(
   // 2. Transferir membros designados do grupo para o novo ramo
   let transferredCount = 0;
   if (input.transferMembers !== false) {
-    const allMembers = db.getMembers(unitId);
-    const now = new Date().toISOString();
+    const allMembers = store.getMembers(unitId);
+    const effectiveDate = formatLocalDate(new Date());
+    const saveMember = store.saveMember ? store.saveMember.bind(store) : db.saveMember.bind(db);
     for (const m of allMembers) {
       if (m.assignedGroupId === groupId) {
         const { assignedGroupId: _, ...rest } = m;
         const transferred = recordMemberUnitTransfer(rest as Member, newUnit.id, {
-          effectiveDate: now.slice(0, 10),
+          effectiveDate,
           notes: `Criação do ramo a partir do grupo ${group.name}`,
         });
         handleMemberCallingsOnTransfer(store, m.id, unitId);
-        db.saveMember(transferred);
+        handleMemberAccountTransfer(m.id, unitId, newUnit.id, newUnit.name);
+        saveMember(transferred, { skipFamilyCleanup: true });
         transferredCount++;
       }
     }
@@ -410,7 +455,7 @@ export function transferMemberBetweenUnits(
   const fromUnitName = sourceUnit?.name || 'Unidade anterior';
 
   const { assignedGroupId: _, ...rest } = member;
-  const effectiveDate = options?.effectiveDate || new Date().toISOString().slice(0, 10);
+  const effectiveDate = options?.effectiveDate || formatLocalDate(new Date());
   const updatedMember = recordMemberUnitTransfer(rest as Member, targetUnit.id, {
     effectiveDate,
     notes: options?.notes || `Transferência de ${fromUnitName} para ${targetUnit.name}`,
@@ -504,7 +549,7 @@ export function transferFamilyBetweenUnits(
   const sourceUnitId = family.unitId;
   const sourceUnit = db.getUnit(sourceUnitId);
   const fromUnitName = sourceUnit?.name || 'Unidade anterior';
-  const effectiveDate = options?.effectiveDate || new Date().toISOString().slice(0, 10);
+  const effectiveDate = options?.effectiveDate || formatLocalDate(new Date());
   const notes = options?.notes || `Transferência da família completa ${family.name} de ${fromUnitName} para ${targetUnit.name}`;
 
   // 1. Transfere todos os integrantes da família para a unidade de destino

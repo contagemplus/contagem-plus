@@ -5,6 +5,7 @@ import { MaterialSymbol } from '@/components/design-system/icons/MaterialSymbol'
 import { Checkbox } from '@/components/design-system/forms/Checkbox';
 import { PrimaryButton } from '@/components/design-system/buttons/PrimaryButton';
 import { SecondaryButton } from '@/components/design-system/buttons/SecondaryButton';
+import { StepTransition } from '@/components/design-system';
 import { AttendanceReportData } from '@/lib/export/attendance-report-data';
 
 interface ExportAttendanceSheetProps {
@@ -107,6 +108,10 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
             : 'Arquivo .xlsx com 5 abas, filtros automáticos e fórmulas'
       }
     >
+      <StepTransition
+        stepKey={format}
+        direction={format === 'none' ? 'backward' : 'forward'}
+      >
       {/* 1. SELEÇÃO DE FORMATO */}
       {format === 'none' && (
         <div className="flex flex-col space-y-4">
@@ -254,9 +259,9 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
           <div className="flex flex-col gap-2.5 pt-1">
             <PrimaryButton 
               onClick={handleGeneratePdf} 
-              disabled={isGenerating}
+              isLoading={isGenerating}
               className="w-full justify-center rounded-xl py-3 font-semibold shadow-xs"
-              iconLeft={isGenerating ? 'progress_activity' : 'download'}
+              iconLeft="download"
             >
               {isGenerating ? 'Diagramando e gerando PDF...' : 'Gerar Relatório em PDF'}
             </PrimaryButton>
@@ -337,9 +342,9 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
           <div className="flex flex-col gap-2.5 pt-1">
             <PrimaryButton 
               onClick={handleGenerateExcel} 
-              disabled={isGenerating}
+              isLoading={isGenerating}
               className="w-full justify-center rounded-xl py-3 font-semibold shadow-xs"
-              iconLeft={isGenerating ? 'progress_activity' : 'download'}
+              iconLeft="download"
             >
               {isGenerating ? 'Estruturando planilha Excel...' : 'Gerar Planilha em Excel'}
             </PrimaryButton>
@@ -354,6 +359,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
           </div>
         </div>
       )}
+      </StepTransition>
     </AppBottomSheet>
   );
 }

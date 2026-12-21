@@ -10,10 +10,30 @@ export function useDbSubscribe() {
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    const unsubscribe = db.subscribe(() => {
-      setTick(t => t + 1);
-    });
-    return unsubscribe;
+    let active = true;
+    let scheduled = false;
+
+    const scheduleTick = () => {
+      if (!active || scheduled) return;
+      scheduled = true;
+      const flush = () => {
+        scheduled = false;
+        if (active) {
+          setTick(t => t + 1);
+        }
+      };
+      if (typeof queueMicrotask === 'function') {
+        queueMicrotask(flush);
+      } else {
+        Promise.resolve().then(flush);
+      }
+    };
+
+    const unsubscribe = db.subscribe(scheduleTick);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   return tick;

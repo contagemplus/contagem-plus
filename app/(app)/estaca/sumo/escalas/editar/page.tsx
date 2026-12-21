@@ -27,6 +27,7 @@ import {
 import { CONTAGEM_STAKE_ID } from '@/lib/services/stakes';
 import { StakeScheduleTopic } from '@/lib/types';
 import { StakeSpeakerSearchInput } from '@/components/stake/council/stake-speaker-search-input';
+import { CouncilEditGuard } from '@/components/stake/council/council-edit-guard';
 
 export default function EditStakeSpeakingSchedulePage() {
   const { stake } = useStakeScope();
@@ -166,10 +167,17 @@ export default function EditStakeSpeakingSchedulePage() {
     toast.success('Padrões do guia restaurados para este mês.');
   };
 
-  if (!schedule) return null;
+  if (!schedule) {
+    return (
+      <CouncilEditGuard cardId="escalas" backHref="/estaca/sumo/escalas">
+        {null}
+      </CouncilEditGuard>
+    );
+  }
 
   return (
-    <div className="space-y-5 sm:space-y-6 max-w-5xl mx-auto px-1 sm:px-0 pb-16">
+    <CouncilEditGuard cardId="escalas" backHref="/estaca/sumo/escalas">
+      <div className="space-y-5 sm:space-y-6 max-w-5xl mx-auto px-1 sm:px-0 pb-16">
       {/* 1. TOPO: Retorno e Ações Principais (Mobile First) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <BackButton href="/estaca/sumo/escalas" />
@@ -466,7 +474,7 @@ export default function EditStakeSpeakingSchedulePage() {
               {(!schedule.topics || schedule.topics.length === 0) ? (
                 <div className="p-4 rounded-xl bg-surface-container-low/60 border border-outline-variant/20 text-center space-y-2.5">
                   <p className="text-xs sm:text-sm text-on-surface-variant italic">
-                    Nenhum tema configurado para este mês. Será exibido "(tema não escolhido)".
+                    Nenhum tema configurado para este mês. Será exibido &quot;(tema não escolhido)&quot;.
                   </p>
                   <SecondaryButton iconLeft="add" onClick={handleAddTopic} className="min-h-[44px] text-xs font-semibold mx-auto">
                     Adicionar primeiro tema
@@ -615,6 +623,7 @@ export default function EditStakeSpeakingSchedulePage() {
           </PrimaryButton>
         </div>
       </div>
-    </div>
+      </div>
+    </CouncilEditGuard>
   );
 }

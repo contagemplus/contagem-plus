@@ -8,6 +8,7 @@ import {
   getUserAccessSwitchInfo,
   setMemoryStakeUser,
 } from '../access-switching';
+import { createPendingAccount, activateAccount } from '../account-management';
 import { User, UserAccount } from '../../types';
 
 describe('Serviço de Troca de Unidade e Seleção de Acesso (access-switching)', () => {
@@ -247,5 +248,50 @@ describe('Serviço de Troca de Unidade e Seleção de Acesso (access-switching)'
 
     const info = getUserAccessSwitchInfo(regularUnitUser);
     assert.strictEqual(info.canSwitch, false);
+  });
+
+  it('7. Sumo Conselheiro promovido para Acesso Geral em Permissões recebe troca para todas as unidades', () => {
+    const { account: sumoAccount, invite } = createPendingAccount({
+      memberId: 'm_sumo_geral_1',
+      memberName: 'Sumo Acesso Geral',
+      memberUnitId: 'u1',
+      memberUnitName: 'Ala Barreiro',
+      username: 'sumo.geral',
+      accessArea: 'estaca',
+      callingTitle: 'Sumo Conselheiro',
+      highCouncilDetails: {
+        responsibleUnitId: 'u1',
+        responsibleUnitName: 'Ala Barreiro',
+        assignmentType: 'unidade',
+        responsibleCounselorTitle: 'Primeiro Conselheiro da Estaca',
+        responsibleCounselorName: 'Conselheiro',
+        responsibilities: ['VA1'],
+        isAuditor: false,
+      },
+    });
+    activateAccount(invite.token, { email: 'sumo.geral@exemplo.com', password: 'Password123' });
+
+    db.saveUserAccount({
+      ...db.getUserAccount(sumoAccount.id)!,
+      permissions: {
+        accessMode: 'geral',
+        modules: { conselho: {}, gestao: {} },
+        unitFullAccess: true,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+
+    const sumoUser: User = {
+      id: sumoAccount.id,
+      username: sumoAccount.username,
+      role: 'estaca',
+      stakeId: CONTAGEM_STAKE_ID,
+    };
+
+    const info = getUserAccessSwitchInfo(sumoUser);
+    assert.strictEqual(info.canSwitch, true);
+    assert.strictEqual(info.isPresidency, true);
+    assert.strictEqual(info.targetHref, '/login?selecao=1');
+    assert.ok(info.responsibleUnits.length > 1);
   });
 });

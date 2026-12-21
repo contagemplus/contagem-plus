@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
-import { useRouter, useParams } from 'next/navigation';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import {
   format,
   parseISO,
@@ -16,16 +16,20 @@ import {
 import { ptBR } from 'date-fns/locale';
 
 import { useAuth } from '@/components/auth-provider';
+import { isMissionaryCoordinationOnlyUser } from '@/lib/services/account-permissions';
 import { db } from '@/lib/storage';
-import { AttendanceSession, Member, UnitCalling } from '@/lib/types';
+import { AttendanceSession, Member } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import {
   MaterialSymbol,
   StatusChip,
   Select,
+  SlidingTabs,
   SubpageHeader,
 } from '@/components/design-system';
 import { SecondaryButton } from '@/components/design-system/buttons/SecondaryButton';
+import { MemberSacramentalParticipationInfo } from '@/components/members/MemberSacramentalParticipationInfo';
+import { MemberMissionaryHistoryCard } from '@/components/members/MemberMissionaryHistoryCard';
 import { isCompleted, isNoMeeting } from '@/lib/analytics/core';
 import { calculateMemberRecentSummary } from '@/lib/analytics/member-attendance';
 import {
@@ -39,6 +43,10 @@ import {
   MemberUnitAttendanceSummary,
 } from '@/lib/analytics/member-unit-attendance';
 import { calculateMemberStatus } from '@/lib/analytics/member-status';
+import {
+  getMemberFullMissionaryHistory,
+  PersonMissionaryHistory,
+} from '@/lib/services/missionary-guided-service';
 
 type Period = '3m' | '6m' | '1y' | 'all';
 
@@ -52,31 +60,52 @@ const PERIOD_OPTIONS: { id: Period; label: string }[] = [
 export default function HistoricoMembroPage() {
   const { user } = useAuth();
   const params = useParams();
+  const searchParams = useSearchParams();
   const router = useRouter();
+
+  const queryUnitId = searchParams?.get('unitId');
+  const returnUrl = searchParams?.get('returnUrl');
 
   const [member, setMember] = useState<Member | null>(null);
   const [timeline, setTimeline] = useState<MemberUnitAttendanceTimelineItem[]>([]);
   const [historyItems, setHistoryItems] = useState<MemberUnitAttendanceHistoryItem[]>([]);
   const [unitSummary, setUnitSummary] = useState<MemberUnitAttendanceSummary | null>(null);
-  const [callings, setCallings] = useState<UnitCalling[]>([]);
+  const [fullMissionaryHistory, setFullMissionaryHistory] = useState<PersonMissionaryHistory | null>(null);
   const [period, setPeriod] = useState<Period>('3m');
   const [visibleMonthsCount, setVisibleMonthsCount] = useState(6);
 
   useEffect(() => {
-    if (user?.unitId && params?.id) {
+    if (params?.id) {
       const memberId = params.id as string;
-      const m = db.getMemberForUnit(memberId, user.unitId);
+      const isMissionaryOnly = isMissionaryCoordinationOnlyUser(user, user?.stakeId);
+      const isStakeAreaUser = user?.role === 'estaca';
+      const targetUnitId = isStakeAreaUser ? (queryUnitId || user?.unitId) : user?.unitId;
+      const m = isStakeAreaUser
+        ? ((targetUnitId ? db.getMemberForUnit(memberId, targetUnitId) : undefined) || db.getMember(memberId))
+        : (targetUnitId ? db.getMemberForUnit(memberId, targetUnitId) : undefined);
       if (m) {
+        const effectiveUnitId = targetUnitId || m.unitId;
         setMember(m);
         setTimeline(getComprehensiveMemberAttendanceTimeline(m));
         setHistoryItems(getComprehensiveMemberAttendanceHistory(m));
-        setUnitSummary(getMemberAttendanceSummary(user.unitId, m.id));
-        setCallings(db.getMemberCallings(user.unitId, m.id, m.fullName));
+        if (effectiveUnitId) {
+          setUnitSummary(getMemberAttendanceSummary(effectiveUnitId, m.id));
+        }
+        setFullMissionaryHistory(getMemberFullMissionaryHistory(m, effectiveUnitId));
       } else {
-        router.replace('/unidade/membros');
+        const isMissionaryOnly = isMissionaryCoordinationOnlyUser(user, user?.stakeId);
+        if (isMissionaryOnly) {
+          const safeReturnUrl =
+            returnUrl && returnUrl.startsWith('/unidade/membros/missao') ? returnUrl : undefined;
+          router.replace(safeReturnUrl || '/unidade/membros/missao');
+          return;
+        }
+        const isStakeUser = user?.role === 'estaca' || returnUrl?.includes('/estaca/');
+        const fallback = isStakeUser ? '/estaca/sumo/coordenacao-missionaria/reuniao' : '/unidade/membros';
+        router.replace(returnUrl || fallback);
       }
     }
-  }, [user, params, router]);
+  }, [user, params, queryUnitId, returnUrl, router]);
 
   // Compute stats and grouped lists
   const {
@@ -366,14 +395,32 @@ export default function HistoricoMembroPage() {
     ? db.getActiveAssignedGroup(member)
     : undefined;
 
+  const isMissionaryOnly = isMissionaryCoordinationOnlyUser(user, user?.stakeId);
+  const isStakeUser = user?.role === 'estaca';
+  const hasStakeReturnUrl = Boolean(returnUrl && returnUrl.includes('/estaca/'));
+  const isFromStake = isStakeUser || hasStakeReturnUrl;
+  const safeMissionaryReturnUrl =
+    returnUrl && returnUrl.startsWith('/unidade/membros/missao') ? returnUrl : undefined;
+
+  const effectiveBackHref = isMissionaryOnly
+    ? (safeMissionaryReturnUrl || '/unidade/membros/missao')
+    : (isStakeUser && returnUrl && !returnUrl.includes('/estaca/'))
+    ? '/estaca/sumo/coordenacao-missionaria/reuniao'
+    : (returnUrl || (isFromStake ? '/estaca/sumo/coordenacao-missionaria/reuniao' : '/unidade/membros'));
+
+  const backLabel = (isFromStake || isMissionaryOnly)
+    ? 'Voltar para a coordenação missionária'
+    : 'Voltar para a lista de membros';
+
   return (
     <div className="space-y-5 max-w-3xl mx-auto pb-16 px-3 sm:px-4">
       {/* 1. Navegação de Topo Padronizada */}
       <SubpageHeader
         title={member.fullName}
         subtitle="Histórico individual de frequência"
-        backHref="/unidade/membros"
-        backLabel="Voltar para a lista de membros"
+        backHref={effectiveBackHref}
+        onBack={() => router.push(effectiveBackHref)}
+        backLabel={backLabel}
         badge={
           <div className="flex items-center gap-1.5 flex-wrap">
             {activeAssignedGroup && (
@@ -459,6 +506,13 @@ export default function HistoricoMembroPage() {
         </div>
       </div>
 
+      {fullMissionaryHistory && fullMissionaryHistory.totalItemsCount > 0 && (
+        <MemberMissionaryHistoryCard
+          personName={member.fullName}
+          history={fullMissionaryHistory}
+        />
+      )}
+
       <div className="border-t border-surface-container pt-1" />
 
       {/* 4. Constância no Período */}
@@ -468,30 +522,20 @@ export default function HistoricoMembroPage() {
             Constância no período
           </h2>
 
-          {/* Seletor de Período em Chips / Segmented Control Nativo (sem barra aparente) */}
-          <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-xl border border-outline-variant/30 overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-            {PERIOD_OPTIONS.map((opt) => {
-              const isSelected = period === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    setPeriod(opt.id as Period);
-                    setVisibleMonthsCount(6);
-                  }}
-                  className={cn(
-                    "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all",
-                    isSelected
-                      ? "bg-surface text-primary shadow-xs font-bold"
-                      : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container/60"
-                  )}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+          {/* Seletor de Período com Tabs Sliding (16-tabs-sliding) */}
+          <SlidingTabs
+            ariaLabel="Período de constância"
+            activeId={period}
+            onChange={(id) => {
+              setPeriod(id as Period);
+              setVisibleMonthsCount(6);
+            }}
+            items={PERIOD_OPTIONS.map((opt) => ({
+              id: opt.id,
+              label: opt.label,
+            }))}
+            className="w-full sm:w-auto overflow-x-auto no-scrollbar rounded-full bg-surface-container-low [&_.t-tabs-pill]:rounded-full [&_.t-tab]:rounded-full"
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-3.5">
@@ -541,6 +585,12 @@ export default function HistoricoMembroPage() {
             </>
           )}
         </div>
+
+        <MemberSacramentalParticipationInfo
+          unitId={queryUnitId || user?.unitId || member.unitId}
+          member={member}
+          variant="inline"
+        />
       </div>
 
       {/* 5. Lista de Linha do Tempo Mensal */}

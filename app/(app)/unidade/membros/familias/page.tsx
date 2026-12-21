@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -62,11 +62,19 @@ export default function FamiliasPage() {
     loadData();
   }, [loadData]);
 
-  // Se houver query param `?id=...`, abre automaticamente a família para visualização/edição
+  const handledTargetIdRef = useRef<string | null>(null);
+
+  // Se houver query param `?id=...`, abre automaticamente a família para visualização/edição apenas uma vez por ID
   useEffect(() => {
-    if (targetFamilyId && families.length > 0) {
+    if (!targetFamilyId) {
+      handledTargetIdRef.current = null;
+      return;
+    }
+    if (handledTargetIdRef.current === targetFamilyId) return;
+    if (families.length > 0) {
       const fam = families.find(f => f.id === targetFamilyId);
       if (fam) {
+        handledTargetIdRef.current = targetFamilyId;
         setSheetState({
           isOpen: true,
           mode: 'edit',

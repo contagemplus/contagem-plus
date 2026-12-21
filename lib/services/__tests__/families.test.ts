@@ -9,8 +9,10 @@ import {
   getFamilyMemberCandidates,
   searchFamilies,
   getFamilyWithDetails,
+  groupPresentMembersByFamily,
+  groupAttendanceRecordsByFamily,
 } from '../families';
-import { Member, UnitFamily } from '../../types';
+import { Member, UnitFamily, AttendanceRecord } from '../../types';
 
 describe('Famílias — Validação de Sobrenome', () => {
   it('deve aceitar sobrenome simples válido e formatar capitalização', () => {
@@ -308,5 +310,342 @@ describe('Famílias — Busca de Famílias por Sobrenome e por Integrante', () =
 
     const resultNone = searchFamilies(details, 'Gustavo');
     assert.equal(resultNone.length, 0);
+  });
+});
+
+describe('groupPresentMembersByFamily', () => {
+  const makeMember = (id: string, fullName: string, unitId = 'u1'): Member => ({
+    id,
+    unitId,
+    fullName,
+    gender: 'M',
+    participatesInAttendance: true,
+    createdAt: '',
+    updatedAt: '',
+  });
+
+  it('agrupa famílias presentes ordenadas alfabeticamente e ordena integrantes por hierarquia (Líder, Pai, Mãe, Filhos A-Z, Outros A-Z) calculando ausentes', () => {
+    const mPai = makeMember('m1', 'Zacarias Silva');
+    const mMae = makeMember('m2', 'Ana Silva');
+    const mFilhoB = makeMember('m3', 'Bruno Silva');
+    const mFilhaA = makeMember('m4', 'Alice Silva');
+    const mOutroAusente = makeMember('m5', 'Roberto Silva');
+    const mAlmeidaPai = makeMember('m6', 'Carlos Almeida');
+    const mAlmeidaMae = makeMember('m7', 'Beatriz Almeida');
+
+    const famSilva: UnitFamily = {
+      id: 'f_silva',
+      unitId: 'u1',
+      name: 'Silva',
+      leaderMemberId: 'm1',
+      members: [
+        { memberId: 'm5', role: 'outro' }, // ausente
+        { memberId: 'm3', role: 'filho' },
+        { memberId: 'm2', role: 'mae' },
+        { memberId: 'm4', role: 'filho' },
+        { memberId: 'm1', role: 'pai' },
+      ],
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const famAlmeida: UnitFamily = {
+      id: 'f_almeida',
+      unitId: 'u1',
+      name: 'Almeida',
+      leaderMemberId: 'm7', // mãe é líder da família
+      members: [
+        { memberId: 'm6', role: 'pai' },
+        { memberId: 'm7', role: 'mae' },
+      ],
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const result = groupPresentMembersByFamily(
+      [mFilhoB, mMae, mFilhaA, mPai, mAlmeidaPai, mAlmeidaMae],
+      [famSilva, famAlmeida],
+      [mPai, mMae, mFilhoB, mFilhaA, mOutroAusente, mAlmeidaPai, mAlmeidaMae]
+    );
+
+    assert.equal(result.familyGroups.length, 2);
+
+    // Família Almeida: líder (mãe) vem antes do pai, 0 ausentes
+    assert.equal(result.familyGroups[0].displayName, 'Almeida');
+    assert.equal(result.familyGroups[0].totalMembersCount, 2);
+    assert.equal(result.familyGroups[0].absentCount, 0);
+    assert.deepEqual(
+      result.familyGroups[0].members.map(m => m.fullName),
+      ['Beatriz Almeida', 'Carlos Almeida']
+    );
+
+    // Família Silva: Líder/Pai -> Mãe -> Filhos/Filhas em ordem alfabética, 1 ausente
+    assert.equal(result.familyGroups[1].displayName, 'Silva');
+    assert.equal(result.familyGroups[1].totalMembersCount, 5);
+    assert.equal(result.familyGroups[1].absentCount, 1);
+    assert.deepEqual(
+      result.familyGroups[1].members.map(m => m.fullName),
+      ['Zacarias Silva', 'Ana Silva', 'Alice Silva', 'Bruno Silva']
+    );
+    assert.equal(result.individualMembers.length, 0);
+  });
+
+  it('coloca Líder da Família em primeiro lugar mesmo quando seu papel for filho', () => {
+    const mPai = makeMember('m1', 'André Lima');
+    const mMae = makeMember('m2', 'Bruna Lima');
+    const mFilhoLider = makeMember('m3', 'Daniel Lima');
+    const mFilhaOut = makeMember('m4', 'Camila Lima');
+
+    const famLima: UnitFamily = {
+      id: 'f_lima',
+      unitId: 'u1',
+      name: 'Lima',
+      leaderMemberId: 'm3',
+      members: [
+        { memberId: 'm1', role: 'pai' },
+        { memberId: 'm2', role: 'mae' },
+        { memberId: 'm3', role: 'filho' },
+        { memberId: 'm4', role: 'filho' },
+      ],
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const result = groupPresentMembersByFamily(
+      [mPai, mFilhoLider],
+      [famLima],
+      [mPai, mMae, mFilhoLider, mFilhaOut]
+    );
+
+    assert.equal(result.familyGroups.length, 1);
+    assert.equal(result.familyGroups[0].totalMembersCount, 4);
+    assert.equal(result.familyGroups[0].absentCount, 2);
+    assert.deepEqual(
+      result.familyGroups[0].members.map(m => m.fullName),
+      ['Daniel Lima', 'André Lima']
+    );
+  });
+
+  it('omite famílias que não tiveram nenhum integrante presente', () => {
+    const m1 = makeMember('m1', 'Ana Costa');
+    const m2 = makeMember('m2', 'Pedro Souza');
+
+    const famCosta: UnitFamily = {
+      id: 'f_costa',
+      unitId: 'u1',
+      name: 'Costa',
+      leaderMemberId: 'm1',
+      members: [{ memberId: 'm1', role: 'mae' }],
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const famSouza: UnitFamily = {
+      id: 'f_souza',
+      unitId: 'u1',
+      name: 'Souza',
+      leaderMemberId: 'm2',
+      members: [{ memberId: 'm2', role: 'pai' }],
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const result = groupPresentMembersByFamily([m1], [famCosta, famSouza], [m1, m2]);
+
+    assert.equal(result.familyGroups.length, 1);
+    assert.equal(result.familyGroups[0].displayName, 'Costa');
+  });
+
+  it('coloca membros sem família em individualMembers em ordem alfabética sem duplicação', () => {
+    const m1 = makeMember('m1', 'Helena Lopes');
+    const m2 = makeMember('m2', 'Zélia Braga');
+    const m3 = makeMember('m3', 'André Amaral');
+
+    const famLopes: UnitFamily = {
+      id: 'f_lopes',
+      unitId: 'u1',
+      name: 'Lopes',
+      leaderMemberId: 'm1',
+      members: [{ memberId: 'm1', role: 'mae' }],
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const result = groupPresentMembersByFamily([m2, m1, m3], [famLopes], [m1, m2, m3]);
+
+    assert.equal(result.familyGroups.length, 1);
+    assert.deepEqual(result.familyGroups[0].members.map(m => m.id), ['m1']);
+    assert.deepEqual(
+      result.individualMembers.map(m => m.fullName),
+      ['André Amaral', 'Zélia Braga']
+    );
+  });
+
+  it('desambigua sobrenomes iguais via allUnitMembers mesmo quando o líder está ausente', () => {
+    const leader1 = makeMember('l1', 'Vicente Lopes');
+    const member1 = makeMember('m1', 'Camila Lopes');
+    const leader2 = makeMember('l2', 'Marcos Lopes');
+    const member2 = makeMember('m2', 'Daniela Lopes');
+
+    const fam1: UnitFamily = {
+      id: 'f1',
+      unitId: 'u1',
+      name: 'Lopes',
+      leaderMemberId: 'l1',
+      members: [
+        { memberId: 'l1', role: 'pai' },
+        { memberId: 'm1', role: 'mae' },
+      ],
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const fam2: UnitFamily = {
+      id: 'f2',
+      unitId: 'u1',
+      name: 'Lopes',
+      leaderMemberId: 'l2',
+      members: [
+        { memberId: 'l2', role: 'pai' },
+        { memberId: 'm2', role: 'mae' },
+      ],
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const result = groupPresentMembersByFamily(
+      [member2, member1],
+      [fam1, fam2],
+      [leader1, member1, leader2, member2]
+    );
+
+    assert.equal(result.familyGroups.length, 2);
+    assert.deepEqual(
+      result.familyGroups.map(g => g.displayName),
+      ['Lopes · Marcos', 'Lopes · Vicente']
+    );
+  });
+
+  it('retorna todos em individualMembers em ordem alfabética quando não há famílias cadastradas', () => {
+    const m1 = makeMember('m1', 'Tiago Oliveira');
+    const m2 = makeMember('m2', 'Bruna Dias');
+
+    const result = groupPresentMembersByFamily([m1, m2], []);
+
+    assert.equal(result.familyGroups.length, 0);
+    assert.deepEqual(
+      result.individualMembers.map(m => m.fullName),
+      ['Bruna Dias', 'Tiago Oliveira']
+    );
+  });
+});
+
+describe('groupAttendanceRecordsByFamily', () => {
+  const makeMember = (id: string, fullName: string, unitId = 'u1'): Member => ({
+    id,
+    unitId,
+    fullName,
+    gender: 'M',
+    participatesInAttendance: true,
+    createdAt: '',
+    updatedAt: '',
+  });
+
+  const makeRecord = (memberId: string, memberNameSnapshot: string, present: boolean): AttendanceRecord => ({
+    id: `rec_${memberId}`,
+    sessionId: 's_u1_0',
+    memberId,
+    memberNameSnapshot,
+    present,
+  });
+
+  const mPai = makeMember('m1', 'Vicente Silva');
+  const mMae = makeMember('m2', 'Ana Silva');
+  const mFilha = makeMember('m3', 'Beatriz Silva');
+  const mFilho = makeMember('m4', 'Carlos Silva');
+  const mAvulso1 = makeMember('m5', 'Zélia Gomes');
+  const mAvulso2 = makeMember('m6', 'André Alves');
+
+  const famSilva: UnitFamily = {
+    id: 'f_silva',
+    unitId: 'u1',
+    name: 'Silva',
+    leaderMemberId: 'm1',
+    members: [
+      { memberId: 'm4', role: 'filho' },
+      { memberId: 'm2', role: 'mae' },
+      { memberId: 'm3', role: 'filho' },
+      { memberId: 'm1', role: 'pai' },
+    ],
+    createdAt: '',
+    updatedAt: '',
+  };
+
+  const allMembers = [mPai, mMae, mFilha, mFilho, mAvulso1, mAvulso2];
+  const allRecords: AttendanceRecord[] = [
+    makeRecord('m1', 'Vicente Silva', true),
+    makeRecord('m2', 'Ana Silva', false),
+    makeRecord('m3', 'Beatriz Silva', true),
+    makeRecord('m4', 'Carlos Silva', true),
+    makeRecord('m5', 'Zélia Gomes', true),
+    makeRecord('m6', 'André Alves', false),
+  ];
+
+  it('aba Participantes: agrupa por família com hierarquia, contagens reais e demais membros em ordem alfabética', () => {
+    const presentTab = allRecords.filter(r => r.present);
+    const result = groupAttendanceRecordsByFamily(presentTab, allRecords, [famSilva], allMembers);
+
+    assert.equal(result.familyGroups.length, 1);
+    assert.equal(result.familyGroups[0].displayName, 'Silva');
+    assert.equal(result.familyGroups[0].presentCount, 3);
+    assert.equal(result.familyGroups[0].absentCount, 1);
+    assert.equal(result.familyGroups[0].totalMembersCount, 4);
+    assert.deepEqual(
+      result.familyGroups[0].records.map(r => r.memberNameSnapshot),
+      ['Vicente Silva', 'Beatriz Silva', 'Carlos Silva']
+    );
+    assert.deepEqual(
+      result.individualRecords.map(r => r.memberNameSnapshot),
+      ['Zélia Gomes']
+    );
+  });
+
+  it('aba Ausentes: exibe famílias com ausentes mantendo contagens reais da sessão e ordenação hierárquica', () => {
+    const absentTab = allRecords.filter(r => !r.present);
+    const result = groupAttendanceRecordsByFamily(absentTab, allRecords, [famSilva], allMembers);
+
+    assert.equal(result.familyGroups.length, 1);
+    assert.equal(result.familyGroups[0].presentCount, 3);
+    assert.equal(result.familyGroups[0].absentCount, 1);
+    assert.deepEqual(
+      result.familyGroups[0].records.map(r => r.memberNameSnapshot),
+      ['Ana Silva']
+    );
+    assert.deepEqual(
+      result.individualRecords.map(r => r.memberNameSnapshot),
+      ['André Alves']
+    );
+  });
+
+  it('busca por sobrenome da família retorna todos os membros da aba na família, e busca por nome filtra apenas correspondentes preservando contagens', () => {
+    const presentTab = allRecords.filter(r => r.present);
+
+    const bySurname = groupAttendanceRecordsByFamily(presentTab, allRecords, [famSilva], allMembers, 'silva');
+    assert.equal(bySurname.familyGroups.length, 1);
+    assert.deepEqual(
+      bySurname.familyGroups[0].records.map(r => r.memberNameSnapshot),
+      ['Vicente Silva', 'Beatriz Silva', 'Carlos Silva']
+    );
+    assert.equal(bySurname.individualRecords.length, 0);
+
+    const byMemberName = groupAttendanceRecordsByFamily(presentTab, allRecords, [famSilva], allMembers, 'beatriz');
+    assert.equal(byMemberName.familyGroups.length, 1);
+    assert.equal(byMemberName.familyGroups[0].presentCount, 3);
+    assert.equal(byMemberName.familyGroups[0].absentCount, 1);
+    assert.deepEqual(
+      byMemberName.familyGroups[0].records.map(r => r.memberNameSnapshot),
+      ['Beatriz Silva']
+    );
+    assert.equal(byMemberName.individualRecords.length, 0);
   });
 });

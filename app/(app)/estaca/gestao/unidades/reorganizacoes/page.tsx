@@ -15,7 +15,9 @@ import {
   EmptyState,
 } from "@/components/design-system";
 import { useStakeScope } from "@/components/stake/management/stake-scope-provider";
+import { GestaoModuleGuard } from "@/components/stake/management/gestao-module-guard";
 import { CriticalAreaDialog } from "@/components/stake/management/critical-area-dialog";
+import { CONFIRMED_UNITS_SESSION_KEY, writeSessionFlag } from "@/lib/storage/keys";
 import { db } from "@/lib/storage";
 import { UnitReorganization, UnitReorganizationMemberSnapshot } from "@/lib/types";
 import { downloadReorganizationExcel } from "@/lib/export/excel/reorganization-checklist";
@@ -31,7 +33,7 @@ export default function HistoricoReorganizacoesPage() {
 
   useEffect(() => {
     try {
-      const confirmed = sessionStorage.getItem("contagem_unidades_confirmed");
+      const confirmed = sessionStorage.getItem(CONFIRMED_UNITS_SESSION_KEY);
       if (confirmed !== "true") {
         setIsGateOpen(true);
       } else {
@@ -43,9 +45,7 @@ export default function HistoricoReorganizacoesPage() {
   }, []);
 
   const handleGateConfirm = () => {
-    try {
-      sessionStorage.setItem("contagem_unidades_confirmed", "true");
-    } catch {}
+    writeSessionFlag(CONFIRMED_UNITS_SESSION_KEY, true);
     setIsGateOpen(false);
     setIsVerified(true);
   };
@@ -60,6 +60,7 @@ export default function HistoricoReorganizacoesPage() {
   const reloadData = useCallback(() => setRefreshKey((prev) => prev + 1), []);
 
   const completedReorganizations = useMemo(() => {
+    void refreshKey;
     const all = db.getUnitReorganizations(stakeId);
     return all
       .filter((r) => r.status === "completed")
@@ -97,7 +98,12 @@ export default function HistoricoReorganizacoesPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-16">
+    <GestaoModuleGuard
+      cardId="unidades_estaca"
+      requiredLevel="view"
+      backHref="/estaca/gestao/unidades"
+    >
+      <div className="space-y-6 max-w-5xl mx-auto pb-16">
       <CriticalAreaDialog
         isOpen={isGateOpen}
         onCancel={handleGateCancel}
@@ -312,5 +318,6 @@ export default function HistoricoReorganizacoesPage() {
         )}
       </AppDialog>
     </div>
+    </GestaoModuleGuard>
   );
 }

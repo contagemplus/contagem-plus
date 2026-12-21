@@ -1,33 +1,44 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useId } from "react";
+import React, { useState, useEffect, useMemo, useId, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Card,
   Input,
   Select,
-  Checkbox,
-  Switch,
   PrimaryButton,
   SecondaryButton,
   MaterialSymbol,
   ConfirmDialog,
   BackButton,
+  StatusChip,
   toast,
 } from "@/components/design-system";
+import { GestaoModuleGuard } from "@/components/stake/management/gestao-module-guard";
+import { HighCouncilAccountFields } from "@/components/stake/management/HighCouncilAccountFields";
 import { db } from "@/lib/storage";
-import { UserAccount, Unit } from "@/lib/types";
-import { formatarMascaraTelefone, formatarMascaraData } from "@/lib/utils";
+import { UserAccount, Unit, UnitAccessScope } from "@/lib/types";
+import { mergeUnitCallingOptions, validateSupportDate } from "@/lib/utils/account-form";
+import { matchesNormalizedSearch } from "@/lib/utils/member-search";
+import {
+  formatarMascaraTelefone,
+  formatarMascaraData,
+  formatBrazilianPersonName,
+  formatCallingTitle,
+} from "@/lib/utils";
+import { CONTAGEM_STAKE_ID } from "@/lib/services/stakes";
 import {
   ACCESS_AREAS,
   STAKE_CALLING_OPTIONS,
-  HIGH_COUNCIL_ASSIGNMENT_TYPES,
-  AREA_VISION_RESPONSIBILITIES,
-  QUARTERLY_REPORT_RESPONSIBILITIES,
-  STEWARDSHIP_ORGANIZATIONS,
+  UNIT_ACCESS_SCOPE_OPTIONS,
+  getMissionaryOnlyCallingOptions,
   getUnitCallingOptions,
 } from "@/lib/constants/account-management";
+import {
+  getUnitAccessScopeForAccount,
+  updateAccountPermissions,
+} from "@/lib/services/account-permissions";
 import {
   updateUserAccount,
   deactivateUserAccount,
@@ -35,6 +46,8 @@ import {
   ensureDefaultLeaderAccounts,
   getStakePresidencyCounselors,
   listAssignedResponsibilities,
+  resolveMemberAutoCalling,
+  type AssignedResponsibilityOwner,
 } from "@/lib/services/account-management";
 
 interface ChangeSummary {
@@ -58,15 +71,19 @@ export default function EditarUsuarioPage() {
     secondCounselor: { title: "Segundo Conselheiro", name: "" },
   });
   const [assignedResponsibilities, setAssignedResponsibilities] = useState<
-    Record<string, { memberName: string }>
+    Record<string, AssignedResponsibilityOwner>
   >({});
 
   // Seleção de líder
+  const [leaderSearchQuery, setLeaderSearchQuery] = useState("");
   const [selectedArea, setSelectedArea] = useState<"estaca" | "unidade" | "">("");
   const [selectedUnitId, setSelectedUnitId] = useState<string>("");
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
 
   // Formulário de edição
+  const [editAccessArea, setEditAccessArea] = useState<"estaca" | "unidade">("estaca");
+  const [editUnitId, setEditUnitId] = useState<string>("");
+  const [editUnitAccessScope, setEditUnitAccessScope] = useState<UnitAccessScope>("full");
   const [phone, setPhone] = useState("");
   const [supportDate, setSupportDate] = useState("");
   const [callingTitle, setCallingTitle] = useState("");
@@ -80,6 +97,9 @@ export default function EditarUsuarioPage() {
 
   // Valores originais da conta selecionada para dirty check e resumo de alterações
   const [originalValues, setOriginalValues] = useState<{
+    accessArea: "estaca" | "unidade";
+    unitId: string;
+    unitAccessScope: UnitAccessScope;
     phone: string;
     supportDate: string;
     callingTitle: string;
@@ -93,14 +113,20 @@ export default function EditarUsuarioPage() {
   // Estados de confirmação e modais
   const [showExitDialog, setShowExitDialog] = useState(false);
   const [showDeactivateDialog, setShowDeactivateDialog] = useState(false);
+  const [showSaveConfirmDialog, setShowSaveConfirmDialog] = useState(false);
+  const [pendingSaveChanges, setPendingSaveChanges] = useState<string[]>([]);
   const [accountToReactivate, setAccountToReactivate] = useState<UserAccount | null>(null);
   const [savedSummary, setSavedSummary] = useState<ChangeSummary | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const lastLoadedAccountIdRef = useRef<string | null>(null);
 
   // IDs únicos para acessibilidade
+  const leaderSearchInputId = useId();
   const areaSelectId = useId();
   const unitSelectId = useId();
   const leaderSelectId = useId();
+  const editAreaSelectId = useId();
+  const editUnitSelectId = useId();
   const phoneInputId = useId();
   const dateInputId = useId();
   const callingSelectId = useId();
@@ -113,12 +139,32 @@ export default function EditarUsuarioPage() {
     const loadedAccounts = ensureDefaultLeaderAccounts();
     setAccounts(loadedAccounts);
     setUnits(db.getUnits());
-    setCounselors(getStakePresidencyCounselors("s1"));
+    setCounselors(getStakePresidencyCounselors(CONTAGEM_STAKE_ID));
     setAssignedResponsibilities(listAssignedResponsibilities());
+    return loadedAccounts;
   }, []);
 
   useEffect(() => {
-    loadData();
+    const loadedAccounts = loadData();
+    if (typeof window !== "undefined") {
+      const targetId = new URLSearchParams(window.location.search).get("accountId");
+      if (targetId) {
+        const target = loadedAccounts.find((a) => a.id === targetId);
+        if (target) {
+          if (target.status === "inactive") {
+            setAccountToReactivate(target);
+          } else {
+            setSelectedArea(target.accessArea);
+            setSelectedUnitId(
+              target.accessArea === "unidade"
+                ? target.unitId || target.memberUnitId || ""
+                : ""
+            );
+            setSelectedAccountId(target.id);
+          }
+        }
+      }
+    }
   }, [loadData]);
 
   // Mapa de Unidades
@@ -138,6 +184,12 @@ export default function EditarUsuarioPage() {
   // Quando a conta selecionada mudar, popula o formulário
   useEffect(() => {
     if (selectedAccount) {
+      const aa = selectedAccount.accessArea;
+      const uid =
+        aa === "unidade"
+          ? selectedAccount.unitId || selectedAccount.memberUnitId || ""
+          : "";
+      const uscope = getUnitAccessScopeForAccount(selectedAccount);
       const p = selectedAccount.phone || "";
       const sd = selectedAccount.supportDate || "";
       const ct = selectedAccount.callingTitle || "";
@@ -148,6 +200,9 @@ export default function EditarUsuarioPage() {
       const sr = hc?.responsibilities ? [...hc.responsibilities] : [];
       const aud = Boolean(hc?.isAuditor);
 
+      setEditAccessArea(aa);
+      setEditUnitId(uid);
+      setEditUnitAccessScope(uscope);
       setPhone(p);
       setSupportDate(sd);
       setCallingTitle(ct);
@@ -158,6 +213,9 @@ export default function EditarUsuarioPage() {
       setIsAuditor(aud);
 
       setOriginalValues({
+        accessArea: aa,
+        unitId: uid,
+        unitAccessScope: uscope,
         phone: p,
         supportDate: sd,
         callingTitle: ct,
@@ -168,8 +226,14 @@ export default function EditarUsuarioPage() {
         isAuditor: aud,
       });
 
-      setSavedSummary(null);
+      if (lastLoadedAccountIdRef.current !== selectedAccount.id) {
+        setSavedSummary(null);
+      }
+      lastLoadedAccountIdRef.current = selectedAccount.id;
     } else {
+      setEditAccessArea("estaca");
+      setEditUnitId("");
+      setEditUnitAccessScope("full");
       setPhone("");
       setSupportDate("");
       setCallingTitle("");
@@ -179,6 +243,7 @@ export default function EditarUsuarioPage() {
       setSelectedResponsibilities([]);
       setIsAuditor(false);
       setOriginalValues(null);
+      lastLoadedAccountIdRef.current = null;
     }
   }, [selectedAccount]);
 
@@ -202,22 +267,88 @@ export default function EditarUsuarioPage() {
     return accounts.filter((a) => a.status === "inactive");
   }, [accounts]);
 
-  // Opções de chamados para a unidade selecionada
+  // Unidades ativas disponíveis para seleção na área da unidade
+  const activeUnits = useMemo(() => {
+    return units.filter((u) => u.active !== false);
+  }, [units]);
+
+  // Busca rápida de líderes ativos/pendentes por nome, usuário ou chamado
+  const quickSearchLeaders = useMemo(() => {
+    const q = leaderSearchQuery.trim();
+    if (!q) return [];
+    return accounts
+      .filter((a) => a.status !== "inactive")
+      .filter(
+        (a) =>
+          matchesNormalizedSearch(a.memberName, q) ||
+          matchesNormalizedSearch(a.username, q) ||
+          matchesNormalizedSearch(a.callingTitle, q)
+      )
+      .slice(0, 6);
+  }, [accounts, leaderSearchQuery]);
+
+  // Validação opcional da data de apoio/designação
+  const supportDateValidation = useMemo(() => validateSupportDate(supportDate), [supportDate]);
+
+  const mergeEditUnitOptions = React.useCallback(
+    (unitName: string, scope: UnitAccessScope, detected: string[], currentValue: string) =>
+      mergeUnitCallingOptions(unitName, scope, detected, currentValue),
+    []
+  );
+
+  const detectedAccountCallings = useMemo(() => {
+    if (!selectedAccount || editAccessArea !== "unidade" || !editUnitId) return [];
+    const targetUnit = units.find((u) => u.id === editUnitId);
+    const resolved = resolveMemberAutoCalling({
+      memberId: selectedAccount.memberId,
+      memberName: selectedAccount.memberName,
+      memberUnitId: selectedAccount.memberUnitId,
+      accessArea: "unidade",
+      targetUnitId: editUnitId,
+      unitName: targetUnit?.name,
+      unitAccessScope: editUnitAccessScope,
+      stakeId: CONTAGEM_STAKE_ID,
+    });
+    return resolved?.detectedCallings || [];
+  }, [selectedAccount, editAccessArea, editUnitId, units, editUnitAccessScope]);
+
+  // Opções de chamados para a unidade e escopo selecionados no formulário de edição
   const unitCallingOptions = useMemo(() => {
-    if (!selectedAccount) return [];
-    const targetUnit = units.find((u) => u.id === (selectedAccount.unitId || selectedUnitId));
-    return getUnitCallingOptions(targetUnit?.name);
-  }, [selectedAccount, selectedUnitId, units]);
+    const targetUnit = units.find((u) => u.id === editUnitId);
+    const currentVal = editAccessArea === "unidade" ? callingTitle : "";
+    return mergeEditUnitOptions(
+      targetUnit?.name || "",
+      editUnitAccessScope,
+      detectedAccountCallings,
+      currentVal
+    );
+  }, [
+    editUnitId,
+    units,
+    editUnitAccessScope,
+    editAccessArea,
+    callingTitle,
+    detectedAccountCallings,
+    mergeEditUnitOptions,
+  ]);
 
   // Dirty check: verifica se algo foi alterado no formulário atual
   const hasDirtyData = useMemo(() => {
     if (!originalValues || !selectedAccount) return false;
 
+    if (editAccessArea !== originalValues.accessArea) return true;
+    if (editAccessArea === "unidade" && editUnitId !== originalValues.unitId) return true;
+    if (
+      editAccessArea === "unidade" &&
+      (originalValues.accessArea !== "unidade" || editUnitAccessScope !== originalValues.unitAccessScope)
+    ) {
+      return true;
+    }
     if (phone.trim() !== originalValues.phone.trim()) return true;
     if (supportDate.trim() !== originalValues.supportDate.trim()) return true;
     if (callingTitle !== originalValues.callingTitle) return true;
 
-    if (selectedAccount.accessArea === "estaca" && callingTitle === "Sumo Conselheiro") {
+    if (editAccessArea === "estaca" && callingTitle === "Sumo Conselheiro") {
       if (highCouncilUnitId !== originalValues.highCouncilUnitId) return true;
       if (assignmentType !== originalValues.assignmentType) return true;
       if (selectedCounselorTitle !== originalValues.selectedCounselorTitle) return true;
@@ -232,6 +363,9 @@ export default function EditarUsuarioPage() {
   }, [
     originalValues,
     selectedAccount,
+    editAccessArea,
+    editUnitId,
+    editUnitAccessScope,
     phone,
     supportDate,
     callingTitle,
@@ -257,10 +391,11 @@ export default function EditarUsuarioPage() {
     return () => window.removeEventListener("popstate", handlePopState);
   }, [hasDirtyData]);
 
-  const handleBack = () => {
+  const handleBack = (e?: React.MouseEvent) => {
     if (hasDirtyData) {
+      e?.preventDefault();
       setShowExitDialog(true);
-    } else {
+    } else if (!e) {
       router.push("/estaca/gestao/contas");
     }
   };
@@ -277,13 +412,176 @@ export default function EditarUsuarioPage() {
     );
   };
 
-  // Salvar alterações
-  const handleSaveChanges = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedAccount || !originalValues) return;
+  // Alterar área de atuação do líder mantendo a mesma conta
+  const handleEditAreaChange = (nextArea: "estaca" | "unidade") => {
+    setEditAccessArea(nextArea);
+    if (nextArea === "unidade") {
+      const nextUnitId =
+        editUnitId ||
+        selectedAccount?.unitId ||
+        selectedAccount?.memberUnitId ||
+        activeUnits[0]?.id ||
+        units[0]?.id ||
+        "";
+      setEditUnitId(nextUnitId);
+      const nextUnit = units.find((u) => u.id === nextUnitId);
+      const nextBaseOptions =
+        editUnitAccessScope === "missionary_coordination"
+          ? getMissionaryOnlyCallingOptions(nextUnit?.name)
+          : getUnitCallingOptions(nextUnit?.name);
+      if (!callingTitle || !nextBaseOptions.includes(callingTitle)) {
+        const auto = selectedAccount
+          ? resolveMemberAutoCalling({
+              memberId: selectedAccount.memberId,
+              memberName: selectedAccount.memberName,
+              memberUnitId: selectedAccount.memberUnitId,
+              accessArea: "unidade",
+              targetUnitId: nextUnitId,
+              unitName: nextUnit?.name,
+              unitAccessScope: editUnitAccessScope,
+              stakeId: CONTAGEM_STAKE_ID,
+            })
+          : null;
+        setCallingTitle(auto?.callingTitle || "");
+      }
+    } else {
+      if (
+        !callingTitle ||
+        !STAKE_CALLING_OPTIONS.includes(callingTitle as (typeof STAKE_CALLING_OPTIONS)[number])
+      ) {
+        const auto = selectedAccount
+          ? resolveMemberAutoCalling({
+              memberId: selectedAccount.memberId,
+              memberName: selectedAccount.memberName,
+              memberUnitId: selectedAccount.memberUnitId,
+              accessArea: "estaca",
+              stakeId: CONTAGEM_STAKE_ID,
+            })
+          : null;
+        setCallingTitle(auto?.callingTitle || "");
+      }
+    }
+  };
 
-    // Calcula exatamente o que mudou para compor o resumo
+  // Alterar escopo de acesso na unidade (completo vs somente Coordenação Missionária Guiada)
+  const handleEditUnitScopeChange = (nextScope: UnitAccessScope) => {
+    setEditUnitAccessScope(nextScope);
+    const nextUnit = units.find((u) => u.id === editUnitId);
+    const nextOptions =
+      nextScope === "missionary_coordination"
+        ? getMissionaryOnlyCallingOptions(nextUnit?.name)
+        : getUnitCallingOptions(nextUnit?.name);
+    if (!callingTitle || !nextOptions.includes(callingTitle)) {
+      const auto = selectedAccount
+        ? resolveMemberAutoCalling({
+            memberId: selectedAccount.memberId,
+            memberName: selectedAccount.memberName,
+            memberUnitId: selectedAccount.memberUnitId,
+            accessArea: "unidade",
+            targetUnitId: editUnitId,
+            unitName: nextUnit?.name,
+            unitAccessScope: nextScope,
+            stakeId: CONTAGEM_STAKE_ID,
+          })
+        : null;
+      setCallingTitle(auto?.callingTitle || "");
+    }
+  };
+
+  // Alterar unidade de atuação quando área = unidade
+  const handleEditUnitChange = (nextUnitId: string) => {
+    setEditUnitId(nextUnitId);
+    const nextUnit = units.find((u) => u.id === nextUnitId);
+    const nextOptions =
+      editUnitAccessScope === "missionary_coordination"
+        ? getMissionaryOnlyCallingOptions(nextUnit?.name)
+        : getUnitCallingOptions(nextUnit?.name);
+    if (callingTitle === "Bispo" && nextOptions.includes("Presidente do Ramo")) {
+      setCallingTitle("Presidente do Ramo");
+    } else if (callingTitle === "Presidente do Ramo" && nextOptions.includes("Bispo")) {
+      setCallingTitle("Bispo");
+    } else if (!callingTitle || !nextOptions.includes(callingTitle)) {
+      const auto = selectedAccount
+        ? resolveMemberAutoCalling({
+            memberId: selectedAccount.memberId,
+            memberName: selectedAccount.memberName,
+            memberUnitId: selectedAccount.memberUnitId,
+            accessArea: "unidade",
+            targetUnitId: nextUnitId,
+            unitName: nextUnit?.name,
+            unitAccessScope: editUnitAccessScope,
+            stakeId: CONTAGEM_STAKE_ID,
+          })
+        : null;
+      setCallingTitle(auto?.callingTitle || "");
+    }
+  };
+
+  // Monta lista de alterações e valida campos obrigatórios antes de abrir confirmação
+  const buildPendingSavePayload = () => {
+    if (!selectedAccount || !originalValues) return null;
+
+    if (!supportDateValidation.isValid) {
+      toast.error(supportDateValidation.message);
+      return null;
+    }
+
+    if (editAccessArea === "unidade" && !editUnitId) {
+      toast.error("Selecione a unidade de atuação do líder.");
+      return null;
+    }
+
+    if (!callingTitle.trim()) {
+      toast.error("Selecione o chamado do líder.");
+      return null;
+    }
+
+    if (editAccessArea === "estaca" && callingTitle === "Sumo Conselheiro") {
+      if (!highCouncilUnitId) {
+        toast.error("Selecione a unidade de responsabilidade do Sumo Conselheiro.");
+        return null;
+      }
+      if (!selectedCounselorTitle) {
+        toast.error("Selecione o conselheiro da Presidência da Estaca responsável.");
+        return null;
+      }
+      if (selectedResponsibilities.length === 0) {
+        toast.error("Selecione pelo menos uma responsabilidade (VA, RT ou Mordomia).");
+        return null;
+      }
+    }
+
     const changes: string[] = [];
+
+    if (editAccessArea !== originalValues.accessArea) {
+      const origAreaLabel =
+        originalValues.accessArea === "estaca" ? "Estaca Contagem" : "Unidade";
+      const nextAreaLabel =
+        editAccessArea === "estaca" ? "Estaca Contagem" : "Unidade";
+      changes.push(`Área de atuação: ${origAreaLabel} → ${nextAreaLabel}`);
+    }
+
+    if (editAccessArea === "unidade") {
+      if (originalValues.accessArea !== "unidade" || editUnitId !== originalValues.unitId) {
+        const origUnitLabel =
+          originalValues.accessArea === "unidade"
+            ? unitMap.get(originalValues.unitId) || "Não informada"
+            : "Estaca Contagem";
+        const newUnitLabel = unitMap.get(editUnitId) || "Não informada";
+        changes.push(`Unidade de atuação: ${origUnitLabel} → ${newUnitLabel}`);
+      }
+      if (originalValues.accessArea !== "unidade" || editUnitAccessScope !== originalValues.unitAccessScope) {
+        const scopeLabel = (s: UnitAccessScope) =>
+          s === "missionary_coordination"
+            ? "Somente Coordenação Missionária Guiada"
+            : "Acesso completo à unidade";
+        const origScope =
+          originalValues.accessArea === "unidade"
+            ? scopeLabel(originalValues.unitAccessScope)
+            : "Estaca Contagem";
+        changes.push(`Escopo de acesso na unidade: ${origScope} → ${scopeLabel(editUnitAccessScope)}`);
+      }
+    }
 
     if (phone.trim() !== originalValues.phone.trim()) {
       changes.push(`Telefone: ${originalValues.phone || "Não informado"} → ${phone.trim() || "Removido"}`);
@@ -299,7 +597,7 @@ export default function EditarUsuarioPage() {
 
     let updatedHc = selectedAccount.highCouncilDetails;
 
-    if (selectedAccount.accessArea === "estaca" && callingTitle === "Sumo Conselheiro") {
+    if (editAccessArea === "estaca" && callingTitle === "Sumo Conselheiro") {
       const origHc = originalValues;
       if (highCouncilUnitId !== origHc.highCouncilUnitId) {
         const origName = unitMap.get(origHc.highCouncilUnitId) || "Não definida";
@@ -343,23 +641,53 @@ export default function EditarUsuarioPage() {
         responsibilities: selectedResponsibilities,
         isAuditor,
       };
-    } else if (selectedAccount.accessArea === "estaca" && callingTitle !== "Sumo Conselheiro") {
+    } else {
       updatedHc = undefined;
     }
 
-    if (changes.length === 0) {
+    return { changes, updatedHc };
+  };
+
+  // Abre diálogo de confirmação ao clicar em Salvar alterações
+  const handleSaveChanges = (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = buildPendingSavePayload();
+    if (!payload) return;
+
+    if (payload.changes.length === 0) {
       toast.info("Nenhuma alteração foi realizada nos dados do líder.");
       return;
     }
 
+    setPendingSaveChanges(payload.changes);
+    setShowSaveConfirmDialog(true);
+  };
+
+  // Efetiva salvamento após confirmação no diálogo
+  const handleConfirmSaveChanges = () => {
+    if (!selectedAccount) return;
+    const payload = buildPendingSavePayload();
+    setShowSaveConfirmDialog(false);
+    if (!payload || payload.changes.length === 0) return;
+
     setIsSubmitting(true);
     try {
+      const normalizedCallingTitle = formatCallingTitle(callingTitle);
       updateUserAccount(selectedAccount.id, {
+        accessArea: editAccessArea,
+        unitId: editAccessArea === "unidade" ? editUnitId : undefined,
         phone: phone.trim(),
         supportDate: supportDate.trim(),
-        callingTitle,
-        highCouncilDetails: updatedHc,
+        callingTitle: normalizedCallingTitle,
+        highCouncilDetails: payload.updatedHc,
       });
+
+      if (editAccessArea === "unidade") {
+        updateAccountPermissions(selectedAccount.id, {
+          accessMode: "restrito",
+          unitAccessScope: editUnitAccessScope,
+        });
+      }
 
       const now = new Date();
       const timeFormatted = now.toLocaleTimeString("pt-BR", {
@@ -367,10 +695,13 @@ export default function EditarUsuarioPage() {
         minute: "2-digit",
       });
 
+      setSelectedArea(editAccessArea);
+      setSelectedUnitId(editAccessArea === "unidade" ? editUnitId : "");
+
       setSavedSummary({
-        memberName: selectedAccount.memberName,
+        memberName: formatBrazilianPersonName(selectedAccount.memberName),
         username: selectedAccount.username,
-        changes,
+        changes: payload.changes,
         timestamp: timeFormatted,
       });
 
@@ -424,10 +755,15 @@ export default function EditarUsuarioPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto pb-16">
+    <GestaoModuleGuard
+      cardId="gerenciamento_contas"
+      requiredLevel="edit"
+      backHref="/estaca/gestao/contas"
+    >
+    <div className="flex flex-col pb-8 gap-5 w-full max-w-5xl mx-auto">
       {/* Navegação Superior */}
       <div className="space-y-3 pt-1">
-        <BackButton href="/estaca/gestao/contas" />
+        <BackButton href="/estaca/gestao/contas" onClick={handleBack} />
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface" id="title-editar-usuario">
           Editar Usuário Existente
         </h1>
@@ -440,9 +776,9 @@ export default function EditarUsuarioPage() {
       {/* RESUMO DAS ALTERAÇÕES SALVAS                                              */}
       {/* ========================================================================= */}
       {savedSummary && (
-        <Card className="p-5 sm:p-6 border border-emerald-500/30 bg-emerald-500/5 rounded-2xl shadow-sm space-y-4 animate-in fade-in zoom-in-95 duration-200">
+        <Card className="p-5 sm:p-6 border border-success-border bg-success-container/35 rounded-2xl shadow-sm space-y-4 animate-in fade-in zoom-in-95 duration-200">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-full bg-success-container text-on-success-container flex items-center justify-center shrink-0">
               <MaterialSymbol name="check_circle" size={24} />
             </div>
             <div className="min-w-0 flex-1">
@@ -462,7 +798,7 @@ export default function EditarUsuarioPage() {
             <ul className="space-y-1 text-xs sm:text-sm text-on-surface divide-y divide-outline-variant/20">
               {savedSummary.changes.map((item, idx) => (
                 <li key={idx} className="pt-1.5 first:pt-0 flex items-start gap-2">
-                  <MaterialSymbol name="check" size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <MaterialSymbol name="check" size={16} className="text-on-success-container shrink-0 mt-0.5" />
                   <span className="leading-snug">{item}</span>
                 </li>
               ))}
@@ -473,12 +809,12 @@ export default function EditarUsuarioPage() {
             <SecondaryButton
               type="button"
               onClick={() => setSavedSummary(null)}
-              className="text-xs py-2 px-3"
+              className="text-xs min-h-[44px] px-3"
             >
               Continuar editando
             </SecondaryButton>
             <Link href="/estaca/gestao/contas">
-              <PrimaryButton className="text-xs py-2 px-3">
+              <PrimaryButton className="text-xs min-h-[44px] px-3">
                 Concluir e voltar
               </PrimaryButton>
             </Link>
@@ -500,10 +836,69 @@ export default function EditarUsuarioPage() {
         </div>
 
         <div className="space-y-4">
+          {/* Busca rápida por nome ou usuário */}
+          <div className="space-y-2">
+            <Input
+              id={leaderSearchInputId}
+              label="Busca rápida por nome, usuário ou chamado"
+              type="search"
+              placeholder="Digite para localizar o líder diretamente..."
+              value={leaderSearchQuery}
+              onChange={(e) => setLeaderSearchQuery(e.target.value)}
+              iconLeft={
+                <MaterialSymbol name="search" size={18} className="text-on-surface-variant" />
+              }
+            />
+            {leaderSearchQuery.trim() && (
+              <div className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest divide-y divide-outline-variant/25 overflow-hidden">
+                {quickSearchLeaders.length === 0 ? (
+                  <p className="px-3.5 py-2.5 text-xs text-on-surface-variant">
+                    Nenhum líder ativo ou pendente encontrado com este termo.
+                  </p>
+                ) : (
+                  quickSearchLeaders.map((acc) => (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedArea(acc.accessArea);
+                        setSelectedUnitId(
+                          acc.accessArea === "unidade"
+                            ? acc.unitId || acc.memberUnitId || ""
+                            : ""
+                        );
+                        setSelectedAccountId(acc.id);
+                        setLeaderSearchQuery("");
+                        setSavedSummary(null);
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 min-h-[44px] hover:bg-surface-container-low transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-sm font-semibold text-on-surface block truncate">
+                          {acc.memberName}
+                        </span>
+                        <span className="text-xs text-on-surface-variant block truncate">
+                          {acc.callingTitle} ·{" "}
+                          {acc.accessArea === "estaca"
+                            ? "Estaca Contagem"
+                            : acc.memberUnitName || "Unidade"}
+                        </span>
+                      </div>
+                      <span className="text-xs font-mono text-on-surface-variant shrink-0">
+                        {acc.username}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2 border-t border-outline-variant/20 space-y-4">
           {/* Selecionar Área */}
           <div className="space-y-1.5">
             <label htmlFor={areaSelectId} className="block text-sm font-semibold text-on-surface">
-              Área de atuação do líder
+              Ou selecione por área de atuação
             </label>
             <Select
               id={areaSelectId}
@@ -567,7 +962,7 @@ export default function EditarUsuarioPage() {
                   }}
                 >
                   <option value="">Selecione a unidade...</option>
-                  {units.map((u) => (
+                  {activeUnits.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name}
                     </option>
@@ -601,6 +996,7 @@ export default function EditarUsuarioPage() {
               )}
             </div>
           )}
+          </div>
         </div>
       </Card>
 
@@ -619,9 +1015,10 @@ export default function EditarUsuarioPage() {
                   Informações e chamado de {selectedAccount.memberName}
                 </h2>
               </div>
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-surface-container-high text-on-surface-variant">
-                {selectedAccount.status === "active" ? "Conta Ativa" : "Convite Pendente"}
-              </span>
+              <StatusChip
+                variant={selectedAccount.status === "active" ? "success" : "warning"}
+                label={selectedAccount.status === "active" ? "Conta Ativa" : "Convite Pendente"}
+              />
             </div>
 
             {/* Identificação não editável (Nome e Login) */}
@@ -638,262 +1035,176 @@ export default function EditarUsuarioPage() {
 
             {/* Campos de Contato e Designação */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label htmlFor={phoneInputId} className="block text-sm font-semibold text-on-surface">
-                  Telefone de contato
-                </label>
-                <Input
-                  id={phoneInputId}
-                  placeholder="(31) 98888-8888"
-                  value={phone}
-                  onChange={(e) => setPhone(formatarMascaraTelefone(e.target.value))}
-                />
-              </div>
+              <Input
+                id={phoneInputId}
+                label="Telefone de contato (opcional)"
+                placeholder="(31) 98888-8888"
+                value={phone}
+                onChange={(e) => setPhone(formatarMascaraTelefone(e.target.value))}
+              />
 
-              <div className="space-y-1.5">
-                <label htmlFor={dateInputId} className="block text-sm font-semibold text-on-surface">
-                  Data em que foi apoiado/designado
-                </label>
-                <div className="relative w-full">
-                  <input
-                    id={dateInputId}
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="DD/MM/AAAA"
-                    maxLength={10}
-                    value={supportDate}
-                    onChange={(e) => setSupportDate(formatarMascaraData(e.target.value))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-all placeholder:text-on-surface-variant/50"
-                  />
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none flex items-center justify-center">
-                    <MaterialSymbol name="calendar_today" size={18} />
-                  </div>
-                </div>
-              </div>
+              <Input
+                id={dateInputId}
+                label="Data em que foi apoiado/designado (opcional)"
+                type="text"
+                inputMode="numeric"
+                placeholder="DD/MM/AAAA"
+                maxLength={10}
+                value={supportDate}
+                onChange={(e) => setSupportDate(formatarMascaraData(e.target.value))}
+                error={!supportDateValidation.isValid ? supportDateValidation.message : undefined}
+                iconRight={<MaterialSymbol name="calendar_today" size={18} className="text-on-surface-variant" />}
+              />
             </div>
 
-            {/* Campo de Chamado */}
-            <div className="space-y-1.5 pt-2 border-t border-outline-variant/20">
-              <label htmlFor={callingSelectId} className="block text-sm font-semibold text-on-surface">
-                Chamado
-              </label>
-              <Select
-                id={callingSelectId}
-                value={callingTitle}
-                onChange={(e) => setCallingTitle(e.target.value)}
-              >
-                <option value="">Selecione o chamado...</option>
-                {selectedAccount.accessArea === "estaca"
-                  ? STAKE_CALLING_OPTIONS.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))
-                  : unitCallingOptions.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-              </Select>
+            {/* Área de Atuação e Chamado */}
+            <div className="space-y-4 pt-3 border-t border-outline-variant/20">
+              <div className="space-y-1.5">
+                <label htmlFor={editAreaSelectId} className="block text-sm font-semibold text-on-surface">
+                  Área de atuação do líder
+                </label>
+                <Select
+                  id={editAreaSelectId}
+                  value={editAccessArea}
+                  onChange={(e) =>
+                    handleEditAreaChange(e.target.value as "estaca" | "unidade")
+                  }
+                >
+                  {ACCESS_AREAS.map((a) => (
+                    <option key={a.value} value={a.value}>
+                      {a.label}
+                    </option>
+                  ))}
+                </Select>
+                <p className="text-xs text-on-surface-variant">
+                  Alterar a área transfere o mesmo login e senha do líder para a nova designação, sem precisar criar outra conta.
+                </p>
+              </div>
+
+              {editAccessArea === "unidade" && (
+                <>
+                  <div className="space-y-1.5 animate-in fade-in duration-150">
+                    <label htmlFor={editUnitSelectId} className="block text-sm font-semibold text-on-surface">
+                      Unidade de atuação
+                    </label>
+                    <Select
+                      id={editUnitSelectId}
+                      value={editUnitId}
+                      onChange={(e) => handleEditUnitChange(e.target.value)}
+                    >
+                      <option value="">Selecione a unidade...</option>
+                      {activeUnits.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2 animate-in fade-in duration-150">
+                    <span className="block text-sm font-semibold text-on-surface">
+                      Escopo de acesso na unidade
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-label="Escopo de acesso na unidade"
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                    >
+                      {UNIT_ACCESS_SCOPE_OPTIONS.map((opt) => {
+                        const selected = editUnitAccessScope === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            id={`btn-edit-unit-scope-${opt.value}`}
+                            onClick={() => handleEditUnitScopeChange(opt.value)}
+                            className={`text-left p-3.5 rounded-xl border transition-all min-h-[44px] cursor-pointer flex items-start gap-3 ${
+                              selected
+                                ? "border-primary bg-info-container/70 text-on-surface shadow-xs"
+                                : "border-outline-variant/40 bg-surface-container-lowest text-on-surface hover:bg-surface-container-low"
+                            }`}
+                          >
+                            <span
+                              className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                selected ? "border-primary" : "border-outline"
+                              }`}
+                            >
+                              {selected && (
+                                <span className="w-2 h-2 rounded-full bg-primary" />
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1 space-y-0.5">
+                              <span className="block text-sm font-bold leading-snug">
+                                {opt.label}
+                              </span>
+                              <span className="block text-xs text-on-surface-variant leading-relaxed">
+                                {opt.description}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor={callingSelectId} className="block text-sm font-semibold text-on-surface">
+                  Chamado
+                </label>
+                <Select
+                  id={callingSelectId}
+                  value={callingTitle}
+                  onChange={(e) => setCallingTitle(e.target.value)}
+                >
+                  <option value="">Selecione o chamado...</option>
+                  {editAccessArea === "estaca"
+                    ? STAKE_CALLING_OPTIONS.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))
+                    : unitCallingOptions.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                </Select>
+              </div>
             </div>
 
             {/* Se for Sumo Conselheiro na Estaca: configurações específicas */}
-            {selectedAccount.accessArea === "estaca" && callingTitle === "Sumo Conselheiro" && (
-              <div className="space-y-5 pt-3 border-t border-outline-variant/20 animate-in fade-in duration-150">
-                {/* Unidade de responsabilidade */}
-                <div className="space-y-1.5">
-                  <label htmlFor={highCouncilUnitSelectId} className="block text-sm font-semibold text-on-surface">
-                    Unidade de responsabilidade
-                  </label>
-                  <Select
-                    id={highCouncilUnitSelectId}
-                    value={highCouncilUnitId}
-                    onChange={(e) => setHighCouncilUnitId(e.target.value)}
-                  >
-                    <option value="">Selecione a unidade...</option>
-                    {units.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                {/* Tipo de designação */}
-                <div className="space-y-1.5">
-                  <label htmlFor={assignmentTypeSelectId} className="block text-sm font-semibold text-on-surface">
-                    Tipo de designação
-                  </label>
-                  <Select
-                    id={assignmentTypeSelectId}
-                    value={assignmentType}
-                    onChange={(e) =>
-                      setAssignmentType(e.target.value as "unidade" | "quorum_elderes")
-                    }
-                  >
-                    {HIGH_COUNCIL_ASSIGNMENT_TYPES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                {/* Conselheiro da Presidência da Estaca Responsável */}
-                <div className="space-y-1.5">
-                  <label htmlFor={counselorSelectId} className="block text-sm font-semibold text-on-surface">
-                    Conselheiro da Presidência da Estaca responsável
-                  </label>
-                  <Select
-                    id={counselorSelectId}
-                    value={selectedCounselorTitle}
-                    onChange={(e) => setSelectedCounselorTitle(e.target.value)}
-                  >
-                    <option value="">Selecione o conselheiro...</option>
-                    <option value={counselors.firstCounselor.title}>
-                      {counselors.firstCounselor.title} — {counselors.firstCounselor.name}
-                    </option>
-                    <option value={counselors.secondCounselor.title}>
-                      {counselors.secondCounselor.title} — {counselors.secondCounselor.name}
-                    </option>
-                  </Select>
-                </div>
-
-                {/* Responsabilidades na Estaca */}
-                <div className="space-y-3 pt-2">
-                  <label className="block text-sm font-semibold text-on-surface">
-                    Responsabilidades na Estaca
-                  </label>
-
-                  {/* Visão de Área */}
-                  <div className="p-3.5 bg-surface-container-lowest border border-outline-variant/30 rounded-xl space-y-2.5">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-primary">
-                      Indicadores de Foco — Visão de Área (VA)
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {AREA_VISION_RESPONSIBILITIES.map((r) => {
-                        const assignedToOther =
-                          assignedResponsibilities[r.code] &&
-                          assignedResponsibilities[r.code].memberName !== selectedAccount.memberName;
-                        const isChecked = selectedResponsibilities.includes(r.code);
-
-                        return (
-                          <div
-                            key={r.code}
-                            className={`flex items-center justify-between text-xs p-2 rounded-lg transition-colors ${
-                              assignedToOther
-                                ? "opacity-50 bg-surface-container-low cursor-not-allowed"
-                                : "hover:bg-surface-container-low"
-                            }`}
-                          >
-                            <Checkbox
-                              id={`check-va-${r.code}`}
-                              label={r.label}
-                              checked={isChecked}
-                              disabled={Boolean(assignedToOther)}
-                              onChange={() => handleToggleResponsibility(r.code)}
-                            />
-                            {assignedToOther && (
-                              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                                ({assignedResponsibilities[r.code].memberName})
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Relatórios Trimestrais */}
-                  <div className="p-3.5 bg-surface-container-lowest border border-outline-variant/30 rounded-xl space-y-2.5">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-primary">
-                      Relatórios Trimestrais (RT)
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {QUARTERLY_REPORT_RESPONSIBILITIES.map((r) => {
-                        const assignedToOther =
-                          assignedResponsibilities[r.code] &&
-                          assignedResponsibilities[r.code].memberName !== selectedAccount.memberName;
-                        const isChecked = selectedResponsibilities.includes(r.code);
-
-                        return (
-                          <div
-                            key={r.code}
-                            className={`flex items-center justify-between text-xs p-2 rounded-lg transition-colors ${
-                              assignedToOther
-                                ? "opacity-50 bg-surface-container-low cursor-not-allowed"
-                                : "hover:bg-surface-container-low"
-                            }`}
-                          >
-                            <Checkbox
-                              id={`check-rt-${r.code}`}
-                              label={r.label}
-                              checked={isChecked}
-                              disabled={Boolean(assignedToOther)}
-                              onChange={() => handleToggleResponsibility(r.code)}
-                            />
-                            {assignedToOther && (
-                              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                                ({assignedResponsibilities[r.code].memberName})
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Mordomias / Organizações */}
-                  <div className="p-3.5 bg-surface-container-lowest border border-outline-variant/30 rounded-xl space-y-2.5">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-primary">
-                      Mordomias / Organizações
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {STEWARDSHIP_ORGANIZATIONS.map((r) => {
-                        const assignedToOther =
-                          assignedResponsibilities[r.code] &&
-                          assignedResponsibilities[r.code].memberName !== selectedAccount.memberName;
-                        const isChecked = selectedResponsibilities.includes(r.code);
-
-                        return (
-                          <div
-                            key={r.code}
-                            className={`flex items-center justify-between text-xs p-2 rounded-lg transition-colors ${
-                              assignedToOther
-                                ? "opacity-50 bg-surface-container-low cursor-not-allowed"
-                                : "hover:bg-surface-container-low"
-                            }`}
-                          >
-                            <Checkbox
-                              id={`check-stew-${r.code}`}
-                              label={r.label}
-                              checked={isChecked}
-                              disabled={Boolean(assignedToOther)}
-                              onChange={() => handleToggleResponsibility(r.code)}
-                            />
-                            {assignedToOther && (
-                              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                                ({assignedResponsibilities[r.code].memberName})
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Auditoria da Estaca */}
-                <div className="pt-2 border-t border-outline-variant/20">
-                  <Switch
-                    id="switch-auditoria-edit"
-                    label="Faz parte da Auditoria da Estaca?"
-                    description="Permite acompanhar os relatórios e reuniões de auditoria."
-                    checked={isAuditor}
-                    onChange={(e) => setIsAuditor(e.target.checked)}
-                  />
-                </div>
-              </div>
+            {editAccessArea === "estaca" && callingTitle === "Sumo Conselheiro" && (
+              <HighCouncilAccountFields
+                highCouncilUnitSelectId={highCouncilUnitSelectId}
+                highCouncilUnitId={highCouncilUnitId}
+                onHighCouncilUnitChange={setHighCouncilUnitId}
+                units={activeUnits}
+                assignmentTypeSelectId={assignmentTypeSelectId}
+                assignmentType={assignmentType}
+                onAssignmentTypeChange={setAssignmentType}
+                counselorSelectId={counselorSelectId}
+                selectedCounselorTitle={selectedCounselorTitle}
+                onCounselorTitleChange={setSelectedCounselorTitle}
+                counselors={counselors}
+                counselorLabel="Conselheiro da Presidência da Estaca responsável"
+                responsibilitiesHeading="Responsabilidades na Estaca"
+                vaSectionTitle="Indicadores de Foco — Visão de Área (VA)"
+                rtSectionTitle="Relatórios Trimestrais (RT)"
+                assignedResponsibilities={assignedResponsibilities}
+                selectedResponsibilities={selectedResponsibilities}
+                onToggleResponsibility={handleToggleResponsibility}
+                excludedAccount={selectedAccount}
+                isAuditor={isAuditor}
+                onAuditorChange={setIsAuditor}
+                auditorSwitchId="switch-auditoria-edit"
+                checkboxIdPrefix="check-edit"
+                vaRtTwoColumns
+                containerClassName="space-y-5 pt-3 border-t border-outline-variant/20 animate-in fade-in duration-150"
+              />
             )}
 
             {/* Ações do Formulário */}
@@ -902,7 +1213,7 @@ export default function EditarUsuarioPage() {
               <button
                 type="button"
                 onClick={() => setShowDeactivateDialog(true)}
-                className="text-xs py-2.5 px-4 rounded-xl border border-rose-300 dark:border-rose-900/50 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="text-xs py-2.5 px-4 min-h-[44px] rounded-xl border border-error-border text-on-error-container hover:bg-error-container/50 font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 title="Remover acesso do líder"
               >
                 <MaterialSymbol name="person_remove" size={18} />
@@ -913,7 +1224,7 @@ export default function EditarUsuarioPage() {
               <PrimaryButton
                 type="submit"
                 disabled={isSubmitting}
-                className="py-2.5 px-6 text-sm flex items-center justify-center gap-1.5"
+                className="py-2.5 px-6 min-h-[44px] text-sm flex items-center justify-center gap-1.5"
               >
                 <MaterialSymbol name="save" size={18} />
                 <span>{isSubmitting ? "Salvando..." : "Salvar alterações"}</span>
@@ -929,7 +1240,7 @@ export default function EditarUsuarioPage() {
       <section className="space-y-4 pt-6 border-t border-outline-variant/30">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-surface-container-high text-on-surface-variant flex items-center justify-center">
+            <div className="w-9 h-9 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center shrink-0">
               <MaterialSymbol name="person_off" size={20} />
             </div>
             <div>
@@ -967,9 +1278,7 @@ export default function EditarUsuarioPage() {
                     <span className="text-xs px-2 py-0.5 rounded-full font-mono bg-surface-container-high text-on-surface-variant">
                       {acc.username}
                     </span>
-                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-500/10 text-slate-700 dark:text-slate-400 border border-slate-500/20">
-                      Acesso Inativo
-                    </span>
+                    <StatusChip variant="neutral" label="Acesso Inativo" />
                   </div>
 
                   <div className="text-xs sm:text-sm text-on-surface-variant flex flex-wrap gap-x-4 gap-y-1">
@@ -986,7 +1295,7 @@ export default function EditarUsuarioPage() {
                 <div className="self-end sm:self-center shrink-0">
                   <SecondaryButton
                     onClick={() => setAccountToReactivate(acc)}
-                    className="text-xs py-1.5 px-3 inline-flex items-center gap-1.5 text-primary border-primary/30 hover:bg-primary/5"
+                    className="text-xs min-h-[44px] px-3 inline-flex items-center gap-1.5 text-primary border-primary/30 hover:bg-primary/5"
                   >
                     <MaterialSymbol name="how_to_reg" size={16} />
                     <span>Reativar acesso</span>
@@ -1037,6 +1346,18 @@ export default function EditarUsuarioPage() {
         onConfirm={handleConfirmReactivate}
         onCancel={() => setAccountToReactivate(null)}
       />
+      {/* 4. Confirmar salvamento de alterações */}
+      <ConfirmDialog
+        isOpen={showSaveConfirmDialog}
+        title="Confirmar alterações?"
+        description={`Deseja salvar as alterações para ${selectedAccount?.memberName || "este líder"}? Modificações: ${pendingSaveChanges.join(" · ")}.`}
+        confirmText="Confirmar e salvar"
+        cancelText="Cancelar"
+        isDestructive={false}
+        onConfirm={handleConfirmSaveChanges}
+        onCancel={() => setShowSaveConfirmDialog(false)}
+      />
     </div>
+    </GestaoModuleGuard>
   );
 }

@@ -14,7 +14,7 @@ import {
   formatFamilyRoleLabel,
   compareFamilyMembers,
 } from '@/lib/services/families';
-import { getMemberAgeSummary } from '@/lib/utils';
+import { getMemberAgeSummary, formatBrazilianFamilyName } from '@/lib/utils';
 import { generateId } from '@/lib/utils/id';
 import { matchesNormalizedSearch } from '@/lib/utils/member-search';
 
@@ -273,6 +273,11 @@ export function FamilyEditSheet({
               placeholder="Ex.: Lopes"
               value={surname}
               onChange={e => setSurname(e.target.value)}
+              onBlur={() => {
+                if (surname.trim()) {
+                  setSurname(formatBrazilianFamilyName(surname));
+                }
+              }}
               className="bg-surface"
               error={surname && !surnameValidation.isValid ? surnameValidation.error : undefined}
             />

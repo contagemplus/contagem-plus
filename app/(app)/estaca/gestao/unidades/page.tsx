@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,6 +9,8 @@ import {
   PrimaryButton,
   SecondaryButton,
   AppDialog,
+  AppBottomSheet,
+  StatusChip,
   Input,
   Select,
   ConfirmDialog,
@@ -16,7 +18,9 @@ import {
   toast,
 } from "@/components/design-system";
 import { useStakeScope } from "@/components/stake/management/stake-scope-provider";
+import { GestaoModuleGuard } from "@/components/stake/management/gestao-module-guard";
 import { CriticalAreaDialog } from "@/components/stake/management/critical-area-dialog";
+import { CONFIRMED_UNITS_SESSION_KEY, writeSessionFlag } from "@/lib/storage/keys";
 import {
   listManagedUnits,
   createUnitFromAdministrativeForm,
@@ -27,7 +31,8 @@ import {
   inactivateUnitGroup,
   reactivateUnitGroup,
   getBishopricCallingsForUnit,
-  saveBishopricCallingAssignments,
+  MISSIONARY_COORDINATION_WEEKDAYS,
+  normalizeMissionaryWeekday,
   ManagedUnitSummary,
   ManagedUnitType,
 } from "@/lib/services/stake-management";
@@ -54,6 +59,7 @@ export default function GestaoUnidadesPage() {
   const reloadData = useCallback(() => setRefreshKey((prev) => prev + 1), []);
 
   const managedUnits = useMemo(() => {
+    void refreshKey;
     return listManagedUnits(stakeId, { status: "all" });
   }, [stakeId, refreshKey]);
 
@@ -63,6 +69,7 @@ export default function GestaoUnidadesPage() {
 
   // Grupos vinculados de todas as unidades
   const allGroups = useMemo(() => {
+    void refreshKey;
     const list: { group: UnitGroup; responsibleUnitName: string }[] = [];
     for (const u of managedUnits) {
       const groups = db.getGroupsForUnit(u.unit.id, true);
@@ -75,6 +82,7 @@ export default function GestaoUnidadesPage() {
 
   // Membros para transferência
   const allMembers = useMemo(() => {
+    void refreshKey;
     const members: (Member & { unitName: string })[] = [];
     for (const u of managedUnits) {
       const list = db.getMembers(u.unit.id);
@@ -87,17 +95,19 @@ export default function GestaoUnidadesPage() {
 
   // Reorganizações de Unidade
   const activeDraft = useMemo(() => {
+    void refreshKey;
     return db.getActiveReorganizationDraft(stakeId);
   }, [stakeId, refreshKey]);
 
   const completedReorganizationsCount = useMemo(() => {
+    void refreshKey;
     return db.getUnitReorganizations(stakeId).filter((r) => r.status === "completed").length;
   }, [stakeId, refreshKey]);
 
   // Verificação inicial de confirmação de área crítica
   useEffect(() => {
     try {
-      const confirmed = sessionStorage.getItem("contagem_unidades_confirmed");
+      const confirmed = sessionStorage.getItem(CONFIRMED_UNITS_SESSION_KEY);
       if (confirmed !== "true") {
         setIsGateOpen(true);
       } else {
@@ -109,9 +119,7 @@ export default function GestaoUnidadesPage() {
   }, []);
 
   const handleGateConfirm = () => {
-    try {
-      sessionStorage.setItem("contagem_unidades_confirmed", "true");
-    } catch {}
+    writeSessionFlag(CONFIRMED_UNITS_SESSION_KEY, true);
     setIsGateOpen(false);
     setIsVerified(true);
   };
@@ -128,6 +136,7 @@ export default function GestaoUnidadesPage() {
   const [editFormName, setEditFormName] = useState("");
   const [editFormType, setEditFormType] = useState<ManagedUnitType>("ala");
   const [editFormTime, setEditFormTime] = useState("");
+  const [editMissionaryDay, setEditMissionaryDay] = useState("");
 
   // Endereço completo: Rua, Número, Bairro, Cidade, UF, CEP e Complemento
   const [editStreet, setEditStreet] = useState("");
@@ -148,6 +157,7 @@ export default function GestaoUnidadesPage() {
 
   // Acessos criados em Gerenciamento de Contas para a unidade selecionada
   const unitAccountsForEdit = useMemo(() => {
+    void refreshKey;
     if (!selectedUnitIdForEdit) return [];
     return db
       .getUserAccounts()
@@ -158,14 +168,7 @@ export default function GestaoUnidadesPage() {
       );
   }, [selectedUnitIdForEdit, refreshKey]);
 
-  // Lista de todos os membros da unidade selecionada
-  const unitMembersForEdit = useMemo(() => {
-    if (!selectedUnitIdForEdit) return [];
-    return db
-      .getMembers(selectedUnitIdForEdit)
-      .sort((a, b) => a.fullName.localeCompare(b.fullName, "pt-BR"));
-  }, [selectedUnitIdForEdit, refreshKey]);
-
+  // Lista de chamados carregada apenas para visualização na edição da unidade
   const loadUnitDataForEdit = useCallback(
     (unitId: string) => {
       setSelectedUnitIdForEdit(unitId);
@@ -176,6 +179,7 @@ export default function GestaoUnidadesPage() {
         setEditFormName(target.unit.name);
         setEditFormType(uType);
         setEditFormTime(profile?.sacramentMeeting?.time || "09:00");
+        setEditMissionaryDay(normalizeMissionaryWeekday(profile?.missionaryCoordination?.dayOfWeek));
 
         // Endereço completo: Rua, Número, Bairro, Cidade, UF, CEP e Complemento
         setEditStreet(profile?.location?.street || "");
@@ -186,7 +190,7 @@ export default function GestaoUnidadesPage() {
         setEditZipCode(profile?.location?.zipCode || "");
         setEditComplement(profile?.location?.complement || "");
 
-        // Carrega chamados do Bispado e Secretários
+        // Carrega chamados do Bispado e Secretários apenas para visualização
         const bCallings = getBishopricCallingsForUnit(target.unit.id, uType);
         setEditBishopricCallings(
           bCallings.map((c) => ({
@@ -213,21 +217,6 @@ export default function GestaoUnidadesPage() {
     loadUnitDataForEdit(unitId);
   };
 
-  const handleCallingMemberChange = (callingId: string, memberId: string) => {
-    setEditBishopricCallings((prev) =>
-      prev.map((item) => {
-        if (item.id !== callingId) return item;
-        if (!memberId) {
-          return { ...item, memberId: "", memberName: "" };
-        }
-        const account = unitAccountsForEdit.find((a) => a.memberId === memberId);
-        const member = unitMembersForEdit.find((m) => m.id === memberId);
-        const memberName = account?.memberName || member?.fullName || "";
-        return { ...item, memberId, memberName };
-      })
-    );
-  };
-
   // Abre a confirmação de impacto ao salvar alterações
   const handleSaveUnitEdit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,6 +238,7 @@ export default function GestaoUnidadesPage() {
         name: editFormName.trim(),
         unitType: editFormType,
         meetingTime: editFormTime.trim() || "09:00",
+        missionaryCoordinationDay: editMissionaryDay,
         location: {
           street: editStreet.trim(),
           number: editNumber.trim(),
@@ -260,18 +250,7 @@ export default function GestaoUnidadesPage() {
         },
       });
 
-      // Salva e sincroniza os chamados do Bispado e Secretários na base da unidade
-      saveBishopricCallingAssignments(
-        selectedUnitIdForEdit,
-        editBishopricCallings.map((c) => ({
-          callingId: c.id,
-          memberId: c.memberId || undefined,
-          memberName: c.memberName || undefined,
-        })),
-        { isRamo: editFormType === "ramo" }
-      );
-
-      toast.success("Unidade e liderança atualizadas com sucesso!");
+      toast.success("Unidade atualizada com sucesso!");
       reloadData();
       setActiveModal(null);
     } catch (err) {
@@ -437,6 +416,7 @@ export default function GestaoUnidadesPage() {
   const [familyDestinationUnitId, setFamilyDestinationUnitId] = useState("");
 
   const allFamiliesWithUnit = useMemo(() => {
+    void refreshKey;
     const list: { family: UnitFamily; unitName: string; leaderName?: string; membersSummary: string }[] = [];
     for (const u of managedUnits) {
       const fams = db.getFamilies(u.unit.id);
@@ -547,13 +527,17 @@ export default function GestaoUnidadesPage() {
   const [newUnitZipCode, setNewUnitZipCode] = useState("");
   const [newUnitComplement, setNewUnitComplement] = useState("");
 
+  const isCreatingUnitRef = useRef(false);
+
   const handleCreateNewUnit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCreatingUnitRef.current) return;
     if (!newUnitName.trim()) {
       toast.error("Informe o nome da nova unidade.");
       return;
     }
 
+    isCreatingUnitRef.current = true;
     try {
       createUnitFromAdministrativeForm(stakeId, {
         name: newUnitName.trim(),
@@ -585,11 +569,18 @@ export default function GestaoUnidadesPage() {
       setActiveModal(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao criar nova unidade.");
+    } finally {
+      isCreatingUnitRef.current = false;
     }
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto pb-12">
+    <GestaoModuleGuard
+      cardId="unidades_estaca"
+      requiredLevel="edit"
+      backHref="/estaca/gestao"
+    >
+      <div className="space-y-6 max-w-4xl mx-auto pb-12">
       {/* Diálogo de Proteção de Área Crítica (Exibido se acessado diretamente sem aceite) */}
       <CriticalAreaDialog
         isOpen={isGateOpen}
@@ -734,7 +725,7 @@ export default function GestaoUnidadesPage() {
                     Edição de unidades existentes
                   </h3>
                   <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
-                    Alterar nome, tipo, endereço, horário e liderança.
+                    Alterar nome, tipo, endereço, horário e dia da coordenação missionária.
                   </p>
                 </div>
               </div>
@@ -929,104 +920,102 @@ export default function GestaoUnidadesPage() {
       </section>
 
       {/* ========================================================= */}
-      {/* MODAL 1: EDIÇÃO DE UNIDADES EXISTENTES                    */}
+      {/* SHEET 1: EDIÇÃO DE UNIDADES EXISTENTES                    */}
       {/* ========================================================= */}
-      <AppDialog
+      <AppBottomSheet
         isOpen={activeModal === "edit_unit"}
         onClose={() => setActiveModal(null)}
-        className="max-w-2xl p-6 max-h-[90vh] overflow-y-auto"
-      >
-        <div className="space-y-4">
-          <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-                <MaterialSymbol name="domain_verification" size={22} />
-              </div>
-              <div>
-                <h2 className="text-lg font-bold text-on-surface">
-                  Editar Unidade
-                </h2>
-                <p className="text-xs text-on-surface-variant">
-                  Ajuste dados cadastrais, endereço e chamados do Bispado e Secretários
-                </p>
-              </div>
-            </div>
-            <button
+        title="Editar Unidade"
+        subtitle="Ajuste dados cadastrais, endereço e dia da coordenação missionária"
+        className="md:max-w-2xl"
+        actions={
+          <div className="flex items-center gap-2.5 w-full">
+            <SecondaryButton
+              type="button"
+              className="flex-1 min-h-[44px] justify-center text-sm"
               onClick={() => setActiveModal(null)}
-              className="p-1 rounded-lg text-on-surface-variant hover:text-on-surface"
-              aria-label="Fechar"
             >
-              <MaterialSymbol name="close" size={20} />
-            </button>
+              Cancelar
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              form="form-editar-unidade"
+              className="flex-1 min-h-[44px] justify-center text-sm font-semibold"
+              id="btn-salvar-edicao-unidade"
+            >
+              Salvar alterações
+            </PrimaryButton>
+          </div>
+        }
+      >
+        <form id="form-editar-unidade" onSubmit={handleSaveUnitEdit} className="space-y-5">
+          {/* Seletor de Unidade */}
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+              Unidade a editar
+            </label>
+            <Select
+              value={selectedUnitIdForEdit}
+              onChange={(e) => handleSelectUnitToEdit(e.target.value)}
+              options={managedUnits.map((u) => ({
+                value: u.unit.id,
+                label: u.unit.name,
+              }))}
+            />
           </div>
 
-          <form onSubmit={handleSaveUnitEdit} className="space-y-5">
-            {/* Seletor de Unidade */}
-            <div className="space-y-1">
+          {/* Informações Básicas da Unidade */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2 space-y-1">
               <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                Unidade a editar
+                Nome da unidade
               </label>
-              <Select
-                value={selectedUnitIdForEdit}
-                onChange={(e) => handleSelectUnitToEdit(e.target.value)}
-                options={managedUnits.map((u) => ({
-                  value: u.unit.id,
-                  label: u.unit.name,
-                }))}
+              <Input
+                value={editFormName}
+                onChange={(e) => setEditFormName(e.target.value)}
+                placeholder="Ex: Ala Barreiro"
+                className="h-10"
               />
             </div>
 
-            {/* Informações Básicas da Unidade */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2 space-y-1">
-                <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                  Nome da unidade
-                </label>
-                <Input
-                  value={editFormName}
-                  onChange={(e) => setEditFormName(e.target.value)}
-                  placeholder="Ex: Ala Barreiro"
-                  className="h-10"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                  Tipo
-                </label>
-                <Select
-                  value={editFormType}
-                  onChange={(e) => {
-                    const newType = e.target.value as ManagedUnitType;
-                    setEditFormType(newType);
-                    setEditBishopricCallings((prev) =>
-                      prev.map((c) => {
-                        if (newType === "ramo") {
-                          if (c.title === "Bispo") return { ...c, title: "Presidente do Ramo" };
-                          if (c.title === "Primeiro Conselheiro no Bispado") return { ...c, title: "Primeiro Conselheiro no Ramo" };
-                          if (c.title === "Segundo Conselheiro no Bispado") return { ...c, title: "Segundo Conselheiro no Ramo" };
-                          if (c.title === "Secretário Executivo da Ala") return { ...c, title: "Secretário Executivo do Ramo" };
-                          if (c.title === "Secretário da Ala") return { ...c, title: "Secretário do Ramo" };
-                        } else {
-                          if (c.title === "Presidente do Ramo") return { ...c, title: "Bispo" };
-                          if (c.title === "Primeiro Conselheiro no Ramo") return { ...c, title: "Primeiro Conselheiro no Bispado" };
-                          if (c.title === "Segundo Conselheiro no Ramo") return { ...c, title: "Segundo Conselheiro no Bispado" };
-                          if (c.title === "Secretário Executivo do Ramo") return { ...c, title: "Secretário Executivo da Ala" };
-                          if (c.title === "Secretário do Ramo") return { ...c, title: "Secretário da Ala" };
-                        }
-                        return c;
-                      })
-                    );
-                  }}
-                  options={[
-                    { value: "ala", label: "Ala" },
-                    { value: "ramo", label: "Ramo" },
-                  ]}
-                />
-              </div>
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                Tipo
+              </label>
+              <Select
+                value={editFormType}
+                onChange={(e) => {
+                  const newType = e.target.value as ManagedUnitType;
+                  setEditFormType(newType);
+                  setEditBishopricCallings((prev) =>
+                    prev.map((c) => {
+                      if (newType === "ramo") {
+                        if (c.title === "Bispo") return { ...c, title: "Presidente do Ramo" };
+                        if (c.title === "Primeiro Conselheiro no Bispado") return { ...c, title: "Primeiro Conselheiro no Ramo" };
+                        if (c.title === "Segundo Conselheiro no Bispado") return { ...c, title: "Segundo Conselheiro no Ramo" };
+                        if (c.title === "Secretário Executivo da Ala") return { ...c, title: "Secretário Executivo do Ramo" };
+                        if (c.title === "Secretário da Ala") return { ...c, title: "Secretário do Ramo" };
+                      } else {
+                        if (c.title === "Presidente do Ramo") return { ...c, title: "Bispo" };
+                        if (c.title === "Primeiro Conselheiro no Ramo") return { ...c, title: "Primeiro Conselheiro no Bispado" };
+                        if (c.title === "Segundo Conselheiro no Ramo") return { ...c, title: "Segundo Conselheiro no Bispado" };
+                        if (c.title === "Secretário Executivo do Ramo") return { ...c, title: "Secretário Executivo da Ala" };
+                        if (c.title === "Secretário do Ramo") return { ...c, title: "Secretário da Ala" };
+                      }
+                      return c;
+                    })
+                  );
+                }}
+                options={[
+                  { value: "ala", label: "Ala" },
+                  { value: "ramo", label: "Ramo" },
+                ]}
+              />
             </div>
+          </div>
 
-            {/* Horário da Reunião Sacramental */}
+          {/* Horário Sacramental e Dia da Coordenação Missionária */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
                 Horário da Reunião Sacramental
@@ -1039,203 +1028,192 @@ export default function GestaoUnidadesPage() {
               />
             </div>
 
-            {/* Seção Endereço (Rua, Número, Bairro, Cidade, UF, CEP e Complemento) */}
-            <div className="space-y-3 pt-3 border-t border-outline-variant/30">
-              <div className="flex items-center gap-1.5">
-                <MaterialSymbol name="location_on" size={18} className="text-primary" />
+            <div className="space-y-1">
+              <label
+                htmlFor="select-dia-coordenacao-missionaria"
+                className="text-xs font-bold text-on-surface-variant uppercase tracking-wider block"
+              >
+                Dia da Coordenação Missionária
+              </label>
+              <Select
+                id="select-dia-coordenacao-missionaria"
+                value={editMissionaryDay}
+                onChange={(e) => setEditMissionaryDay(e.target.value)}
+                options={[
+                  { value: "", label: "Não definido" },
+                  ...MISSIONARY_COORDINATION_WEEKDAYS.map((day) => ({
+                    value: day,
+                    label: day,
+                  })),
+                  ...(editMissionaryDay &&
+                  !MISSIONARY_COORDINATION_WEEKDAYS.includes(
+                    editMissionaryDay as (typeof MISSIONARY_COORDINATION_WEEKDAYS)[number]
+                  )
+                    ? [{ value: editMissionaryDay, label: editMissionaryDay }]
+                    : []),
+                ]}
+              />
+            </div>
+          </div>
+
+          {/* Seção Endereço (Rua, Número, Bairro, Cidade, UF, CEP e Complemento) */}
+          <div className="space-y-3 pt-3 border-t border-outline-variant/30">
+            <div className="flex items-center gap-2">
+              <span className="w-7 h-7 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+                <MaterialSymbol name="location_on" size={16} />
+              </span>
+              <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                Endereço da Unidade
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-xs font-semibold text-on-surface">Rua</label>
+                <Input
+                  value={editStreet}
+                  onChange={(e) => setEditStreet(e.target.value)}
+                  placeholder="Ex: Rua Rio Comprido"
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-on-surface">Número</label>
+                <Input
+                  value={editNumber}
+                  onChange={(e) => setEditNumber(e.target.value)}
+                  placeholder="Ex: 4500"
+                  className="h-10"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-on-surface">Bairro</label>
+                <Input
+                  value={editNeighborhood}
+                  onChange={(e) => setEditNeighborhood(e.target.value)}
+                  placeholder="Ex: Cinco"
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-on-surface">Cidade</label>
+                <Input
+                  value={editCity}
+                  onChange={(e) => setEditCity(e.target.value)}
+                  placeholder="Ex: Contagem"
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-on-surface">UF</label>
+                <Input
+                  value={editState}
+                  onChange={(e) => setEditState(e.target.value.toUpperCase())}
+                  placeholder="Ex: MG"
+                  maxLength={2}
+                  className="h-10"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-on-surface">CEP</label>
+                <Input
+                  value={editZipCode}
+                  onChange={(e) => setEditZipCode(e.target.value)}
+                  placeholder="Ex: 32010-000"
+                  className="h-10"
+                />
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-xs font-semibold text-on-surface">Complemento</label>
+                <Input
+                  value={editComplement}
+                  onChange={(e) => setEditComplement(e.target.value)}
+                  placeholder="Ex: Bloco B, Próximo ao metrô"
+                  className="h-10"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Seção Bispado e Secretários — ESTRITAMENTE SOMENTE VISUALIZAÇÃO */}
+          <div className="space-y-3 pt-3 border-t border-outline-variant/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+                  <MaterialSymbol name="groups" size={16} />
+                </span>
                 <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                  Endereço da Unidade
+                  {editFormType === "ramo" ? "Presidência do Ramo e Secretários" : "Bispado e Secretários"}
                 </h3>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2 space-y-1">
-                  <label className="text-xs font-semibold text-on-surface">Rua</label>
-                  <Input
-                    value={editStreet}
-                    onChange={(e) => setEditStreet(e.target.value)}
-                    placeholder="Ex: Rua Rio Comprido"
-                    className="h-10"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-on-surface">Número</label>
-                  <Input
-                    value={editNumber}
-                    onChange={(e) => setEditNumber(e.target.value)}
-                    placeholder="Ex: 4500"
-                    className="h-10"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-on-surface">Bairro</label>
-                  <Input
-                    value={editNeighborhood}
-                    onChange={(e) => setEditNeighborhood(e.target.value)}
-                    placeholder="Ex: Cinco"
-                    className="h-10"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-on-surface">Cidade</label>
-                  <Input
-                    value={editCity}
-                    onChange={(e) => setEditCity(e.target.value)}
-                    placeholder="Ex: Contagem"
-                    className="h-10"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-on-surface">UF</label>
-                  <Input
-                    value={editState}
-                    onChange={(e) => setEditState(e.target.value.toUpperCase())}
-                    placeholder="Ex: MG"
-                    maxLength={2}
-                    className="h-10"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-on-surface">CEP</label>
-                  <Input
-                    value={editZipCode}
-                    onChange={(e) => setEditZipCode(e.target.value)}
-                    placeholder="Ex: 32010-000"
-                    className="h-10"
-                  />
-                </div>
-                <div className="sm:col-span-2 space-y-1">
-                  <label className="text-xs font-semibold text-on-surface">Complemento</label>
-                  <Input
-                    value={editComplement}
-                    onChange={(e) => setEditComplement(e.target.value)}
-                    placeholder="Ex: Bloco B, Próximo ao metrô"
-                    className="h-10"
-                  />
-                </div>
-              </div>
+              <StatusChip label="Somente visualização" variant="neutral" size="sm" />
             </div>
+            <p className="text-xs text-on-surface-variant leading-relaxed">
+              Consulta dos responsáveis atuais na unidade ({unitAccountsForEdit.length} acesso(s) em Gerenciamento de Contas). Alterações de responsáveis devem ser feitas no módulo de chamados da unidade ou em Gerenciamento de Contas.
+            </p>
 
-            {/* Seção Bispado e Secretários (Mudança de Chamados com Acessos e Base da Unidade) */}
-            <div className="space-y-3 pt-3 border-t border-outline-variant/30">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <MaterialSymbol name="groups" size={18} className="text-primary" />
-                  <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                    {editFormType === "ramo" ? "Presidência do Ramo e Secretários" : "Bispado e Secretários"}
-                  </h3>
-                </div>
-                <span className="text-[11px] text-on-surface-variant font-medium">
-                  {unitAccountsForEdit.length} acesso(s) em Gerenciamento de Contas
-                </span>
-              </div>
-              <p className="text-xs text-on-surface-variant">
-                Selecione os membros para cada posição. Os acessos criados em Gerenciamento de Contas são exibidos com destaque e sincronizados automaticamente na base da unidade.
-              </p>
+            <div className="space-y-2">
+              {editBishopricCallings.map((calling) => {
+                const assignedAccount = unitAccountsForEdit.find(
+                  (a) => a.memberId === calling.memberId
+                );
 
-              <div className="space-y-2.5">
-                {editBishopricCallings.map((calling) => {
-                  const assignedAccount = unitAccountsForEdit.find(
-                    (a) => a.memberId === calling.memberId
-                  );
+                return (
+                  <div
+                    key={calling.id}
+                    className="p-3 rounded-xl border border-outline-variant/40 bg-surface-container-lowest flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-on-surface block">
+                        {calling.title}
+                      </span>
+                      {calling.subtopic && (
+                        <span className="text-xs text-on-surface-variant block mt-0.5">
+                          Subtópico: {calling.subtopic}
+                        </span>
+                      )}
+                    </div>
 
-                  return (
-                    <div
-                      key={calling.id}
-                      className="p-3 rounded-xl border border-outline-variant/40 bg-surface-container-lowest flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-on-surface">
-                            {calling.title}
+                    <div className="flex items-center gap-2 flex-wrap sm:justify-end">
+                      {calling.memberName ? (
+                        <>
+                          <span className="text-sm font-semibold text-on-surface">
+                            {calling.memberName}
                           </span>
                           {assignedAccount ? (
-                            <span className="text-[10px] bg-primary/10 text-primary font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                              <MaterialSymbol name="badge" size={13} />
-                              Acesso Contagem+ (@{assignedAccount.username})
-                            </span>
-                          ) : calling.memberName ? (
-                            <span className="text-[10px] bg-surface-container text-on-surface-variant font-medium px-2 py-0.5 rounded-full">
-                              Membro da unidade
+                            <span className="text-xs bg-info-container text-on-info-container font-semibold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
+                              <MaterialSymbol name="badge" size={14} />
+                              @{assignedAccount.username}
                             </span>
                           ) : (
-                            <span className="text-[10px] bg-error-container/60 text-error-deep font-semibold px-2 py-0.5 rounded-full">
-                              Em aberto (Vago)
+                            <span className="text-xs bg-neutral-container text-on-neutral-container font-medium px-2.5 py-0.5 rounded-full">
+                              Membro da unidade
                             </span>
                           )}
-                        </div>
-                        {calling.subtopic && (
-                          <span className="text-[11px] text-outline block mt-0.5">
-                            Subtópico: {calling.subtopic}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="w-full sm:w-64 shrink-0">
-                        <Select
-                          value={calling.memberId || ""}
-                          onChange={(e) =>
-                            handleCallingMemberChange(calling.id, e.target.value)
-                          }
-                          className="h-9 text-xs"
-                        >
-                          <option value="">— Em aberto (Vago) —</option>
-                          {unitAccountsForEdit.length > 0 && (
-                            <optgroup label="Acessos em Gerenciamento de Contas">
-                              {unitAccountsForEdit.map((acc) => (
-                                <option key={`acc_${acc.id}`} value={acc.memberId}>
-                                  ⭐ {acc.memberName} (@{acc.username} · {acc.callingTitle})
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                          <optgroup label={`Todos os membros da ${editFormName || "unidade"}`}>
-                            {unitMembersForEdit.map((m) => (
-                              <option key={`mem_${m.id}`} value={m.id}>
-                                {m.fullName}
-                              </option>
-                            ))}
-                          </optgroup>
-                        </Select>
-                      </div>
+                        </>
+                      ) : (
+                        <StatusChip label="Em aberto" variant="warning" size="sm" />
+                      )}
                     </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })}
             </div>
-
-            {/* Ações */}
-            <div className="flex items-center gap-2 pt-3 border-t border-outline-variant/30">
-              <SecondaryButton
-                type="button"
-                className="flex-1 justify-center py-2.5 text-sm"
-                onClick={() => setActiveModal(null)}
-              >
-                Cancelar
-              </SecondaryButton>
-              <PrimaryButton
-                type="submit"
-                className="flex-1 justify-center py-2.5 text-sm font-semibold"
-                id="btn-salvar-edicao-unidade"
-              >
-                Salvar alterações
-              </PrimaryButton>
-            </div>
-          </form>
-        </div>
-      </AppDialog>
+          </div>
+        </form>
+      </AppBottomSheet>
 
       {/* Confirmação de Impacto ao Salvar */}
       <ConfirmDialog
         isOpen={showSaveConfirmDialog}
         title="Confirmar alterações na unidade?"
-        description={`As alterações realizadas terão impacto direto na base da unidade "${editFormName}", incluindo seus registros de endereço, reuniões sacramentais e os chamados e acessos do Bispado e Secretários. Deseja prosseguir e salvar?`}
+        description={`As alterações realizadas terão impacto direto na base da unidade "${editFormName}", incluindo endereço, reunião sacramental e dia da coordenação missionária. Deseja prosseguir e salvar?`}
         confirmText="Sim, salvar alterações"
         cancelText="Revisar"
         onConfirm={handleExecuteSaveUnit}
@@ -2099,5 +2077,6 @@ export default function GestaoUnidadesPage() {
         </div>
       </AppDialog>
     </div>
+    </GestaoModuleGuard>
   );
 }

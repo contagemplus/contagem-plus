@@ -17,10 +17,14 @@ export interface BackButtonProps {
    */
   onClick?: (e: React.MouseEvent) => void;
   /**
-   * Texto exibido ao lado da seta.
-   * Por padrão é estritamente "Voltar", conforme diretrizes de ergonomia mobile.
+   * Rótulo acessível (`aria-label` e `title`) do botão de retorno.
+   * Por padrão é "Voltar".
    */
   label?: string;
+  /**
+   * ID HTML opcional.
+   */
+  id?: string;
   /**
    * Classes adicionais de estilização.
    */
@@ -29,18 +33,18 @@ export interface BackButtonProps {
 
 /**
  * ==================================================
- * BACK BUTTON (Design System - Ergonomia Mobile-First)
+ * BACK BUTTON (Design System - Seta Única Circular)
  * ==================================================
- * Botão Voltar padronizado para dispositivos móveis e desktop:
+ * Botão Voltar padronizado com seta única circular (idêntico ao padrão de SubpageHeader e IconButton):
  * - Área de toque mínima estritamente acessível de 44x44px (WCAG 2.5.5 / 2.5.8).
- * - Ícone `arrow_back` calibrado em 22px para leitura instantânea em telas pequenas.
- * - Tipografia otimizada em `text-sm sm:text-base` com peso `font-bold`.
- * - Feedback tátil de clique e hover sutil (`hover:bg-primary/10 active:scale-95`).
+ * - Ícone `arrow_back` calibrado em 24px com `aria-label` e `title`.
+ * - Feedback tátil de clique e hover sutil (`hover:bg-surface-container-low active:scale-95`).
  */
 export function BackButton({
   href,
   onClick,
   label = 'Voltar',
+  id,
   className,
 }: BackButtonProps) {
   let router: any = null;
@@ -70,35 +74,46 @@ export function BackButton({
   };
 
   const buttonClasses = cn(
-    "inline-flex items-center gap-2 min-h-[44px] px-2.5 py-2 -ml-2 rounded-xl",
-    "text-sm sm:text-base font-bold text-primary hover:text-primary-hover",
-    "hover:bg-primary/10 active:bg-primary/15 transition-all active:scale-95",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+    "inline-flex items-center justify-center w-11 h-11 min-w-[44px] min-h-[44px] -ml-2 rounded-full",
+    "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low active:bg-surface-container",
+    "transition-all active:scale-95",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
     "select-none cursor-pointer shrink-0 self-start group",
     className
   );
 
   const content = (
-    <>
-      <MaterialSymbol
-        name="arrow_back"
-        size={22}
-        className="group-hover:-translate-x-0.5 transition-transform shrink-0"
-      />
-      <span className="leading-none">{label}</span>
-    </>
+    <MaterialSymbol
+      name="arrow_back"
+      size={24}
+      className="group-hover:-translate-x-0.5 transition-transform shrink-0"
+    />
   );
 
   if (href) {
     return (
-      <Link href={href} onClick={handleClick} className={buttonClasses}>
+      <Link
+        id={id}
+        href={href}
+        onClick={handleClick}
+        aria-label={label}
+        title={label}
+        className={buttonClasses}
+      >
         {content}
       </Link>
     );
   }
 
   return (
-    <button type="button" onClick={handleClick} className={buttonClasses}>
+    <button
+      id={id}
+      type="button"
+      onClick={handleClick}
+      aria-label={label}
+      title={label}
+      className={buttonClasses}
+    >
       {content}
     </button>
   );

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   calculateParticipationAnalytics,
   calculateHymnsAnalytics,
+  getMemberLastSacramentalParticipation,
 } from '../sacramental-indicators';
 import { SacramentalMeetingRecord, Member, Hymn } from '../../types';
 
@@ -195,4 +196,89 @@ test('calculateHymnsAnalytics: agrega execuções, ranking, variedade e hinos n�
   assert.equal(analytics.meetingHistory.length, 2);
   assert.equal(analytics.meetingHistory[0].date, '2026-09-13'); // Mais recente primeiro
   assert.equal(analytics.meetingHistory[0].opening?.hymnNumber, 114);
+});
+
+test('getMemberLastSacramentalParticipation: extrai última oração e discurso sem colisão de homônimos e ignora testemunho', () => {
+  const atas: SacramentalMeetingRecord[] = [
+    {
+      id: 'ata-antiga',
+      unitId: 'u1',
+      date: '2026-08-02',
+      createdAt: '2026-08-02',
+      updatedAt: '2026-08-02',
+      openingPrayer: 'Maria Silva',
+      openingPrayerId: 'm151',
+      messages: [
+        { id: 's1', person: 'Maria Silva', personId: 'm151', type: 'mensagem', theme: 'Gratidão' },
+      ],
+    },
+    {
+      id: 'ata-testemunho',
+      unitId: 'u1',
+      date: '2026-09-06',
+      createdAt: '2026-09-06',
+      updatedAt: '2026-09-06',
+      closingPrayer: 'Maria Silva',
+      // Sem closingPrayerId para validar fallback seguro por nome normalizado
+      messages: [
+        { id: 't1', person: 'Maria Silva', personId: 'm151', type: 'testemunho' },
+      ],
+    },
+    {
+      id: 'ata-homonimo',
+      unitId: 'u1',
+      date: '2026-10-04',
+      createdAt: '2026-10-04',
+      updatedAt: '2026-10-04',
+      openingPrayer: 'Maria Silva',
+      openingPrayerId: 'm999', // Outro membro com mesmo nome -> NÃO pode atribuir a m151
+      messages: [
+        { id: 's2', person: 'Maria Silva', personId: 'm999', type: 'mensagem', theme: 'Outro membro' },
+      ],
+    },
+    {
+      id: 'ata-apenas-oracao',
+      unitId: 'u1',
+      date: '2026-09-20',
+      createdAt: '2026-09-20',
+      updatedAt: '2026-09-20',
+      openingPrayer: 'João Pedro',
+      openingPrayerId: 'm200',
+    },
+  ];
+
+  // Membro com oração e discurso (e testemunho mais recente ignorado para último discurso, mais proteção contra homônimo m999)
+  const resM151 = getMemberLastSacramentalParticipation(
+    { id: 'm151', fullName: 'Maria Silva' },
+    atas
+  );
+  assert.equal(resM151.hasAnyParticipation, true);
+  assert.deepEqual(resM151.lastPrayer, {
+    ataId: 'ata-testemunho',
+    date: '2026-09-06',
+    detail: 'Encerramento',
+  });
+  assert.deepEqual(resM151.lastSpeech, {
+    ataId: 'ata-antiga',
+    date: '2026-08-02',
+    detail: 'Gratidão',
+  });
+
+  // Membro somente com oração
+  const resM200 = getMemberLastSacramentalParticipation(
+    { id: 'm200', fullName: 'João Pedro' },
+    atas
+  );
+  assert.equal(resM200.hasAnyParticipation, true);
+  assert.equal(resM200.lastPrayer?.date, '2026-09-20');
+  assert.equal(resM200.lastSpeech, null);
+
+  // Membro sem participação (deve retornar hasAnyParticipation = false para ficar invisível)
+  const resSem = getMemberLastSacramentalParticipation(
+    { id: 'm300', fullName: 'Carlos Eduardo' },
+    atas
+  );
+  assert.equal(resSem.hasAnyParticipation, false);
+  assert.equal(resSem.lastPrayer, null);
+  assert.equal(resSem.lastSpeech, null);
 });

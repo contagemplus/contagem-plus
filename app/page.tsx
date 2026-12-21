@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
+import { getHomePathForUser } from '@/lib/services/account-permissions';
+import { MatrixLoader, ShimmerText } from '@/components/design-system/skeletons';
 
 export default function Home() {
   const router = useRouter();
@@ -20,22 +22,25 @@ export default function Home() {
         }
       }, 2500);
       return () => clearTimeout(timer);
-    } else if (user.role === 'unidade') {
-      router.replace('/unidade/dashboard');
-    } else if (user.role === 'estaca') {
-      router.replace('/estaca/inicio');
+    } else {
+      router.replace(getHomePathForUser(user));
     }
   }, [user, isLoading, router]);
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-background p-4 text-center">
-      <div className="w-9 h-9 border-4 border-primary border-t-transparent rounded-full animate-spin mb-4" />
+      <div className="flex flex-col items-center gap-3 mb-2">
+        <MatrixLoader variant="scan" size="md" className="text-primary" label="Carregando Contagem+" />
+        <ShimmerText className="text-sm font-medium">
+          Carregando Contagem+...
+        </ShimmerText>
+      </div>
       {timeoutReached && (
-        <div className="space-y-2 animate-fadeIn max-w-xs">
+        <div className="space-y-2 t-route-enter max-w-xs mt-2">
           <p className="text-sm text-on-surface-variant">Redirecionando...</p>
           <a
             href="/login"
-            className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold rounded-xl bg-primary text-on-primary hover:opacity-95 transition-opacity"
+            className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl bg-primary text-on-primary hover:opacity-95 transition-opacity"
           >
             Ir para o Login
           </a>

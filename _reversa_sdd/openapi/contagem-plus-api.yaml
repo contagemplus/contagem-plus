@@ -1,0 +1,799 @@
+openapi: 3.1.0
+info:
+  title: Contagem+ API (Legado Next.js App Router)
+  version: 0.0.0-baseline-5e18644
+  description: |
+    Especificação OpenAPI 3.1.0 extraída diretamente das rotas server-side em `app/api/`
+    (versão de referência commit `5e18644`).
+    Utiliza exclusivamente exemplos sintéticos e registra lacunas conhecidas para a Fase `02`.
+servers:
+  - url: /
+    description: Origem Next.js App Router local/preview
+tags:
+  - name: ConferenceFormsAdmin
+    description: Sessão e administração de formulários públicos de conferência
+  - name: ConferenceFormsPublic
+    description: Endpoints públicos por token para confirmação de presença
+  - name: WebPush
+    description: Gestão de inscrições Web Push VAPID
+components:
+  securitySchemes:
+    cfAdminSessionCookie:
+      type: apiKey
+      in: cookie
+      name: cf_admin_session
+      description: |
+        Cookie httpOnly assinado com HMAC-SHA256 (TTL 12h).
+        Lacuna 🔴: emitido atualmente por POST /api/conference-forms/session confiando no payload do cliente.
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+    ConferenceSessionSnapshot:
+      type: object
+      required:
+        - id
+        - title
+        - date
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        date:
+          type: string
+          format: date
+        startTime:
+          type: string
+    PublicConferenceForm:
+      type: object
+      properties:
+        id:
+          type: string
+        token:
+          type: string
+        title:
+          type: string
+        stakeName:
+          type: string
+        conferenceTitle:
+          type: string
+        status:
+          type: string
+          enum: [open, closed]
+        sessionsSnapshot:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConferenceSessionSnapshot'
+    SubmissionEntryPayload:
+      type: object
+      properties:
+        selectedSessionIds:
+          type: array
+          items:
+            type: string
+        answers:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: array
+                items:
+                  type: string
+        matchedMemberRef:
+          type: string
+    PushSubscriptionInput:
+      type: object
+      required:
+        - subscription
+        - scope
+        - userId
+      properties:
+        subscription:
+          type: object
+          required:
+            - endpoint
+            - keys
+          properties:
+            endpoint:
+              type: string
+              format: uri
+              description: Deve obrigatoriamente usar protocolo https://
+            expirationTime:
+              type:
+                - number
+                - "null"
+            keys:
+              type: object
+              required:
+                - p256dh
+                - auth
+              properties:
+                p256dh:
+                  type: string
+                auth:
+                  type: string
+        scope:
+          type: string
+          enum: [unidade, estaca]
+        userId:
+          type: string
+        unitId:
+          type: string
+        stakeId:
+          type: string
+
+paths:
+  /api/conference-forms/session:
+    post:
+      tags: [ConferenceFormsAdmin]
+      summary: Emite cookie administrativo cf_admin_session
+      description: |
+        🟢 Valida `sec-fetch-site` (same-origin/same-site/none) e `isAuthorizedStakeManagerRole`.
+        🔴 Lacuna: aceita `userId` e `role` enviados pelo cliente sem verificação contra banco server-side.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, role]
+              properties:
+                userId:
+                  type: string
+                  example: usr_estaca_exemplo
+                role:
+                  type: string
+                  example: estaca
+                stakeId:
+                  type: string
+                  example: stk_exemplo
+                canManage:
+                  type: boolean
+      responses:
+        '200':
+          description: Sessão administrativa iniciada com cookie httpOnly cf_admin_session
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '400':
+          description: Requisição inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Origem não autorizada ou papel administrativo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [ConferenceFormsAdmin]
+      summary: Encerra sessão administrativa removendo cf_admin_session
+      responses:
+        '200':
+          description: Cookie expirado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+
+  /api/conference-forms:
+    get:
+      tags: [ConferenceFormsAdmin]
+      summary: Lista formulários (sem diretório de membros) e respostas da conferência
+      security:
+        - cfAdminSessionCookie: []
+      parameters:
+        - name: conferenceId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista sanitizada de formulários e respostas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  forms:
+                    type: array
+                    items:
+                      type: object
+                  responses:
+                    type: array
+                    items:
+                      type: object
+        '400':
+          description: Parâmetro conferenceId ausente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Cookie cf_admin_session ausente ou inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno ao listar formulários
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [ConferenceFormsAdmin]
+      summary: Cria ou atualiza formulário público de conferência
+      security:
+        - cfAdminSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [form]
+              properties:
+                form:
+                  type: object
+                  required: [id, token, conferenceId, title]
+      responses:
+        '200':
+          description: Formulário salvo no store server-side
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  form:
+                    type: object
+        '400':
+          description: Dados incompletos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Não autorizado ou sem permissão requireManage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno ao salvar formulário
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [ConferenceFormsAdmin]
+      summary: Remove formulário ou resposta específica
+      security:
+        - cfAdminSessionCookie: []
+      parameters:
+        - name: formId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: responseId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Registro removido
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '400':
+          description: Nenhum identificador informado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Não autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno ao remover registro
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/conference-forms/upload:
+    post:
+      tags: [ConferenceFormsAdmin]
+      summary: Faz upload de imagem de cabeçalho validando magic bytes (JPG/PNG/WebP, max 1,5 MB)
+      security:
+        - cfAdminSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+          application/json:
+            schema:
+              type: object
+              required: [dataUrl]
+              properties:
+                dataUrl:
+                  type: string
+      responses:
+        '200':
+          description: Imagem salva em .data/uploads/
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  url:
+                    type: string
+                    example: /api/conference-forms/image/img_exemplo.png
+        '400':
+          description: Arquivo ausente, maior que 1,5 MB ou magic bytes inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Não autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno no upload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/conference-forms/image/{filename}:
+    get:
+      tags: [ConferenceFormsPublic]
+      summary: Serve imagem enviada com proteção contra path traversal, nosniff e CSP
+      parameters:
+        - name: filename
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Bytes binários da imagem (image/jpeg, image/png ou image/webp)
+          headers:
+            X-Content-Type-Options:
+              schema:
+                type: string
+                example: nosniff
+            Content-Security-Policy:
+              schema:
+                type: string
+                example: "default-src 'none'"
+            Cache-Control:
+              schema:
+                type: string
+                example: "public, max-age=31536000, immutable"
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Imagem não encontrada ou nome de arquivo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/conference-forms/{token}:
+    get:
+      tags: [ConferenceFormsPublic]
+      summary: Carrega projeção pública sanitizada do formulário
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Formulário público sem respostas nem diretório interno
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  form:
+                    $ref: '#/components/schemas/PublicConferenceForm'
+        '400':
+          description: Token inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Formulário não encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno ao carregar formulário
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [ConferenceFormsPublic]
+      summary: Registra confirmação de presença (1 a 15 pessoas) com rate limit (12 req/min) e honeypot
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entries:
+                  type: array
+                  minItems: 1
+                  maxItems: 15
+                  items:
+                    $ref: '#/components/schemas/SubmissionEntryPayload'
+                selectedSessionIds:
+                  type: array
+                  items:
+                    type: string
+                answers:
+                  type: object
+                matchedMemberRef:
+                  type: string
+                website:
+                  type: string
+                  description: Campo honeypot silencioso (deve permanecer vazio)
+      responses:
+        '200':
+          description: Confirmação registrada (ou descartada silenciosamente se honeypot preenchido)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  confirmedSessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConferenceSessionSnapshot'
+                  confirmedPeople:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        memberName:
+                          type: string
+                        confirmedSessions:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/ConferenceSessionSnapshot'
+        '400':
+          description: Dados inválidos ou quantidade de pessoas fora do intervalo 1..15
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Formulário não encontrado ou link expirado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Limite de 12 requisições por minuto excedido
+          headers:
+            Retry-After:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno ao registrar confirmação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/conference-forms/{token}/members:
+    get:
+      tags: [ConferenceFormsPublic]
+      summary: Busca controlada de diretório da unidade (q >= 3, max 6, rate limit 30 req/min)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: unit
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 3
+      responses:
+        '200':
+          description: Sugestões limitadas a 6 registros com Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      type: object
+        '400':
+          description: Token inválido
+          content:
+            application/json:
+              schema:
+                type: object
+        '403':
+          description: Formulário encerrado ou expirado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Formulário não encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limit de 30 req/min excedido
+          headers:
+            Retry-After:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno na busca
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/conference-forms/{token}/suggest-organization:
+    post:
+      tags: [ConferenceFormsPublic]
+      summary: Sugere organização do participante pela data de nascimento (rate limit 40 req/min)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ref:
+                  type: string
+                birthDate:
+                  type: string
+      responses:
+        '200':
+          description: Organização sugerida ou null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organization:
+                    type:
+                      - string
+                      - "null"
+        '400':
+          description: Token inválido
+          content:
+            application/json:
+              schema:
+                type: object
+        '403':
+          description: Formulário encerrado ou expirado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Formulário não encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limit de 40 req/min excedido
+          headers:
+            Retry-After:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/conference-forms/{token}/og:
+    get:
+      tags: [ConferenceFormsPublic]
+      summary: Gera imagem OpenGraph PNG (1200x630) personalizada com o tema da conferência
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Imagem PNG 1200x630 gerada via next/og ImageResponse
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+
+  /api/notifications/push/subscribe:
+    get:
+      tags: [WebPush]
+      summary: Consulta disponibilidade VAPID e total de inscrições gravadas
+      description: "🔴 Lacuna: endpoint sem autenticação server-side no modo atual."
+      responses:
+        '200':
+          description: Status de configuração VAPID e contagem de inscrições
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configured:
+                    type: boolean
+                  publicKey:
+                    type:
+                      - string
+                      - "null"
+                  subscriptionsCount:
+                    type: integer
+    post:
+      tags: [WebPush]
+      summary: Registra ou atualiza inscrição Web Push VAPID
+      description: "🔴 Lacuna: aceita userId/scope no JSON sem validar sessão autenticada no servidor."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSubscriptionInput'
+      responses:
+        '200':
+          description: Inscrição persistida em .data/push-subscriptions.json
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  configured:
+                    type: boolean
+                  updatedAt:
+                    type: string
+                    format: date-time
+        '400':
+          description: Payload inválido, endpoint não HTTPS, escopo inválido ou userId vazio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [WebPush]
+      summary: Remove inscrição Web Push pelo endpoint
+      parameters:
+        - name: endpoint
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+      responses:
+        '200':
+          description: Resultado da remoção
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  removed:
+                    type: boolean
+        '400':
+          description: Endpoint obrigatório para remoção
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'

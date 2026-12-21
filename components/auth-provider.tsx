@@ -2,15 +2,17 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { db } from '@/lib/storage';
+import { setMemoryStakeUser } from '@/lib/services/access-switching';
 
 interface AuthContextType {
   user: User | null;
   login: (username: string) => boolean;
   logout: () => void;
+  setSessionUser?: (sessionUser: User | null) => void;
   isLoading: boolean;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -36,6 +38,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
         } else {
           setUser(parsed);
+          if (parsed?.role === 'estaca') {
+            void import('@/lib/services/conference-confirmation-forms').then((m) =>
+              m.ensureConferenceAdminSession(parsed)
+            );
+          }
         }
       }
     } catch (e) {
@@ -59,6 +66,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (typeof window !== 'undefined') {
           localStorage.setItem('auth_user', JSON.stringify(foundUser));
         }
+        if (foundUser.role === 'estaca') {
+          void import('@/lib/services/conference-confirmation-forms').then((m) =>
+            m.ensureConferenceAdminSession(foundUser)
+          );
+        }
         return true;
       }
       return false;
@@ -70,13 +82,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     setUser(null);
+    setMemoryStakeUser(null);
     if (typeof window !== 'undefined') {
       localStorage.removeItem('auth_user');
+      localStorage.removeItem('contagem_stake_user');
+      void fetch('/api/conference-forms/session', { method: 'DELETE' }).catch(() => {});
+    }
+  };
+
+  const setSessionUser = (sessionUser: User | null) => {
+    setUser(sessionUser);
+    if (typeof window !== 'undefined') {
+      if (sessionUser) {
+        localStorage.setItem('auth_user', JSON.stringify(sessionUser));
+        if (sessionUser.role === 'estaca') {
+          void import('@/lib/services/conference-confirmation-forms').then((m) =>
+            m.ensureConferenceAdminSession(sessionUser)
+          );
+        }
+      } else {
+        localStorage.removeItem('auth_user');
+        void fetch('/api/conference-forms/session', { method: 'DELETE' }).catch(() => {});
+      }
     }
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, isLoading }}>
+    <AuthContext.Provider value={{ user, login, logout, setSessionUser, isLoading }}>
       {children}
     </AuthContext.Provider>
   );
@@ -85,7 +117,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth() {
   const context = useContext(AuthContext);
   if (context === undefined) {
-    return { user: null, login: () => false, logout: () => {}, isLoading: false };
+    return { user: null, login: () => false, logout: () => {}, setSessionUser: () => {}, isLoading: false };
+  }
+  return context;
+}
+
+export function useSafeAuth(): AuthContextType {
+  const context = useContext(AuthContext);
+  if (context === undefined) {
+    return { user: null, login: () => false, logout: () => {}, setSessionUser: () => {}, isLoading: false };
   }
   return context;
 }

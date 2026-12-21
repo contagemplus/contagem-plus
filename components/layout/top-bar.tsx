@@ -1,25 +1,35 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from 'react';
-import { MaterialSymbol, IconButton, UnitIcon } from '@/components/design-system';
+import { MaterialSymbol, IconButton, UnitIcon, useSlidingIndicator } from '@/components/design-system';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { useLayoutControls } from './layout-context';
-import { navigationForRole } from './navigation-items';
+import { navigationForUser } from './navigation-items';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
 import { resolveStakeScope } from '@/lib/services/stake-scope';
 import {
   getUserAccessSwitchInfo,
   switchActiveUnit,
   switchActiveToStake,
 } from '@/lib/services/access-switching';
-import { AnimatePresence, motion } from 'motion/react';
+import { isMissionaryCoordinationOnlyUser } from '@/lib/services/account-permissions';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { transitions } from '@/lib/design-system/motion';
 
 function TopBarComponent() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [navMounted, setNavMounted] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    setNavMounted(true);
+  }, []);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -27,62 +37,99 @@ function TopBarComponent() {
         setIsMenuOpen(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsMenuOpen(false);
+      }
+    }
     if (isMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleKeyDown);
     }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isMenuOpen]);
   const { user, logout } = useAuth();
   const pathname = usePathname();
+  const dbTick = useDbSubscribe();
   const { isFocusMode } = useLayoutControls();
 
-  if (!user || isFocusMode) return null;
+  const links = user ? navigationForUser(user) : [];
+  const activeNavHref = links.find((l) => pathname?.startsWith(l.href))?.href ?? null;
+  const navPillRef = useSlidingIndicator(activeNavHref, navRef);
 
+  const isMissionaryOnly = isMissionaryCoordinationOnlyUser(user, user?.stakeId);
+  const isMemberHistoryPath = Boolean(
+    pathname?.includes('/membros/') && pathname?.includes('/historico')
+  );
+  if (!user || isFocusMode || (isMissionaryOnly && isMemberHistoryPath)) return null;
+
+  void dbTick;
   const unitName = user.role === 'unidade'
     ? (user.unitId ? db.getUnit(user.unitId)?.name : undefined) || 'Unidade'
     : resolveStakeScope(user)?.stake.name || 'Estaca';
 
-  const links = navigationForRole(user.role);
   const switchInfo = getUserAccessSwitchInfo(user);
 
   return (
     <header className="relative z-30 shrink-0 w-full bg-surface/95 backdrop-blur-md border-b border-outline-variant/30">
       <div className="flex py-1.5 px-4 items-center justify-between relative min-h-[52px]">
-        <Link href="/" className="flex-col flex items-start leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 z-10">
+        <Link
+          href={isMissionaryOnly ? '/unidade/membros/missao' : '/'}
+          className="flex-col flex items-start leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 z-10"
+        >
           <span className="text-lg font-extrabold text-primary tracking-tight">Contagem+</span>
           <span className="text-sm font-semibold text-on-surface-variant truncate max-w-[130px] sm:max-w-[200px]">{unitName}</span>
         </Link>
         
-        {/* Desktop & Tablet Navigation */}
-        <nav className="hidden md:flex items-center gap-1.5 lg:gap-2 absolute left-1/2 -translate-x-1/2">
-          {links.map((link) => {
-            const isActive = pathname?.startsWith(link.href) ?? false;
-            
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                prefetch={true}
-                className={cn(
-                  "flex items-center gap-2 px-3.5 py-1.5 rounded-full transition-all text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                  isActive 
-                    ? "bg-primary-container text-primary-hover font-bold shadow-xs" 
-                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-medium"
-                )}
-              >
-                <MaterialSymbol 
-                  name={link.icon} 
-                  size={19} 
-                  filled={isActive} 
-                  className={cn("transition-colors", isActive ? "text-primary-hover" : "text-on-surface-variant")} 
-                />
-                <span className={cn("transition-colors", isActive ? "text-primary-hover" : "text-on-surface-variant")}>
-                  {link.label}
-                </span>
-              </Link>
-            );
-          })}
-        </nav>
+        {/* Desktop & Tablet Navigation com indicador deslizante (16-tabs-sliding) */}
+        {links.length > 0 && (
+          <nav
+            ref={navRef}
+            aria-label="Navegação principal"
+            className="hidden md:flex items-center gap-1.5 lg:gap-2 absolute left-1/2 -translate-x-1/2"
+          >
+            <span
+              ref={navPillRef}
+              aria-hidden="true"
+              className={cn(
+                "t-tabs-pill pointer-events-none absolute top-0 left-0 z-0 rounded-full bg-primary-container",
+                !navMounted && "opacity-0"
+              )}
+            />
+            {links.map((link) => {
+              const isActive = pathname?.startsWith(link.href) ?? false;
+              
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  prefetch={true}
+                  data-tab-active={isActive ? 'true' : 'false'}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={cn(
+                    "relative z-10 flex items-center gap-2 px-3.5 py-1.5 min-h-[38px] rounded-full transition-colors text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    isActive
+                      ? cn("text-on-primary-container font-bold", !navMounted && "bg-primary-container")
+                      : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/70 font-medium"
+                  )}
+                >
+                  <MaterialSymbol
+                    name={link.icon}
+                    size={19}
+                    filled={isActive}
+                    className={cn("transition-colors", isActive ? "text-on-primary-container" : "text-on-surface-variant")}
+                  />
+                  <span className={cn("transition-colors", isActive ? "text-on-primary-container" : "text-on-surface-variant")}>
+                    {link.label}
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
 
         <div className="flex items-center gap-2">
           <div className="relative" ref={menuRef}>
@@ -90,17 +137,26 @@ function TopBarComponent() {
               icon="more_vert"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               aria-label="Abrir menu"
+              aria-expanded={isMenuOpen}
               variant="ghost"
             />
             
             <AnimatePresence>
               {isMenuOpen && (
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: 10 }}
-                  transition={{ duration: 0.15, ease: "easeOut" }}
-                  className="absolute right-0 top-full mt-1 w-64 sm:w-72 bg-surface-container-low rounded-xl shadow-floating overflow-hidden z-[55] flex flex-col py-2"
+                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.97 }}
+                  animate={{
+                    opacity: 1,
+                    scale: 1,
+                    transition: prefersReducedMotion ? { duration: 0 } : transitions.dropdownEntry,
+                  }}
+                  exit={
+                    prefersReducedMotion
+                      ? { opacity: 0, transition: { duration: 0 } }
+                      : { opacity: 0, scale: 0.99, transition: transitions.dropdownExit }
+                  }
+                  style={{ transformOrigin: 'top right' }}
+                  className="absolute right-0 top-full mt-1 w-64 sm:w-72 bg-surface-container-low rounded-xl shadow-floating border border-outline-variant/40 overflow-hidden z-[55] flex flex-col py-2"
                 >
                   {user?.role === 'unidade' && (
                     <Link 
@@ -114,7 +170,7 @@ function TopBarComponent() {
                   )}
                   
                   {/* Botão de Trocar para Outra Unidade / Seleção de Acesso */}
-                  {switchInfo.canSwitch && (
+                  {!isMissionaryOnly && switchInfo.canSwitch && (
                     <>
                       {switchInfo.isDirectSwitch ? (
                         <button
@@ -165,13 +221,45 @@ function TopBarComponent() {
                     </>
                   )}
 
-                  <button 
-                    onClick={() => setIsMenuOpen(false)}
-                    className="flex items-center gap-3 px-4 py-3 text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
-                  >
-                    <MaterialSymbol name="dark_mode" size={22} className="text-primary" filled={true} />
-                    <span className="text-sm font-medium">Modo Escuro</span>
-                  </button>
+                  {user?.role === 'estaca' && (
+                    <Link
+                      href="/estaca/notificacoes"
+                      onClick={() => setIsMenuOpen(false)}
+                      id="btn-menu-notificacoes"
+                      className={cn(
+                        "flex items-center gap-3 px-4 py-3 min-h-[44px] text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left",
+                        pathname === '/estaca/notificacoes' && "bg-primary-container/50 text-on-primary-container font-semibold"
+                      )}
+                    >
+                      <MaterialSymbol
+                        name="notifications"
+                        size={22}
+                        filled={pathname === '/estaca/notificacoes'}
+                        className="text-primary shrink-0"
+                      />
+                      <span className="text-sm font-medium">Notificações</span>
+                    </Link>
+                  )}
+
+                  {user?.role === 'unidade' && !isMissionaryOnly && (
+                    <Link
+                      href="/unidade/notificacoes"
+                      onClick={() => setIsMenuOpen(false)}
+                      id="btn-menu-notificacoes"
+                      className={cn(
+                        "flex items-center gap-3 px-4 py-3 min-h-[44px] text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left",
+                        pathname === '/unidade/notificacoes' && "bg-primary-container/50 text-on-primary-container font-semibold"
+                      )}
+                    >
+                      <MaterialSymbol
+                        name="notifications"
+                        size={22}
+                        filled={pathname === '/unidade/notificacoes'}
+                        className="text-primary shrink-0"
+                      />
+                      <span className="text-sm font-medium">Notificações</span>
+                    </Link>
+                  )}
 
                   <div className="h-px bg-outline-variant/30 my-1 mx-4" />
 

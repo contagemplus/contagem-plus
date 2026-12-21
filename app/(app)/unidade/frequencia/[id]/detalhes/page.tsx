@@ -21,8 +21,16 @@ import { AppBottomSheet } from '@/components/design-system/sheets/AppBottomSheet
 
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import { groupAttendanceRecordsByFamily } from '@/lib/services/families';
 import { buildAttendanceReportData } from '@/lib/export/attendance-report-data';
-import { calculateManualComparison } from '@/lib/analytics/core';
+import {
+  calculateManualComparison,
+  getNumericOnlyPhysicalFallback,
+  getTotalParticipationCount,
+  isNoMeeting as checkIsNoMeeting,
+  isStakeConferenceSession,
+} from '@/lib/analytics/core';
 import { calculateObservedMeetingReturnsForSession } from '@/lib/analytics/member-attendance';
 import { AttendanceSession, AttendanceRecord } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -51,7 +59,11 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
   const [listTab, setListTab] = useState<'presentes' | 'ausentes'>('presentes');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const unitId = user?.unitId;
+  const dbTick = useDbSubscribe();
+
   useEffect(() => {
+    void dbTick;
     if (!user || user.role !== 'unidade' || !user.unitId) {
       router.replace('/login');
       return;
@@ -65,9 +77,17 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
       }
       setLoading(false);
     }
-  }, [user, resolvedParams.id, router]);
+  }, [user, resolvedParams.id, router, dbTick]);
 
-  const unitId = user?.unitId;
+  const unitMembers = useMemo(() => {
+    void dbTick;
+    return unitId ? db.getMembers(unitId) : [];
+  }, [unitId, dbTick]);
+
+  const unitFamilies = useMemo(() => {
+    void dbTick;
+    return unitId ? db.getVisibleFamilies(unitId) : [];
+  }, [unitId, dbTick]);
 
   const meetingName = useMemo(() => {
     if (!session || !unitId) return "";
@@ -80,23 +100,27 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
   }, [session, unitId]);
 
   const reportData = useMemo(() => {
+    void dbTick;
     if (!session || !unitId) return null;
     return buildAttendanceReportData(session.id, unitId);
-  }, [session, unitId]);
+  }, [session, unitId, dbTick]);
 
   const nominalAttributionsMap = useMemo(() => {
+    void dbTick;
     if (!session) return new Map<string, any>();
     const attributions = db.getSessionNominalAttributions(session.id);
     return new Map(attributions.map(a => [a.memberId, a]));
-  }, [session]);
+  }, [session, dbTick]);
 
   const hasMultipleSessionsOnDate = useMemo(() => {
+    void dbTick;
     if (!session || !unitId) return false;
     const all = db.getAllSessionsForUnit(unitId).filter(s => s.sessionDate === session.sessionDate && s.status === 'completed');
     return all.length > 1;
-  }, [session, unitId]);
+  }, [session, unitId, dbTick]);
 
   const observedReturns = useMemo(() => {
+    void dbTick;
     if (!session || !unitId) return [];
     
     const allSessions = session.groupId
@@ -111,16 +135,17 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
       ...r,
       priorParticipation: format(parseISO(r.priorPresenceDate), "dd/MM/yyyy")
     }));
-  }, [session, unitId]);
+  }, [session, unitId, dbTick]);
 
   const existingAta = useMemo(() => {
+    void dbTick;
     if (!session || !unitId) return null;
-    return SacramentalMinutesService.getByDate(unitId, session.sessionDate, session.groupId || null)
-      || SacramentalMinutesService.getByDate(unitId, session.sessionDate);
-  }, [session, unitId]);
+    return SacramentalMinutesService.getByDate(unitId, session.sessionDate, session.groupId || null);
+  }, [session, unitId, dbTick]);
 
   // Contagem de participações de cada membro no mês da reunião
   const memberMonthPresencesMap = useMemo(() => {
+    void dbTick;
     if (!session || !unitId) return new Map<string, number>();
     const targetMonthKey = session.sessionDate.substring(0, 7); // yyyy-MM
 
@@ -150,7 +175,7 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
     });
 
     return counts;
-  }, [session, unitId]);
+  }, [session, unitId, dbTick]);
 
   if (loading) {
     return (
@@ -171,7 +196,7 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
     );
   }
 
-  const isNoMeeting = session.status === 'no_meeting';
+  const isNoMeeting = checkIsNoMeeting(session);
   const isNotRecorded = session.status === 'not_recorded';
   const dateStr = format(parseISO(session.sessionDate), "dd 'de' MMMM 'de' yyyy", { locale: ptBR });
   const subtitleHeader = session.groupId ? `${dateStr} · ${meetingName}` : dateStr;
@@ -220,19 +245,63 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
   const nominalCount = presentRecords.length;
   const visitorsCount = session.visitorsCount || 0;
   const onlineCount = session.onlineCount || 0;
-  
-  const physicalCount = nominalCount + visitorsCount;
-  const totalParticipation = physicalCount + onlineCount;
+  const numericFallback = getNumericOnlyPhysicalFallback(session, records, nominalCount, unitMembers);
+  const isConferenceSession = isStakeConferenceSession(session);
+  const totalParticipation = getTotalParticipationCount(session, records, unitMembers);
   
   const manualComparison = calculateManualComparison(session, records);
 
-  // Lista filtrada e ordenada para o sheet
-  const filteredRecords = (listTab === 'presentes' ? presentRecords : absentRecords)
-    .filter(r => {
-      if (!searchQuery.trim()) return true;
-      return (r.memberNameSnapshot || '').toLowerCase().includes(searchQuery.toLowerCase().trim());
-    })
-    .sort((a, b) => (a.memberNameSnapshot || '').localeCompare(b.memberNameSnapshot || ''));
+  // Lista agrupada por família e ordenada para o sheet
+  const groupedList = groupAttendanceRecordsByFamily(
+    listTab === 'presentes' ? presentRecords : absentRecords,
+    records,
+    unitFamilies,
+    unitMembers,
+    searchQuery
+  );
+
+  const renderRecordRow = (r: AttendanceRecord) => {
+    const attr = nominalAttributionsMap.get(r.memberId);
+    let attributionBadge: React.ReactNode = null;
+    if (hasMultipleSessionsOnDate && attr && r.present) {
+      if (attr.isCountedInConsolidation) {
+        attributionBadge = (
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary whitespace-nowrap">
+            Consolidado
+          </span>
+        );
+      } else {
+        attributionBadge = (
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-variant text-on-surface-variant whitespace-nowrap">
+            Outra reunião
+          </span>
+        );
+      }
+    }
+
+    // Quantidade de participações no mês da reunião
+    const monthPresences = memberMonthPresencesMap.get(r.memberId) || 0;
+    const subtitleText = monthPresences === 0
+      ? 'Nenhuma participação no mês'
+      : monthPresences === 1
+        ? '1 participação no mês'
+        : `${monthPresences} participações no mês`;
+
+    return (
+      <SheetMemberRow
+        key={r.id}
+        name={r.memberNameSnapshot}
+        badge={attributionBadge}
+        subtitle={subtitleText}
+        onClick={() => {
+          setListSheetOpen(false);
+          router.push(`/unidade/membros/${r.memberId}/historico`);
+        }}
+        showChevron
+        className="px-3.5 sm:px-4 rounded-none"
+      />
+    );
+  };
 
   return (
     <div className="space-y-5 -mb-6 md:mb-0">
@@ -243,6 +312,18 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
         backHref="/unidade/frequencia"
         backLabel="Voltar para histórico"
       />
+
+      {isConferenceSession && (
+        <div className="rounded-xl bg-attention-container border border-attention/25 px-4 py-3 text-on-attention-container flex items-start gap-3">
+          <MaterialSymbol name="campaign" size={20} className="shrink-0 mt-0.5" />
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-sm font-semibold">Conferência da Estaca</div>
+            <p className="text-xs leading-relaxed">
+              Frequência sincronizada automaticamente a partir da contagem da Sessão Geral da Conferência da Estaca.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Card Principal de Participação Total */}
       <MetricCard 
@@ -257,10 +338,20 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
         headerAction={<MaterialSymbol name="bar_chart" size={22} className="text-primary" />}
       >
         <div className="divide-y divide-outline-variant/15 text-sm">
-          <div className="flex justify-between items-center py-2.5">
-            <span className="text-on-surface-variant font-medium">Membros</span>
-            <span className="font-bold text-on-surface tabular-nums text-base">{nominalCount}</span>
-          </div>
+          {(nominalCount > 0 || numericFallback === 0) && (
+            <div className="flex justify-between items-center py-2.5">
+              <span className="text-on-surface-variant font-medium">Membros</span>
+              <span className="font-bold text-on-surface tabular-nums text-base">{nominalCount}</span>
+            </div>
+          )}
+          {numericFallback > 0 && (
+            <div className="flex justify-between items-center py-2.5">
+              <span className="text-on-surface-variant font-medium">
+                {isConferenceSession ? 'Participantes (Conferência da Estaca)' : 'Contagem presencial'}
+              </span>
+              <span className="font-bold text-on-surface tabular-nums text-base">{numericFallback}</span>
+            </div>
+          )}
           {visitorsCount > 0 && (
             <div className="flex justify-between items-center py-2.5">
               <span className="text-on-surface-variant font-medium">Visitantes</span>
@@ -323,7 +414,9 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
             <div>
               <h3 className="font-bold text-on-surface text-sm sm:text-base leading-tight">Lista Nominal</h3>
               <p className="text-xs text-on-surface-variant mt-0.5 font-medium truncate">
-                {nominalCount} presentes · {absentRecords.length} ausentes
+                {isConferenceSession && records.length === 0
+                  ? 'Sem chamada nominal'
+                  : `${nominalCount} presentes · ${absentRecords.length} ausentes`}
               </p>
             </div>
           </button>
@@ -483,50 +576,46 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
             />
           </div>
 
-          {/* Lista com SheetMemberRow */}
-          <div className="divide-y divide-outline-variant/15 -mx-1 pr-1">
-            {filteredRecords.length > 0 ? (
-              filteredRecords.map(r => {
-                const attr = nominalAttributionsMap.get(r.memberId);
-                let attributionBadge: React.ReactNode = null;
-                if (hasMultipleSessionsOnDate && attr && r.present) {
-                  if (attr.isCountedInConsolidation) {
-                    attributionBadge = (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary whitespace-nowrap">
-                        Consolidado
-                      </span>
-                    );
-                  } else {
-                    attributionBadge = (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-variant text-on-surface-variant whitespace-nowrap">
-                        Outra reunião
-                      </span>
-                    );
-                  }
-                }
+          {/* Lista agrupada por família e demais membros */}
+          <div>
+            {groupedList.familyGroups.length > 0 || groupedList.individualRecords.length > 0 ? (
+              <div className="space-y-4">
+                {groupedList.familyGroups.length > 0 && (
+                  <div className="space-y-3">
+                    {groupedList.familyGroups.map((group) => (
+                      <div
+                        key={group.family.id}
+                        className="bg-surface rounded-2xl border border-surface-container/60 shadow-card overflow-hidden"
+                      >
+                        <div className="px-3.5 sm:px-4 py-2.5 bg-surface-container-low/60 border-b border-surface-container/50 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                          <h3 className="text-sm sm:text-[15px] font-bold text-primary truncate">
+                            {group.displayName}
+                          </h3>
+                          <span className="text-xs font-medium text-on-surface-variant shrink-0">
+                            {group.presentCount} {group.presentCount === 1 ? 'presente' : 'presentes'} · {group.absentCount} {group.absentCount === 1 ? 'ausente' : 'ausentes'}
+                          </span>
+                        </div>
+                        <div className="divide-y divide-surface-container/40">
+                          {group.records.map(renderRecordRow)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-                // Quantidade de participações no mês da reunião
-                const monthPresences = memberMonthPresencesMap.get(r.memberId) || 0;
-                const subtitleText = monthPresences === 0
-                  ? 'Nenhuma participação no mês'
-                  : monthPresences === 1
-                    ? '1 participação no mês'
-                    : `${monthPresences} participações no mês`;
-
-                return (
-                  <SheetMemberRow
-                    key={r.id}
-                    name={r.memberNameSnapshot}
-                    badge={attributionBadge}
-                    subtitle={subtitleText}
-                    onClick={() => {
-                      setListSheetOpen(false);
-                      router.push(`/unidade/membros/${r.memberId}/historico`);
-                    }}
-                    showChevron
-                  />
-                );
-              })
+                {groupedList.individualRecords.length > 0 && (
+                  <div className="space-y-2">
+                    {groupedList.familyGroups.length > 0 && (
+                      <div className="text-xs font-semibold text-on-surface-variant px-1 pt-1">
+                        Demais membros ({groupedList.individualRecords.length})
+                      </div>
+                    )}
+                    <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+                      {groupedList.individualRecords.map(renderRecordRow)}
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="py-8 text-center text-sm text-on-surface-variant">
                 {searchQuery ? 'Nenhum membro encontrado com este termo.' : 'Nenhum membro nesta aba.'}

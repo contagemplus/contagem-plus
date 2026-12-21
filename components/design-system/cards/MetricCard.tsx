@@ -1,6 +1,6 @@
 import React from "react";
 import { Card, CardProps } from "./Card";
-import { MaterialSymbol } from "@/components/design-system";
+import { MaterialSymbol } from "../icons/MaterialSymbol";
 import { cn } from "@/lib/utils";
 
 interface MetricCardProps extends Omit<CardProps, "children"> {

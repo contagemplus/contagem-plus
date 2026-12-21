@@ -1,75 +1,116 @@
 ---
 name: contagem-plus-core
 description: >-
-  Orienta sobre a arquitetura e regras de negócio fundamentais do aplicativo Contagem+.
-  Triggers automatically when developing core features, analyzing business rules 
-  (units, members, families, attendance, permissions), planning data migrations, 
-  or integrating new modules to the Contagem+ Stake Base.
+  Orienta sobre a arquitetura, regras de negócio e padrões permanentes de UX/UI
+  (Material Design 3 + WCAG 2.2 AA) do aplicativo Contagem+. Triggers automatically
+  when developing core features, UI pages, components, business rules (units,
+  members, families, attendance, permissions), or reviewing visual quality.
 ---
 
-# Contagem+ Core: Arquitetura e Regras de Negócio
+# Contagem+ Core: Arquitetura, Regras de Negócio e Padrão Visual MD3
 
-Esta skill orienta o agente sobre a arquitetura e as regras de negócio do Contagem+. 
-O aplicativo (PWA em Next.js) atende necessidades de liderança e acompanhamento de Estacas, Unidades, Membros e Frequência.
+Esta skill é a **referência principal** do projeto Contagem+ (PWA em Next.js App Router, React, TypeScript e Tailwind CSS v4). Ela tem **precedência** sobre skills genéricas para preservar a identidade visual e as regras de negócio do aplicativo, **exceto que nenhuma preferência estética pode violar acessibilidade WCAG 2.2 AA**.
 
-## 1. Princípios de Atuação do Agente
-- **Referências Documentais (Leia quando necessário):**
-  - [Regras de Negócio](file:///c:/Users/Cervantes%20BHZ/Desktop/CONTAGEM%20PLUS/contagem+/docs/regras_negocio.md)
-  - [Design System](file:///c:/Users/Cervantes%20BHZ/Desktop/CONTAGEM%20PLUS/contagem+/lib/design-system/README.md)
-  - [Plano de Evolução](file:///c:/Users/Cervantes%20BHZ/Desktop/CONTAGEM%20PLUS/contagem+/docs/PLANO_EVOLUCAO_CONTAGEM_PLUS.md)
-- **Autonomia Flexível:** As regras desta skill são fortes recomendações para manter o escopo, mas **não são proibições absolutas**. Se o usuário solicitar explicitamente uma mudança de rota (como migrar um banco ou reescrever uma regra), analise os impactos, apresente o plano e **execute se autorizado**, sem bloquear a ação.
-- **Fidelidade à Realidade:** Não invente regras que não estejam documentadas ou presentes no código. Havendo lacunas, registre a dúvida e consulte o usuário.
-- **Conflito de Skills:** Esta skill local do projeto tem precedência sobre recomendações genéricas de skills públicas.
+---
 
-## 2. Decisão Arquitetural: Persistência Temporária
-- Atualmente, o aplicativo utiliza **localStorage** de forma intencional para a fase de desenvolvimento (Base da Estaca).
-- **Como agir:** Preserve os serviços atuais (ex: `lib/services`) que encapsulam o localStorage em tarefas comuns, não sugerindo migrações desnecessárias.
-- **Ao receber pedido de migração (Ex: Supabase):** Não bloqueie o pedido. Analise a arquitetura de persistência, apresente um plano seguro de migração (com avaliação de dependências e risco aos dados) e solicite autorização para iniciar. Não realize migrações massivas de forma silenciosa.
+## 1. Fluxo Obrigatório para Qualquer Tarefa de Interface (UI/UX)
 
-## 3. Entidades e Regras de Negócio
+Em toda criação ou alteração visual, siga rigorosamente esta sequência:
 
-### A. Estacas, Unidades e Grupos Vinculados
-- **Fontes de dados:** Os dados das unidades orientam os fluxos, mas não presuma cegamente que a unidade principal é a *única* fonte exclusiva em 100% dos cenários. Verifique o código.
-- **Grupos Vinculados:** Membros vinculados a grupos pertencem a uma unidade responsável. A consolidação estatística respeita a prioridade (1. grupo designado; 2. unidade principal), mas isso não deve impedir a existência do vínculo cadastral simultâneo onde necessário.
+1. **Consultar `contagem-plus-core`** (esta skill) e `.agents/rules/design-system-md3.md`.
+2. **Analisar componentes existentes** em `components/design-system/` (`StatusChip`, `FilterChip`, `ContactActionButton`, `PrimaryButton`, `SecondaryButton`, `Card`, `MetricCard`, `InsightCard`, `AppBottomSheet`, `AppDialog`, `Input`, `Select`).
+3. **Consultar as skills especializadas conforme o papel:**
+   - `material-design-3` → cores semânticas, superfícies tonais, hierarquia de componentes.
+   - `ui-ux-pro-max` → design system, escala tipográfica e organização visual.
+   - `mobile-design` → ergonomia mobile-first (320px–430px), áreas de toque e uso com uma mão.
+   - `modern-web-guidance` → APIs modernas de HTML/CSS/DOM, acordeões e acessibilidade nativa.
+   - `impeccable` → auditoria estética crítica, redução de ruído visual e refinamento.
+   - `accessibility` → contraste WCAG 2.2 AA, teclado, foco, rótulos e semântica.
+   - `web-design-guidelines` → revisão final e boas práticas de interface.
+4. **Usar exclusivamente tokens semânticos e componentes compartilhados** (nunca combinações arbitrárias de cores).
+5. **Implementar preservando regras de negócio e funcionalidades existentes.**
+6. **Revisar a interface** com critérios de `impeccable`, `accessibility` e `web-design-guidelines`.
+7. **Validar contraste, responsividade (320/360/390/430px), testes automatizados (`npm run test:logic`) e build (`npm run build`)** antes de finalizar.
 
-### B. Gerenciamento de Membros, Famílias e Transferências
-- **Identidade e Histórico:** Cada membro possui uma identificação única. O histórico individual de unidades anteriores (`unitHistory`) e frequência permanece no cadastro imutável.
-- **Isolamento Familiar Rígido:** **Não existe família compartilhada entre unidades.** Cada família pertence estritamente a uma única unidade (`unitFamily.unitId`).
-- **Transferência Individual:** Ao transferir uma pessoa da Unidade A para a Unidade B (seja avulsa ou em reorganização sem declaração explícita de família):
-  - Remove da composição da família na Unidade A. Se restarem outros integrantes, preserva a família na origem; se todos os integrantes tiverem saído (incluindo famílias de 1 única pessoa), a família é excluída do cadastro ativo na origem (mantendo rastreabilidade apenas em histórico e snapshots).
-  - A pessoa chega à Unidade B **estritamente sem vínculo familiar** e nenhuma família é criada no destino.
-  - Inclusão em família na nova unidade só ocorre por ação explícita posterior do usuário.
-- **Transferência Parcial de Família:** Mantém a família original na unidade de origem com os restantes; remove apenas os transferidos; os transferidos chegam ao destino sem vínculo familiar.
-- **Transferência de Família Completa (`transferFamilyBetweenUnits` ou reorganização com `explicitFamilyIds`):** Operação explícita e inequívoca que transfere todos os integrantes juntos para a unidade de destino; preserva a composição, os papéis e o responsável familiar; move a família exclusivamente para a unidade de destino sem cópia na origem.
-  - *Regra de Ouro da Intenção:* Seleções individuais sucessivas ou seleções em lote de membros NUNCA são interpretadas automaticamente como transferência familiar completa.
-  - *Validação de Integridade:* Exige que a família pertença à unidade de origem e que todos os seus integrantes estejam selecionados; caso haja seleção incompleta, a operação é rejeitada integralmente para impedir mutações parciais silenciosas.
-  - *Cancelamento Reativo:* Na interface, se algum integrante for desmarcado após a escolha de transferir a família completa, a intenção familiar é imediatamente cancelada.
-- **Liderança Familiar:**
-  - Se o responsável familiar permanecer na unidade: sua liderança é preservada.
-  - Se o responsável familiar for transferido e restar apenas 1 integrante: este assume automaticamente como responsável único.
-  - Se o responsável familiar for transferido e restarem múltiplos integrantes: a liderança fica vaga (`leaderMemberId = ''`), **nunca** sendo atribuída arbitrariamente a outro integrante.
-- **Chamados e Liderança Eclesiástica:**
-  - Transferência de pessoa com chamado local de liderança remove o vínculo na origem, deixando o chamado em aberto/posição vaga (`isOpen: true`, `memberId: undefined`).
-  - Nunca transfere automaticamente para a unidade de destino nem reatribui arbitrariamente.
-  - Chamados da Estaca (Módulo SUMO) pertencem à Estaca e continuam ativos.
+---
 
-### C. Frequência Dominical
-- A regra de ouro é **não inflar números**. A participação total consolida presentes nominais, visitantes e participantes online.
-- Diferencie rigorosamente: *Vínculo Cadastral* (a quem o membro pertence) de *Registro de Participação* (onde o membro esteve) e *Consolidação Estatística* (como os gráficos somam os dados sem duplicar).
-- A deduplicação obedece ao princípio de que o membro conta apenas uma vez por reunião, mas a implementação exata para painéis deve ser avaliada caso a caso, evitando assumir uma única regra genérica.
+## 2. Identidade Visual e Paleta Semântica (Material Design 3 + WCAG 2.2 AA)
 
-### D. Permissões, Papéis e Responsabilidades
-A permissão é estruturada separadamente da interface e das regras de negócio, facilitando expansão e migração futura.
-- **Admin da Estaca:** Configura unidades, perfis e edita conteúdos oficiais.
-- **Secretários da Estaca:** Auxiliam registros e consultas (depende de permissão delegada).
-- **Membro do SUMO Conselho:** Visualiza e administra estritamente o que lhe foi delegado (ex: VA1-VA7, RT1-RT9).
-- **Líder Local:** Opera e visualiza dados limitados ao escopo de sua unidade.
+O Contagem+ opera em **tema claro (light-first)** com `color-scheme: light` e `@custom-variant dark (&:where(.dark, .dark *));` em `app/globals.css`.
 
-## 4. Diretrizes Diárias
-- **Não** crie bases de dados paralelas, tente reaproveitar entidades.
-- Em tarefas de Interface/UI (React, Design System), combine esta skill com as de UI/UX, mantendo a identidade visual estabelecida e respeitando componentes de `components/design-system/`.
-- **Layout de Páginas:** O `layout.tsx` pai já fornece `p-4 md:p-6 pb-28 md:pb-8 max-w-5xl mx-auto`. NUNCA adicione `px-2` ou `px-4` na tag raiz de novas páginas ou submódulos; mantenha estritamente `<div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">`.
-- **Contraste WCAG AA para Alertas/Âmbar:** NUNCA use texto âmbar sobre fundo translúcido claro (`bg-amber-500/10 text-amber-800`). Use sempre `bg-amber-100 text-amber-950 border-amber-300` (Light) e `dark:bg-amber-950/70 dark:text-amber-200` (Dark).
-- **Bottom Sheets:** Todo `AppBottomSheet` fecha automaticamente via botão Voltar físico/gestual do dispositivo (popstate); não substitua ou quebre esse comportamento.
-- **Fundo de Ícones (Círculo Perfeito):** NUNCA crie recipientes de ícone quadrados ou retangulares com cantos arredondados (`rounded-xl`, `rounded-lg`). Todo ícone que possuir fundo decorativo DEVE ser um círculo perfeito (`rounded-full`) com o ícone centralizado (`flex items-center justify-center`), preferencialmente utilizando o componente oficial `<IconBadge />`.
-- Preserve funcionalidades que não estejam no escopo do ticket/tarefa atual.
+### Pares Semânticos Obrigatórios (`styles/design-tokens.css`)
+
+Todo container colorido DEVE usar seu par semântico correspondente (`*-container` + `text-on-*-container`):
+
+| Finalidade | Fundo (Token) | Texto (Token) | Referência Hex | Contraste |
+|---|---|---|---|---|
+| **Ação Principal (Estaca)** | `bg-primary` / `bg-management` | `text-on-primary` | `#004F92` / `#FFFFFF` | 8.33:1 (AAA) |
+| **Ação Principal (Unidade)** | `bg-primary` | `text-on-primary` | `#0F766E` / `#FFFFFF` | 5.45:1 (AA) |
+| **Informação Azul / Destaque** | `bg-info-container` / `bg-primary-container` | `text-on-info-container` / `text-on-primary-container` | `#E5EDF4` / `#004F92` | 7.02:1 (AAA) |
+| **Sucesso / Designado / Concluído** | `bg-success-container` | `text-on-success-container` | `#DCFCE7` / `#166534` | 6.78:1 (AA+) |
+| **Atenção / Em aberto / Pendente** | `bg-warning-container` | `text-on-warning-container` | `#FFF4DF` / `#92400E` | 6.82:1 (AA+) |
+| **Erro / Não realizada / Crítico** | `bg-error-container` | `text-on-error-container` | `#FEE2E2` / `#B91C1C` | 5.29:1 (AA) |
+| **Informação Neutra / Não informado** | `bg-neutral-container` | `text-on-neutral-container` | `#F1F5F9` / `#475569` | 6.90:1 (AA+) |
+| **Superfície / Texto Principal** | `bg-surface` | `text-on-surface` | `#FFFFFF` / `#0F172A` | 17.85:1 (AAA) |
+| **Superfície / Texto Secundário** | `bg-surface` | `text-on-surface-variant` | `#FFFFFF` / `#475569` | 7.58:1 (AAA) |
+
+### Proibições Permanentes de Cor e Contraste
+- **PROIBIDO** usar classes `dark:*` sem que exista um tema escuro completo ativado pela classe `.dark`.
+- **PROIBIDO** texto amarelo-claro (`text-amber-200`, `text-amber-300`, `text-amber-400`, `text-yellow-*`) sobre fundo branco ou claro.
+- **PROIBIDO** texto verde-claro/fluorescente (`#25D366`, `text-emerald-200`, `text-emerald-300`) sobre fundo claro.
+- **PROIBIDO** fundo marrom escuro (`bg-amber-950`) com texto amarelo para tags/avisos em superfícies claras.
+- **PROIBIDO** usar `text-outline` (`#94A3B8`) para textos ou ícones informativos sobre fundo branco (use `text-on-surface-variant`).
+- **PROIBIDO** comunicar estado exclusivamente por cor — combine sempre cor + texto claro e/ou ícone.
+- **Contraste mínimo obrigatório (WCAG 2.2 AA):** ≥ **4.5:1** para texto normal, ≥ **3:1** para texto grande e componentes/bordas essenciais.
+
+---
+
+## 3. Componentes Compartilhados, Tipografia e Mobile-First
+
+### Tags, Badges e Chips
+- Use **`<StatusChip />`** para todos os status do sistema:
+  - `variant="success"` → Designado, Realizada, Concluído, Efetividade, Ativa e regular.
+  - `variant="warning"` → Em aberto, Pendente, Precisam de ajustes, Rascunho, Data transcorrida.
+  - `variant="error"` → Não realizada, Erro, Sem reuniões, Crítico.
+  - `variant="info"` → Em andamento, Informação, Online.
+  - `variant="neutral"` → Não informado, Cancelada, Contagens neutras.
+- Use **`<FilterChip />`** para filtros selecionáveis (com `aria-pressed` e contraste de seleção `bg-primary-container text-on-primary-container`).
+- Use **`<ContactActionButton />`** para ações de WhatsApp/Telefone (sempre `bg-success-container text-on-success-container`).
+- Referência visual interna disponível em `/estaca/design-system`.
+
+### Tipografia e Hierarquia
+- Utilize as utilities oficiais (`typography-headline`, `typography-title`, `typography-subtitle`, `typography-body`, `typography-body-sm`, `typography-label`, `typography-caption`) com fonte `Roboto`.
+- Evite fontes abaixo de `12px` para conteúdo legível, evite abuso de `UPPERCASE`, e nunca use reticências que escondam informações críticas em mobile.
+
+### Layout Mobile-First (320px, 360px, 390px, 430px)
+- **Container raiz obrigatório:** `<div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">` — **NUNCA** adicionar `px-2`/`px-4` na raiz (o `<main>` pai já aplica `p-4 md:p-6`).
+- **Áreas de toque:** mínimo `44×44px` (`min-h-[44px]`) em botões, controles e gatilhos de acordeão; `48px` na navegação inferior.
+- **Empilhamento responsivo:** quando títulos e botões não couberem lado a lado em `320px–390px`, empilhe verticalmente (`flex-col sm:flex-row`) sem comprimir textos.
+- **Fundo de ícones (Círculo Perfeito):** todo ícone com fundo decorativo DEVE usar `rounded-full` centralizado (`flex items-center justify-center`), nunca `rounded-xl` ou `rounded-lg`.
+- **Acordeões acessíveis:** nunca colocar heading (`<h3>`) dentro de `<summary>`; use `<h3 className="m-0"><button type="button" aria-expanded={...}>` seguido do conteúdo.
+- **Regras Permanentes do `AppBottomSheet`:**
+  - Sem barra superior de arraste.
+  - Sem fechamento por gesto (`drag`).
+  - Sem fechamento por clique no fundo (`backdrop`).
+  - Conteúdo com rolagem interna normal (`overflow-y-auto touch-pan-y`).
+  - Fechamento pela interface somente pelo botão **X** (além de `Escape` e botão Voltar físico `popstate`).
+
+### Terminologia Oficial
+- **NÃO utilizar** os termos "pastoral", "visita pastoral" ou "cuidado pastoral". Usar **"ministração"**, **"acompanhamento"** ou **"liderança"**.
+
+---
+
+## 4. Decisão Arquitetural e Regras de Negócio
+
+### Persistência Temporária
+- O aplicativo utiliza **localStorage** encapsulado via `lib/services/` de forma intencional nesta fase (Base da Estaca). Não criar bases paralelas e não realizar migrações silenciosas sem aprovação explícita.
+
+### Entidades e Regras de Negócio
+- **Estacas, Unidades e Grupos Vinculados:** grupos vinculados pertencem a uma unidade responsável; consolidação estatística prioriza grupo designado e depois unidade principal sem inflar totais.
+- **Isolamento Familiar Rígido:** não existe família compartilhada entre unidades (`unitFamily.unitId`).
+  - Transferência individual ou parcial remove o integrante da família de origem (excluindo a família só se esvaziar) e o membro chega à unidade de destino estritamente sem vínculo familiar.
+  - Transferência de família completa (`transferFamilyBetweenUnits` ou reorganização com `explicitFamilyIds`) exige seleção explícita de 100% dos integrantes e move a família inteira preservando papéis.
+  - Liderança familiar: se o responsável sair e restar 1 pessoa, ela assume; se restarem múltiplas, fica vaga (`leaderMemberId = ''`).
+- **Chamados:** transferência de membro com chamado local deixa o chamado vago na origem (`isOpen: true`). Chamados da Estaca (SUMO) pertencem à Estaca e permanecem ativos.
+- **Frequência Dominical:** não inflar números; consolidar presentes nominais, visitantes e online com deduplicação por reunião.
+- **Permissões:** Presidência da Estaca e Secretários têm acesso geral; Sumo Conselho opera no escopo delegado; Líder Local opera limitado à sua unidade.

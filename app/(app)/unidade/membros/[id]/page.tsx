@@ -13,10 +13,11 @@ import { SecondaryButton } from '@/components/design-system/buttons/SecondaryBut
 import { useRouter, useParams } from 'next/navigation';
 import { Member, Gender, AgeRange, Address } from '@/lib/types';
 import { calculateMemberStatus, getMemberBaptismDate, getNewMemberDurationText } from '@/lib/analytics/member-status';
-import { parseMemberBirthData, calculateAge, formatAge, getAgeRangeFromAge, getGoogleMapsUrl, normalizarTelefoneBrasil, formatarTelefoneBrasil, resolveMemberAttendanceGroup, formatarMascaraData, validarDataBatismo } from '@/lib/utils';
+import { parseMemberBirthData, calculateAge, formatAge, getAgeRangeFromAge, getGoogleMapsUrl, normalizarTelefoneBrasil, formatarTelefoneBrasil, resolveMemberAttendanceGroup, formatarMascaraData, validarDataBatismo, formatBrazilianPersonName } from '@/lib/utils';
 import Link from 'next/link';
 import { searchMembers } from '@/lib/utils/member-search';
 import { MemberAutocomplete } from '@/components/unit/member-autocomplete';
+import { MemberSacramentalParticipationInfo } from '@/components/members/MemberSacramentalParticipationInfo';
 import { useLayoutControls } from '@/components/layout/layout-context';
 
 export default function MembroForm() {
@@ -77,6 +78,7 @@ export default function MembroForm() {
   const [loading, setLoading] = useState(true);
   
   const dateInputRef = useRef<HTMLInputElement>(null);
+  const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     if (user?.unitId) {
@@ -421,13 +423,23 @@ export default function MembroForm() {
     }
 
     if (finalData.isFriendOfChurch && finalData.friendInfo) {
-      finalData.friendInfo.responsibleOrg = orgGroup as any;
+      finalData.friendInfo = {
+        ...finalData.friendInfo,
+        responsibleOrg: orgGroup as any,
+        invitedByName: finalData.friendInfo.invitedByName
+          ? formatBrazilianPersonName(finalData.friendInfo.invitedByName)
+          : undefined,
+        invitedBy: finalData.friendInfo.invitedBy
+          ? formatBrazilianPersonName(finalData.friendInfo.invitedBy)
+          : undefined,
+      };
     }
 
     const memberToSave: Member = {
+      ...(existing || {}),
       id: newId,
       unitId: user.unitId,
-      fullName: finalData.fullName?.trim() || '',
+      fullName: formatBrazilianPersonName(finalData.fullName),
       gender: finalData.gender as Gender,
       birthDate: isoBirthDate,
       birthDay: birthDay,
@@ -435,7 +447,7 @@ export default function MembroForm() {
       birthYear: birthYear,
       ageRange: ageRangeToSave,
       address: addressToSave,
-      adultOrganizationManual: null,
+      adultOrganizationManual: existing?.adultOrganizationManual ?? null,
       attendanceGroup: orgGroup as any,
       phone: finalData.phone ? normalizarTelefoneBrasil(finalData.phone) : '',
       contactAvailability: finalData.contactAvailability?.trim(),
@@ -458,6 +470,7 @@ export default function MembroForm() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
     setError('');
 
     if (!user?.unitId) return;
@@ -513,7 +526,13 @@ export default function MembroForm() {
       }
     }
 
-    confirmSave();
+    isSubmittingRef.current = true;
+    try {
+      confirmSave();
+    } catch (err) {
+      isSubmittingRef.current = false;
+      throw err;
+    }
   };
 
   if (loading) return null;
@@ -543,6 +562,14 @@ export default function MembroForm() {
               label="Nome Completo" 
               value={formData.fullName || ''} 
               onChange={handleChange} 
+              onBlur={() => {
+                if (formData.fullName?.trim()) {
+                  setFormData(prev => ({
+                    ...prev,
+                    fullName: formatBrazilianPersonName(prev.fullName),
+                  }));
+                }
+              }}
               placeholder="Ex: João da Silva" 
               required 
             />
@@ -846,6 +873,14 @@ export default function MembroForm() {
               onChange={handleChange}
             />
           </SectionCard>
+        )}
+
+        {isEditing && memberId && formData.fullName && (
+          <MemberSacramentalParticipationInfo
+            unitId={user?.unitId}
+            member={{ id: memberId, fullName: formData.fullName }}
+            variant="strip"
+          />
         )}
 
         {/* Ações Desktop (inline no final do formulário) */}

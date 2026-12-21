@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { db } from '../../storage';
 import { UnitGroup, UnitProfile } from '../../types';
 
@@ -170,5 +172,23 @@ test('Unit Profile Improvements: Counselor Designation, Group Online Link, Missi
     assert.equal(updated.missionaryCoordination.time, '08:00');
     assert.equal(updated.missionaryCoordination.location, 'Sala do Bispado');
     assert.equal(updated.missionaryCoordination.onlineUrl, 'https://meet.google.com/abc-defg-hij');
+  });
+
+  await t.test('4. Unit profile editor locks name/type to Stake and hides sacrament day input', () => {
+    const editorSource = fs.readFileSync(
+      path.join(process.cwd(), 'app', '(app)', 'unidade', 'perfil', 'editar', 'client.tsx'),
+      'utf8'
+    );
+
+    // Nome e tipo da unidade não são editáveis pela unidade nem salvam db.saveUnit
+    assert.doesNotMatch(editorSource, /setUnit\(\{\s*\.\.\.unit,\s*name:/);
+    assert.doesNotMatch(editorSource, /p\.unitType\s*=\s*e\.target\.value/);
+    assert.doesNotMatch(editorSource, /db\.saveUnit\(/);
+
+    // Campo de dia da Reunião Sacramental fica oculto na edição e fixa 'Domingo'
+    assert.doesNotMatch(editorSource, /id="sacramentDay"/);
+    assert.doesNotMatch(editorSource, /sacramentMeeting\.dayOfWeek\s*=\s*e\.target\.value/);
+    assert.match(editorSource, /dayOfWeek:\s*'Domingo'/);
+    assert.match(editorSource, /Realizada aos domingos/);
   });
 });

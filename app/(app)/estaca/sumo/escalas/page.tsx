@@ -7,8 +7,12 @@ import {
   Card,
   PrimaryButton,
   MaterialSymbol,
+  SlidingTabs,
 } from '@/components/design-system';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
+import { useSafeAuth } from '@/components/auth-provider';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import { canEditStakeModuleCard } from '@/lib/services/account-permissions';
 import { db } from '@/lib/storage';
 import {
   MONTH_NAMES_PT,
@@ -22,7 +26,13 @@ type FilterMode = 'next_2_months' | 'all_year' | 'by_month';
 
 export default function StakeSpeakingSchedulesPage() {
   const { stake } = useStakeScope();
+  const { user } = useSafeAuth();
+  const dbTick = useDbSubscribe();
   const stakeId = stake?.id || CONTAGEM_STAKE_ID;
+  const canEdit = useMemo(() => {
+    void dbTick;
+    return user ? canEditStakeModuleCard(user, 'conselho', 'escalas', stakeId) : true;
+  }, [user, stakeId, dbTick]);
 
   const currentDeviceDate = useMemo(() => new Date(), []);
   const currentYear = currentDeviceDate.getFullYear();
@@ -87,13 +97,15 @@ export default function StakeSpeakingSchedulesPage() {
         </p>
 
         {/* Botão Editar Escala ABAIXO do subtítulo */}
-        <div className="pt-1">
-          <Link href="/estaca/sumo/escalas/editar" className="no-underline inline-block">
-            <PrimaryButton iconLeft="edit" className="min-h-[44px] px-4 sm:px-5 text-xs sm:text-sm font-bold shadow-sm">
-              <span>Editar escala</span>
-            </PrimaryButton>
-          </Link>
-        </div>
+        {canEdit && (
+          <div className="pt-1">
+            <Link href="/estaca/sumo/escalas/editar" className="no-underline inline-block">
+              <PrimaryButton iconLeft="edit" className="min-h-[44px] px-4 sm:px-5 text-xs sm:text-sm font-bold shadow-sm">
+                <span>Editar escala</span>
+              </PrimaryButton>
+            </Link>
+          </div>
+        )}
       </header>
 
       {/* 3. BARRA DE FILTROS (100% responsiva para telas a partir de 360px) */}
@@ -133,42 +145,18 @@ export default function StakeSpeakingSchedulesPage() {
             </p>
           </div>
 
-          {/* Botões seletores de Modo com touch-target >= 44px */}
-          <div className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-surface-container-low rounded-xl border border-outline-variant/20 w-full md:w-auto">
-            <button
-              type="button"
-              onClick={() => setFilterMode('next_2_months')}
-              className={`min-h-[44px] px-2.5 sm:px-3.5 rounded-lg text-xs font-bold transition-all text-center flex items-center justify-center select-none ${
-                filterMode === 'next_2_months'
-                  ? 'bg-management text-white shadow-sm'
-                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
-              }`}
-            >
-              Próximos 2 meses
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterMode('all_year')}
-              className={`min-h-[44px] px-2.5 sm:px-3.5 rounded-lg text-xs font-bold transition-all text-center flex items-center justify-center select-none ${
-                filterMode === 'all_year'
-                  ? 'bg-management text-white shadow-sm'
-                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
-              }`}
-            >
-              Ano todo
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterMode('by_month')}
-              className={`min-h-[44px] px-2.5 sm:px-3.5 rounded-lg text-xs font-bold transition-all text-center flex items-center justify-center select-none ${
-                filterMode === 'by_month'
-                  ? 'bg-management text-white shadow-sm'
-                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
-              }`}
-            >
-              Por mês
-            </button>
-          </div>
+          {/* Botões seletores de Modo com pílula deslizante (16-tabs-sliding) */}
+          <SlidingTabs
+            ariaLabel="Modo de visualização da escala"
+            activeId={filterMode}
+            onChange={(id) => setFilterMode(id as FilterMode)}
+            items={[
+              { id: 'next_2_months', label: 'Próximos 2 meses' },
+              { id: 'all_year', label: 'Ano todo' },
+              { id: 'by_month', label: 'Por mês' },
+            ]}
+            className="w-full md:w-auto overflow-x-auto no-scrollbar"
+          />
         </div>
 
         {/* Controles contextuais de Ano e Mês (anti auto-zoom no iOS: text-sm) */}

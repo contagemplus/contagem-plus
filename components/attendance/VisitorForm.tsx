@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Member } from '@/lib/types';
-import { cn } from "@/lib/utils";
+import { cn, formatBrazilianPersonName } from "@/lib/utils";
 import { toast } from 'sonner';
 import { 
   AppBottomSheet, 
@@ -8,7 +8,8 @@ import {
   SecondaryButton, 
   IconButton, 
   MaterialSymbol,
-  AppDialog
+  AppDialog,
+  StepTransition
 } from '@/components/design-system';
 import { Input, Select } from '@/components/design-system/forms';
 
@@ -51,6 +52,7 @@ export function VisitorForm({
   onFinish,
   onSaveAndFinish
 }: VisitorFormProps) {
+  const [stepDir, setStepDir] = useState<'forward' | 'backward'>('forward');
   
   const responsibleOrgOptions = [
     { value: "Não definido", label: "Não definido" },
@@ -84,10 +86,23 @@ export function VisitorForm({
   };
 
   const handleSave = () => {
-    const activeData = {
+    const rawActiveData = {
       ...visitorForms,
       ...(currentVisitorForm?.fullName?.trim() ? { [visitorFormStep]: currentVisitorForm } : {})
     };
+    const activeData: Record<number, any> = {};
+    for (const [stepKey, formItem] of Object.entries(rawActiveData)) {
+      if (formItem && typeof formItem === 'object') {
+        activeData[Number(stepKey)] = {
+          ...formItem,
+          fullName: formItem.fullName ? formatBrazilianPersonName(formItem.fullName) : '',
+          howMetDetail:
+            formItem.howMet === 'Membro' && formItem.howMetDetail
+              ? formatBrazilianPersonName(formItem.howMetDetail)
+              : formItem.howMetDetail,
+        };
+      }
+    }
     const hasFilledData = Object.values(activeData).some((v: any) => v?.fullName?.trim());
     if (hasFilledData) {
       onSaveAndFinish(activeData);
@@ -167,12 +182,30 @@ export function VisitorForm({
             Preencha as informações para acompanhamento.
           </p>
 
+          <StepTransition stepKey={visitorFormStep} direction={stepDir}>
           <div className="space-y-4">
             <Input
               label="Nome Completo"
               placeholder="Ex: João Silva"
               value={currentVisitorForm.fullName || ""}
               onChange={(e) => updateCurrentVisitor({ fullName: e.target.value })}
+              onBlur={() => {
+                if (currentVisitorForm.fullName?.trim()) {
+                  updateCurrentVisitor({
+                    fullName: formatBrazilianPersonName(currentVisitorForm.fullName),
+                  });
+                }
+              }}
+            />
+
+            <Select
+              label="Sexo"
+              options={[
+                { value: "M", label: "Masculino" },
+                { value: "F", label: "Feminino" },
+              ]}
+              value={currentVisitorForm.gender || "M"}
+              onChange={(e) => updateCurrentVisitor({ gender: e.target.value })}
             />
 
             <Input
@@ -230,6 +263,13 @@ export function VisitorForm({
                   placeholder="Buscar membro..."
                   value={currentVisitorForm.howMetDetail}
                   onChange={(e) => updateCurrentVisitor({ howMetDetail: e.target.value })}
+                  onBlur={() => {
+                    if (currentVisitorForm.howMetDetail?.trim()) {
+                      updateCurrentVisitor({
+                        howMetDetail: formatBrazilianPersonName(currentVisitorForm.howMetDetail),
+                      });
+                    }
+                  }}
                   list="active-members-list"
                 />
                 <datalist id="active-members-list">
@@ -293,6 +333,7 @@ export function VisitorForm({
               </div>
             </div>
           </div>
+          </StepTransition>
 
           <div className="flex flex-col items-center justify-center w-full py-4">
             <div className="flex items-center gap-4 text-on-surface font-semibold bg-surface-container-low px-4 py-2 rounded-full mb-2">
@@ -300,9 +341,12 @@ export function VisitorForm({
                 icon="chevron_left"
                 aria-label="Visitante anterior"
                 disabled={visitorFormStep === 1}
-                onClick={() => setVisitorFormStep((prev: number) => Math.max(1, prev - 1))}
+                onClick={() => {
+                  setStepDir('backward');
+                  setVisitorFormStep((prev: number) => Math.max(1, prev - 1));
+                }}
               />
-              <span className="min-w-[48px] text-center">
+              <span className="min-w-[48px] text-center tabular-nums">
                 {visitorFormStep.toString().padStart(2, "0")} /{" "}
                 {Math.max(1, visitors).toString().padStart(2, "0")}
               </span>
@@ -310,7 +354,10 @@ export function VisitorForm({
                 icon="chevron_right"
                 aria-label="Próximo visitante"
                 disabled={visitorFormStep >= Math.max(1, visitors)}
-                onClick={() => setVisitorFormStep((prev: number) => Math.min(Math.max(1, visitors), prev + 1))}
+                onClick={() => {
+                  setStepDir('forward');
+                  setVisitorFormStep((prev: number) => Math.min(Math.max(1, visitors), prev + 1));
+                }}
               />
             </div>
             <p className="typography-caption text-on-surface-variant text-center">

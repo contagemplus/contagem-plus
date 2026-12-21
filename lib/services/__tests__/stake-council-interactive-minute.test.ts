@@ -227,3 +227,66 @@ test('formatAnnouncementUnits smart unit announcement display', async () => {
   assert.equal(fallbackResult.full, 'Anunciar somente em: Ala Barreiro e Ala Riacho');
 });
 
+test('AUDITORIA REUNIÕES: programação customizada, limpeza de campos na edição e permanência no dia', async () => {
+  const {
+    getStakeCouncilMeetingOverview,
+    cancelStakeCouncilMeeting,
+  } = await import('../stake-council');
+
+  // 1. calculateSundayMeetingDefault respeita programação regular customizada da Estaca
+  const customSchedule = [
+    { sunday: 1, hasMeeting: true, time: '07:00', format: 'in_person' as const },
+    { sunday: 2, hasMeeting: false, time: '06:30', format: 'online' as const },
+  ];
+  const s1Custom = calculateSundayMeetingDefault('2026-11-01', 'https://meet.google.com/abc', customSchedule);
+  assert.equal(s1Custom.hasMeeting, true);
+  assert.equal(s1Custom.time, '07:00');
+  assert.equal(s1Custom.format, 'in_person');
+
+  const s2Custom = calculateSundayMeetingDefault('2026-11-08', 'https://meet.google.com/abc', customSchedule);
+  assert.equal(s2Custom.hasMeeting, false);
+
+  // 2. updateStakeCouncilMeeting permite limpar strings e arrays e sincroniza agendaTopics
+  const created = createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
+    date: '2026-11-08',
+    time: '06:30',
+    meetingFormat: 'online',
+    onlineUrl: 'https://zoom.us/j/123',
+    firstPrayer: 'Irmão João',
+    notes: 'Nota inicial',
+    minuteTopics: [{ title: 'Pauta Inicial', discussion: '**Detalhes**' }],
+    announcements: ['Aviso 1'],
+    attendeeMemberIds: ['m1'],
+  });
+  assert.deepEqual(created.agendaTopics, ['Pauta Inicial']);
+
+  const cleared = updateStakeCouncilMeeting(CONTAGEM_STAKE_ID, created.id, {
+    onlineUrl: '',
+    firstPrayer: '',
+    notes: '',
+    minuteTopics: [{ title: 'Pauta Revisada', discussion: '' }],
+    announcements: [],
+    attendeeMemberIds: [],
+  });
+  assert.equal(cleared.onlineUrl, undefined);
+  assert.equal(cleared.firstPrayer, undefined);
+  assert.equal(cleared.notes, undefined);
+  assert.equal(cleared.announcements, undefined);
+  assert.equal(cleared.attendeeMemberIds, undefined);
+  assert.deepEqual(cleared.agendaTopics, ['Pauta Revisada']);
+
+  // 3. Reunião agendada às 06:30 permanece ativa como nextMeeting às 07:30 (janela de +3h)
+  const overviewSameMorning = getStakeCouncilMeetingOverview(CONTAGEM_STAKE_ID, {
+    referenceDateIso: '2026-11-08T07:30:00',
+  });
+  assert.equal(overviewSameMorning.nextMeeting?.id, created.id);
+
+  // 4. Reunião cancelada continua classificada em canceledMeetings
+  cancelStakeCouncilMeeting(CONTAGEM_STAKE_ID, created.id);
+  const afterCancel = getStakeCouncilMeetingOverview(CONTAGEM_STAKE_ID);
+  assert.ok(afterCancel.canceledMeetings.some((m) => m.id === created.id));
+
+  deleteStakeCouncilMeeting(CONTAGEM_STAKE_ID, created.id);
+});
+
+

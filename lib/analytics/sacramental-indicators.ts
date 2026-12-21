@@ -1,6 +1,7 @@
 import { SacramentalMeetingRecord, Member, Hymn } from '../types';
 import { OFFICIAL_HYMNS } from '../data/hymns';
 import { getMemberAttendanceGroup } from '../utils';
+import { calculateMemberStatusAtDate, getMemberBaptismDate } from './member-status';
 
 export interface SpeakerParticipationItem {
   id: string;
@@ -11,6 +12,9 @@ export interface SpeakerParticipationItem {
   member?: Member;
   theme?: string;
   type: 'mensagem' | 'testemunho';
+  isYouth: boolean;
+  isNewConvert: boolean;
+  organization?: string;
 }
 
 export interface PrayerParticipationItem {
@@ -21,6 +25,9 @@ export interface PrayerParticipationItem {
   personId?: string;
   member?: Member;
   slot: 'Abertura' | 'Encerramento';
+  isYouth: boolean;
+  isNewConvert: boolean;
+  organization?: string;
 }
 
 export interface SuggestedMemberItem {
@@ -109,7 +116,7 @@ function getPersonKey(personId?: string, name?: string): string {
 /**
  * Verifica se o membro é jovem (12-17 ou organização Moças/Rapazes)
  */
-function isMemberYouth(member?: Member): boolean {
+export function isMemberYouth(member?: Member): boolean {
   if (!member) return false;
   const group = getMemberAttendanceGroup(member);
   if (group === 'Moças' || group === 'Quóruns do Sacerdócio Aarônico') return true;
@@ -120,21 +127,12 @@ function isMemberYouth(member?: Member): boolean {
 /**
  * Verifica se o membro é recém-converso (menos de 1 ano de batismo ou status novo_membro)
  */
-function isMemberNewConvert(member?: Member, referenceDateStr?: string): boolean {
+export function isMemberNewConvert(member?: Member, referenceDateStr?: string): boolean {
   if (!member) return false;
-  if (member.memberStatus === 'novo_membro') return true;
-  if (member.baptismDate) {
-    try {
-      const bDate = new Date(member.baptismDate);
-      const refDate = referenceDateStr ? new Date(referenceDateStr) : new Date();
-      const diffMs = refDate.getTime() - bDate.getTime();
-      const diffDays = diffMs / (1000 * 60 * 60 * 24);
-      return diffDays >= 0 && diffDays <= 365;
-    } catch {
-      return false;
-    }
+  if (getMemberBaptismDate(member)) {
+    return calculateMemberStatusAtDate(member, referenceDateStr || new Date()) === 'novo_membro';
   }
-  return false;
+  return member.memberStatus === 'novo_membro';
 }
 
 /**
@@ -190,7 +188,7 @@ export function calculateParticipationAnalytics(
         if (!msg.person || !msg.person.trim()) return;
         const mem = findMember(msg.personId, msg.person);
         const displayName = mem?.fullName || msg.person.trim();
-        const key = getPersonKey(msg.personId, displayName);
+        const key = getPersonKey(msg.personId || mem?.id, displayName);
 
         speakerKeys.add(key);
         allParticipantKeys.add(key);
@@ -204,6 +202,9 @@ export function calculateParticipationAnalytics(
           member: mem,
           theme: msg.theme,
           type: msg.type || 'mensagem',
+          isYouth: isMemberYouth(mem),
+          isNewConvert: isMemberNewConvert(mem, ata.date),
+          organization: mem ? getMemberAttendanceGroup(mem) : undefined,
         });
 
         const current = participantsMap.get(key) || {
@@ -224,7 +225,7 @@ export function calculateParticipationAnalytics(
     if (ata.openingPrayer && ata.openingPrayer.trim()) {
       const mem = findMember(ata.openingPrayerId, ata.openingPrayer);
       const displayName = mem?.fullName || ata.openingPrayer.trim();
-      const key = getPersonKey(ata.openingPrayerId, displayName);
+      const key = getPersonKey(ata.openingPrayerId || mem?.id, displayName);
 
       prayerKeys.add(key);
       allParticipantKeys.add(key);
@@ -237,6 +238,9 @@ export function calculateParticipationAnalytics(
         personId: ata.openingPrayerId || mem?.id,
         member: mem,
         slot: 'Abertura',
+        isYouth: isMemberYouth(mem),
+        isNewConvert: isMemberNewConvert(mem, ata.date),
+        organization: mem ? getMemberAttendanceGroup(mem) : undefined,
       });
 
       const current = participantsMap.get(key) || {
@@ -256,7 +260,7 @@ export function calculateParticipationAnalytics(
     if (ata.closingPrayer && ata.closingPrayer.trim()) {
       const mem = findMember(ata.closingPrayerId, ata.closingPrayer);
       const displayName = mem?.fullName || ata.closingPrayer.trim();
-      const key = getPersonKey(ata.closingPrayerId, displayName);
+      const key = getPersonKey(ata.closingPrayerId || mem?.id, displayName);
 
       prayerKeys.add(key);
       allParticipantKeys.add(key);
@@ -269,6 +273,9 @@ export function calculateParticipationAnalytics(
         personId: ata.closingPrayerId || mem?.id,
         member: mem,
         slot: 'Encerramento',
+        isYouth: isMemberYouth(mem),
+        isNewConvert: isMemberNewConvert(mem, ata.date),
+        organization: mem ? getMemberAttendanceGroup(mem) : undefined,
       });
 
       const current = participantsMap.get(key) || {
@@ -524,5 +531,111 @@ export function calculateHymnsAnalytics(
     ranking,
     meetingHistory,
     unsungHymns,
+  };
+}
+
+export interface MemberLastSacramentalParticipationItem {
+  ataId: string;
+  date: string;
+  detail?: string;
+}
+
+export interface MemberLastSacramentalParticipation {
+  lastPrayer: MemberLastSacramentalParticipationItem | null;
+  lastSpeech: MemberLastSacramentalParticipationItem | null;
+  hasAnyParticipation: boolean;
+}
+
+function normalizeSacramentalPersonName(name?: string | null): string {
+  return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function matchesSacramentalMember(
+  memberId: string,
+  normalizedMemberName: string,
+  personId?: string,
+  personName?: string
+): boolean {
+  const cleanId = (personId || '').trim();
+  if (cleanId) {
+    return cleanId === memberId;
+  }
+  if (!normalizedMemberName) return false;
+  return normalizeSacramentalPersonName(personName) === normalizedMemberName;
+}
+
+/**
+ * Calcula a data da última oração (abertura/encerramento) e do último discurso
+ * do membro com base nas atas sacramentais da unidade.
+ */
+export function getMemberLastSacramentalParticipation(
+  member: Pick<Member, 'id' | 'fullName'>,
+  atas: SacramentalMeetingRecord[]
+): MemberLastSacramentalParticipation {
+  const emptyResult: MemberLastSacramentalParticipation = {
+    lastPrayer: null,
+    lastSpeech: null,
+    hasAnyParticipation: false,
+  };
+
+  if (!member?.id || !Array.isArray(atas) || atas.length === 0) {
+    return emptyResult;
+  }
+
+  const normalizedMemberName = normalizeSacramentalPersonName(member.fullName);
+
+  const sortedAtas = [...atas]
+    .filter((ata) => Boolean(ata?.date && ata.date.trim()))
+    .sort((a, b) => {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) return dateCmp;
+      return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    });
+
+  let lastPrayer: MemberLastSacramentalParticipationItem | null = null;
+  let lastSpeech: MemberLastSacramentalParticipationItem | null = null;
+
+  for (const ata of sortedAtas) {
+    if (!lastPrayer) {
+      const matchedOpening =
+        ata.openingPrayer?.trim() &&
+        matchesSacramentalMember(member.id, normalizedMemberName, ata.openingPrayerId, ata.openingPrayer);
+      const matchedClosing =
+        ata.closingPrayer?.trim() &&
+        matchesSacramentalMember(member.id, normalizedMemberName, ata.closingPrayerId, ata.closingPrayer);
+
+      if (matchedClosing && matchedOpening) {
+        lastPrayer = { ataId: ata.id, date: ata.date, detail: 'Encerramento' };
+      } else if (matchedClosing) {
+        lastPrayer = { ataId: ata.id, date: ata.date, detail: 'Encerramento' };
+      } else if (matchedOpening) {
+        lastPrayer = { ataId: ata.id, date: ata.date, detail: 'Abertura' };
+      }
+    }
+
+    if (!lastSpeech && Array.isArray(ata.messages) && ata.messages.length > 0) {
+      const matchedSpeech = ata.messages.find(
+        (msg) =>
+          msg?.type !== 'testemunho' &&
+          Boolean(msg?.person && msg.person.trim()) &&
+          matchesSacramentalMember(member.id, normalizedMemberName, msg.personId, msg.person)
+      );
+
+      if (matchedSpeech) {
+        lastSpeech = {
+          ataId: ata.id,
+          date: ata.date,
+          detail: matchedSpeech.theme?.trim() || undefined,
+        };
+      }
+    }
+
+    if (lastPrayer && lastSpeech) break;
+  }
+
+  return {
+    lastPrayer,
+    lastSpeech,
+    hasAnyParticipation: Boolean(lastPrayer || lastSpeech),
   };
 }

@@ -659,6 +659,8 @@ export function AttendanceDialogs({
                 setPendingNavigationTarget(null);
                 if (target) {
                   router.push(target);
+                } else if (typeof window !== 'undefined' && window.history.state?.page === 'attendance_edit') {
+                  window.history.go(-2);
                 } else {
                   router.back();
                 }

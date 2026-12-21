@@ -17,3 +17,36 @@ docs/auditoria/screenshots/*-profile/
 docs/auditoria/screenshots/temp-chrome-profile/
 docs/auditoria/chrome-profile/
 .browser-profiles/
+.data/
+
+# Segredos, chaves e credenciais
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+.session-secret
+*serviceAccount*.json
+*credentials*.json
+
+# Backups, bancos locais, exports e artefatos gerados de teste/protótipo
+backups/
+exports/
+*.dump
+*.sqlite
+*.sqlite3
+*.db
+*.zip
+scratch/test_pdfs/
+scratch/test_excels/
+scratch/editorial_prototypes/
+
+# Capturas visuais de auditoria e saídas temporárias de build/teste
+docs/auditoria/**/screenshots/
+tsc_errors*.txt
+out/
+dist/
+.vercel/
+playwright-report/
+test-results/
+.playwright-mcp/

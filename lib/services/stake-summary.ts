@@ -4,6 +4,7 @@ import { requireActiveStake, listStakeOrganizations } from './stake-organization
 import { listStakeCallings } from './stake-callings';
 import { listStakeAssignments } from './stake-assignments';
 import { listStakeCouncilMeetings } from './stake-council';
+import { formatLocalDate } from '../utils/local-date';
 
 export type StakeSummaryStore = Pick<
   typeof db,
@@ -48,7 +49,7 @@ export function getStakeDashboardMetrics(
 
   let nextScheduledMeeting: StakeCouncilMeeting | undefined;
   if (scheduledMeetings.length > 0) {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = formatLocalDate(new Date());
     const upcoming = scheduledMeetings
       .filter(m => m.date >= todayIso)
       .sort((a, b) => a.date.localeCompare(b.date));

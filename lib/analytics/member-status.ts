@@ -1,4 +1,10 @@
-import { parseISO, isValid, differenceInMonths, format } from 'date-fns';
+import {
+  parseISO,
+  isValid,
+  differenceInMonths,
+  differenceInCalendarDays,
+  format,
+} from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Member } from '@/lib/types';
 
@@ -16,7 +22,7 @@ export type DerivedMemberStatus = 'amigo_da_igreja' | 'novo_membro' | 'membro';
  * Faz parse da data de batismo que pode vir como YYYY-MM-DD ou DD/MM/AAAA ou DD/MM
  * Retorna null se não houver ano para calcular a diferença de meses.
  */
-function parseBaptismDateForCalculations(dateStr?: string): Date | null {
+export function parseBaptismDateForCalculations(dateStr?: string): Date | null {
   if (!dateStr) return null;
   const raw = dateStr.trim();
   if (raw.includes('/')) {
@@ -192,4 +198,71 @@ export function getNewMemberDurationText(
     return `Novo membro${separator}há 1 mês`;
   }
   return `Novo membro${separator}há ${months} meses`;
+}
+
+/**
+ * Retorna a quantidade de dias transcorridos desde o batismo até a data de referência.
+ */
+export function getNewMemberTenureDays(
+  member: Partial<Member> | null | undefined,
+  referenceDate: string | Date = new Date()
+): number | null {
+  const bDateStr = getMemberBaptismDate(member);
+  if (!bDateStr) return null;
+
+  try {
+    const baptismDate = parseBaptismDateForCalculations(bDateStr);
+    if (!baptismDate) return null;
+
+    const ref = typeof referenceDate === 'string' ? parseISO(referenceDate) : referenceDate;
+    if (!isValid(ref)) return null;
+
+    const daysDiff = differenceInCalendarDays(ref, baptismDate);
+    return daysDiff >= 0 ? daysDiff : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Formata o tempo de membro para exibição na caixa "Membros Novos" (até 1 ano de batismo):
+ * - Menos de 1 mês: "Hoje", "1 dia", "20 dias"
+ * - De 1 a 11 meses: "1 mês", "10 meses"
+ * Retorna null se o membro tiver 1 ano ou mais (não for novo membro).
+ */
+export function formatNewMemberMembershipDuration(
+  member: Partial<Member> | null | undefined,
+  referenceDate: string | Date = new Date()
+): string | null {
+  if (calculateMemberStatusAtDate(member, referenceDate) !== 'novo_membro') {
+    return null;
+  }
+
+  const bDateStr = getMemberBaptismDate(member);
+  if (!bDateStr) return null;
+
+  try {
+    const baptismDate = parseBaptismDateForCalculations(bDateStr);
+    if (!baptismDate) return null;
+
+    const ref = typeof referenceDate === 'string' ? parseISO(referenceDate) : referenceDate;
+    if (!isValid(ref)) return null;
+
+    const monthsDiff = differenceInMonths(ref, baptismDate);
+    const daysDiff = Math.max(0, differenceInCalendarDays(ref, baptismDate));
+
+    if (monthsDiff <= 0) {
+      if (daysDiff === 0) return 'Hoje';
+      if (daysDiff === 1) return '1 dia';
+      return `${daysDiff} dias`;
+    }
+
+    if (monthsDiff === 1) {
+      return '1 mês';
+    }
+
+    return `${monthsDiff} meses`;
+  } catch {
+    return null;
+  }
 }

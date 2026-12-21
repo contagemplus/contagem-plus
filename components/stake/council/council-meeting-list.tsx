@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import {
+  AppAccordion,
   Card,
   EmptyState,
   MaterialSymbol,
@@ -11,9 +12,11 @@ import {
 import type { StakeCouncilMeeting, StakeCouncilMeetingStatus, Unit } from '@/lib/types';
 import { formatMeetingDateDisplay } from '@/lib/services/stake-summary';
 import { formatAnnouncementUnits, getDayOfWeekName } from '@/lib/services/stake-council';
+import { FormattedTextView } from './formatted-text-view';
 
 interface CouncilMeetingListProps {
   title: string;
+  hideHeader?: boolean;
   meetings: StakeCouncilMeeting[];
   emptyTitle?: string;
   emptyDescription?: string;
@@ -61,12 +64,14 @@ function HistoricalMeetingCard({
   meeting,
   canManage = false,
   onOpenMinute,
+  onComplete,
   attendeeNamesMap,
   units,
 }: {
   meeting: StakeCouncilMeeting;
   canManage?: boolean;
   onOpenMinute?: (meeting: StakeCouncilMeeting) => void;
+  onComplete?: (meeting: StakeCouncilMeeting) => void;
   attendeeNamesMap?: Record<string, string>;
   units?: Unit[];
 }) {
@@ -101,75 +106,79 @@ function HistoricalMeetingCard({
   const hasAttendees = Boolean(
     meeting.attendeeMemberIds && meeting.attendeeMemberIds.length > 0
   );
+  const hasAnnouncements = Boolean(
+    meeting.announcements && meeting.announcements.some((a) => a.trim())
+  );
+  const hasNotes = Boolean(meeting.notes?.trim());
 
   return (
-    <details className="group rounded-xl border border-outline-variant/30 overflow-hidden transition-all bg-surface-container-lowest">
-      {/* Cabeçalho do Card Expansível */}
-      <summary className="p-4 sm:p-5 cursor-pointer hover:bg-surface-container-low/40 transition flex items-start justify-between gap-3 list-none select-none [&::-webkit-details-marker]:hidden">
-        <div className="flex items-start gap-3 min-w-0 flex-1">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-management/10 text-management">
-            <MaterialSymbol name="history_edu" size={22} />
+    <AppAccordion
+      className="rounded-xl border border-outline-variant/30 bg-surface-container-lowest"
+      headerClassName="p-4 sm:p-5 items-start"
+      bodyClassName="p-4 sm:p-6 space-y-6 bg-surface-container-lowest border-t border-outline-variant/30"
+      leading={
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-management/10 text-management mt-0.5">
+          <MaterialSymbol name="history_edu" size={22} />
+        </span>
+      }
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-on-surface text-base">
+            {formatMeetingDateDisplay(meeting.date)}
+            {meeting.time ? ` · ${meeting.time}` : ''}
           </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-bold text-on-surface text-base">
-                {formatMeetingDateDisplay(meeting.date)}
-                {meeting.time ? ` · ${meeting.time}` : ''}
-              </h3>
-              <StatusChip label={formatLabel} variant={formatLabel === 'Online' ? 'info' : 'neutral'} />
-              <StatusChip label="Concluída" variant="success" />
-            </div>
-
-            <p className="text-xs text-on-surface-variant font-medium mt-0.5 uppercase tracking-wide">
-              {dayOfWeek}
-              {meeting.location ? ` · ${meeting.location}` : meeting.onlineUrl ? ' · Reunião Online' : ''}
-            </p>
-
-            {/* Badges de resumo rápido (oculta badges de campos sem itens) */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-on-surface-variant">
-              {topicsCount > 0 && (
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <MaterialSymbol name="format_list_bulleted" size={15} />
-                  {topicsLabel(topicsCount)}
-                </span>
-              )}
-              {attendeesCount > 0 && (
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <MaterialSymbol name="group" size={15} />
-                  {attendeesCount} {attendeesCount === 1 ? 'presente' : 'presentes'}
-                </span>
-              )}
-              {sustainedCount > 0 && (
-                <span className="inline-flex items-center gap-1 text-management font-semibold">
-                  <MaterialSymbol name="how_to_reg" size={15} />
-                  {sustainedCount} {sustainedCount === 1 ? 'apoio' : 'apoios'}
-                </span>
-              )}
-              {releasedCount > 0 && (
-                <span className="inline-flex items-center gap-1 text-on-surface-variant font-medium">
-                  <MaterialSymbol name="person_remove" size={15} />
-                  {releasedCount} {releasedCount === 1 ? 'desobrigação' : 'desobrigações'}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-management hidden sm:inline group-open:hidden">
-            Ver ata completa
+          <StatusChip label={formatLabel} variant={formatLabel === 'Online' ? 'info' : 'neutral'} />
+          {meeting.status === 'completed' ? (
+            <StatusChip label="Concluída" variant="success" />
+          ) : meeting.status === 'scheduled' ? (
+            <StatusChip label="Data transcorrida" variant="warning" />
+          ) : (
+            <StatusChip label="Cancelada" variant="error" />
+          )}
+        </span>
+      }
+      subtitle={
+        <span className="block space-y-2 mt-0.5">
+          <span className="block text-xs text-on-surface-variant font-medium uppercase tracking-wide">
+            {dayOfWeek}
+            {meeting.location ? ` · ${meeting.location}` : meeting.onlineUrl ? ' · Reunião Online' : ''}
           </span>
-          <span className="text-xs font-semibold text-management hidden sm:group-open:inline">
-            Recolher ata
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant">
+            {topicsCount > 0 && (
+              <span className="inline-flex items-center gap-1 font-medium">
+                <MaterialSymbol name="format_list_bulleted" size={15} />
+                {topicsLabel(topicsCount)}
+              </span>
+            )}
+            {attendeesCount > 0 && (
+              <span className="inline-flex items-center gap-1 font-medium">
+                <MaterialSymbol name="group" size={15} />
+                {attendeesCount} {attendeesCount === 1 ? 'presente' : 'presentes'}
+              </span>
+            )}
+            {sustainedCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-management font-semibold">
+                <MaterialSymbol name="how_to_reg" size={15} />
+                {sustainedCount} {sustainedCount === 1 ? 'apoio' : 'apoios'}
+              </span>
+            )}
+            {releasedCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-on-surface-variant font-medium">
+                <MaterialSymbol name="person_remove" size={15} />
+                {releasedCount} {releasedCount === 1 ? 'desobrigação' : 'desobrigações'}
+              </span>
+            )}
           </span>
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-container text-on-surface-variant transition-transform duration-200 group-open:rotate-180">
-            <MaterialSymbol name="expand_more" size={20} />
-          </span>
-        </div>
-      </summary>
-
+        </span>
+      }
+      badge={
+        <span className="text-xs font-semibold text-management hidden sm:inline">
+          Ata
+        </span>
+      }
+    >
       {/* Conteúdo Expansível da Reunião Concluída */}
-      <div className="border-t border-outline-variant/30 p-4 sm:p-6 space-y-6 bg-surface-container-lowest">
+      <div className="space-y-6">
         {/* 1. Liderança e Orações (oculto completamente se nada foi informado) */}
         {hasLeadershipOrPrayers && (
           <div className="space-y-2">
@@ -220,9 +229,10 @@ function HistoricalMeetingCard({
                 </p>
               )}
               {meeting.spiritualMessage && (
-                <p className="text-on-surface-variant whitespace-pre-wrap leading-relaxed">
-                  {meeting.spiritualMessage}
-                </p>
+                <FormattedTextView
+                  text={meeting.spiritualMessage}
+                  className="text-xs sm:text-sm text-on-surface-variant"
+                />
               )}
             </div>
           </div>
@@ -244,7 +254,7 @@ function HistoricalMeetingCard({
                     className="border border-outline-variant/30 rounded-xl p-3.5 sm:p-4 bg-surface-container-low space-y-2.5"
                   >
                     <div className="flex items-start gap-2">
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-management text-[11px] font-bold text-white mt-0.5">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-management text-[11px] font-bold text-on-primary mt-0.5">
                         {index + 1}
                       </span>
                       <h5 className="font-bold text-sm sm:text-base text-on-surface">
@@ -257,9 +267,10 @@ function HistoricalMeetingCard({
                         <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
                           Discussão realizada:
                         </span>
-                        <p className="text-xs sm:text-sm text-on-surface whitespace-pre-wrap leading-relaxed">
-                          {topic.discussion}
-                        </p>
+                        <FormattedTextView
+                          text={topic.discussion}
+                          className="text-xs sm:text-sm text-on-surface"
+                        />
                       </div>
                     )}
 
@@ -269,9 +280,10 @@ function HistoricalMeetingCard({
                           <MaterialSymbol name="flag" size={15} />
                           Direcionamento definido pelo conselho:
                         </span>
-                        <p className="text-xs sm:text-sm text-on-surface font-medium whitespace-pre-wrap leading-relaxed">
-                          {topic.direction}
-                        </p>
+                        <FormattedTextView
+                          text={topic.direction}
+                          className="text-xs sm:text-sm text-on-surface font-medium"
+                        />
                       </div>
                     )}
                   </div>
@@ -331,11 +343,11 @@ function HistoricalMeetingCard({
                               </span>
                             )}
                             {ann && (
-                              <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-medium">
-                                <MaterialSymbol name="campaign" size={13} className="text-management shrink-0" />
+                              <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-md bg-warning-container text-on-warning-container border border-warning-border font-medium shadow-2xs">
+                                <MaterialSymbol name="campaign" size={13} className="text-on-warning-container shrink-0" />
                                 <span>
                                   {ann.prefix}
-                                  <strong className="text-on-surface">{ann.body}</strong>
+                                  <strong className="font-bold text-on-warning-container">{ann.body}</strong>
                                 </span>
                               </span>
                             )}
@@ -374,11 +386,11 @@ function HistoricalMeetingCard({
                                 : 'Estaca'}
                             </span>
                             {ann && (
-                              <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-300 font-medium">
-                                <MaterialSymbol name="campaign" size={13} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                              <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-md bg-warning-container text-on-warning-container border border-warning-border font-medium shadow-2xs">
+                                <MaterialSymbol name="campaign" size={13} className="text-on-warning-container shrink-0" />
                                 <span>
                                   {ann.prefix}
-                                  <strong className="text-on-surface">{ann.body}</strong>
+                                  <strong className="font-bold text-on-warning-container">{ann.body}</strong>
                                 </span>
                               </span>
                             )}
@@ -408,7 +420,7 @@ function HistoricalMeetingCard({
                     key={`attendee-${i}`}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-surface-container-low text-on-surface border border-outline-variant/30"
                   >
-                    <MaterialSymbol name="check_circle" size={14} className="text-success" />
+                    <MaterialSymbol name="check_circle" size={14} className="text-on-success-container" />
                     {resolvedName}
                   </span>
                 );
@@ -417,21 +429,68 @@ function HistoricalMeetingCard({
           </div>
         )}
 
-        {/* 6. Ações do histórico: somente para líderes com permissão */}
-        {onOpenMinute && (
-          <div className="pt-3 border-t border-outline-variant/30 flex justify-end">
-            <TextButton onClick={() => onOpenMinute(meeting)}>
-              {canManage ? 'Editar ata desta reunião' : 'Ver ata completa'}
-            </TextButton>
+        {/* 6. Anúncios e Notas (somente quando preenchidos) */}
+        {hasAnnouncements && (
+          <div className="space-y-2 pt-1">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
+              <MaterialSymbol name="campaign" size={16} />
+              Anúncios da Estaca
+            </h4>
+            <div className="bg-surface-container-low p-3.5 rounded-xl space-y-2">
+              {meeting.announcements!.filter((a) => a.trim()).map((item, idx) => (
+                <FormattedTextView
+                  key={`hist-ann-${idx}`}
+                  text={item}
+                  className="text-xs sm:text-sm text-on-surface"
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {hasNotes && (
+          <div className="space-y-2 pt-1">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-management flex items-center gap-1.5">
+              <MaterialSymbol name="notes" size={16} />
+              Anotações gerais
+            </h4>
+            <div className="bg-surface-container-low p-3.5 rounded-xl">
+              <FormattedTextView
+                text={meeting.notes}
+                className="text-xs sm:text-sm text-on-surface-variant"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* 7. Ações do histórico */}
+        {(onOpenMinute || (canManage && meeting.status === 'scheduled' && onComplete)) && (
+          <div className="pt-3 border-t border-outline-variant/30 flex flex-wrap items-center justify-end gap-2">
+            {canManage && meeting.status === 'scheduled' && onComplete && (
+              <TextButton
+                className="min-h-[40px] text-on-success-container"
+                onClick={() => onComplete(meeting)}
+              >
+                Finalizar reunião
+              </TextButton>
+            )}
+            {onOpenMinute && (
+              <TextButton className="min-h-[40px]" onClick={() => onOpenMinute(meeting)}>
+                {meeting.status === 'scheduled'
+                  ? canManage ? 'Preencher ata pendente' : 'Ver ata'
+                  : canManage ? 'Editar ata desta reunião' : 'Ver ata completa'}
+              </TextButton>
+            )}
           </div>
         )}
       </div>
-    </details>
+    </AppAccordion>
   );
 }
 
 export function CouncilMeetingList({
   title,
+  hideHeader = false,
   meetings,
   emptyTitle = 'Nenhuma reunião encontrada',
   emptyDescription = 'Não há reuniões nesta categoria.',
@@ -448,24 +507,27 @@ export function CouncilMeetingList({
 
   return (
     <section aria-label={title} className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-on-surface">{title}</h2>
-        <span className="text-xs text-on-surface-variant">{meetings.length}</span>
-      </div>
+      {!hideHeader && (
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-on-surface">{title}</h2>
+          <span className="text-xs text-on-surface-variant">{meetings.length}</span>
+        </div>
+      )}
 
       {meetings.length === 0 ? (
         <EmptyState icon="event_busy" title={emptyTitle} description={emptyDescription} />
       ) : (
         <div className="space-y-3">
           {meetings.map(meeting => {
-            // Se for lista de histórico (reuniões concluídas), usa o card expansível detalhado
-            if (isHistoryList && meeting.status === 'completed') {
+            // Na lista de histórico, usa o card expansível detalhado (concluídas, transcorridas e canceladas)
+            if (isHistoryList) {
               return (
                 <HistoricalMeetingCard
                   key={meeting.id}
                   meeting={meeting}
                   canManage={canManage}
                   onOpenMinute={onOpenMinute}
+                  onComplete={onComplete}
                   attendeeNamesMap={attendeeNamesMap}
                   units={units}
                 />
@@ -525,13 +587,13 @@ export function CouncilMeetingList({
                 )}
 
                 {operational && canManage && meeting.status === 'scheduled' && (
-                  <div className="flex flex-wrap justify-end gap-1 border-t border-outline-variant/20 pt-2">
-                    <TextButton onClick={() => onEdit?.(meeting)}>Editar</TextButton>
+                  <div className="flex flex-wrap justify-end gap-1.5 border-t border-outline-variant/20 pt-2">
+                    <TextButton className="min-h-[40px]" onClick={() => onEdit?.(meeting)}>Editar</TextButton>
                     {onOpenMinute && (
-                      <TextButton onClick={() => onOpenMinute(meeting)}>Preencher ata</TextButton>
+                      <TextButton className="min-h-[40px]" onClick={() => onOpenMinute(meeting)}>Preencher ata</TextButton>
                     )}
-                    <TextButton onClick={() => onComplete?.(meeting)}>Finalizar</TextButton>
-                    <TextButton className="text-error" onClick={() => onCancel?.(meeting)}>
+                    <TextButton className="min-h-[40px]" onClick={() => onComplete?.(meeting)}>Finalizar</TextButton>
+                    <TextButton className="min-h-[40px] text-error" onClick={() => onCancel?.(meeting)}>
                       Cancelar reunião
                     </TextButton>
                   </div>

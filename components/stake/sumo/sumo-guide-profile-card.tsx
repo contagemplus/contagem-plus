@@ -7,7 +7,7 @@ export function SumoGuideProfileCard({ memberId }: { memberId: string }) {
       <p className="text-sm">
         Consulte as orientações relacionadas às suas mordomias e responsabilidades.
       </p>
-      <Link href={`/estaca/sumo/guia-atuacao?member=${memberId}`}>
+      <Link href={`/estaca/sumo/mordomias?member=${memberId}`}>
         Abrir Guia
       </Link>
     </section>

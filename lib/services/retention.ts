@@ -31,7 +31,7 @@ export interface RetentionResults {
 }
 
 /**
- * Lógica Avançada de Retenção Pastoral:
+ * Lógica Avançada de Retenção e Acompanhamento:
  * - Filtro Base: APENAS membros atualmente na lista de frequência (participatesInAttendance === true).
  * - Analisa apenas reuniões elegíveis concluídas (linha do tempo individual por membro).
  * - Regra "Sem presença": Membros com 4 ou mais reuniões elegíveis consecutivas mais recentes sem presença.

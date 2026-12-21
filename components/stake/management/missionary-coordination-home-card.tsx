@@ -22,6 +22,8 @@ export function MissionaryCoordinationHomeCard({ stakeId }: MissionaryCoordinati
   const month = now.getMonth() + 1;
 
   const dashboard = getMissionaryCoordinationMonthlyDashboard(stakeId, year, month);
+  const firstWeek = dashboard.weeks[0];
+  const lastWeek = dashboard.weeks[dashboard.weeks.length - 1];
 
   const handleCopyMonthSummary = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -76,7 +78,7 @@ export function MissionaryCoordinationHomeCard({ stakeId }: MissionaryCoordinati
             <button
               type="button"
               onClick={handleCopyMonthSummary}
-              title="Copiar acompanhamento das 4 semanas para WhatsApp"
+              title="Copiar acompanhamento para WhatsApp"
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border transition shadow-2xs active:scale-95 cursor-pointer ${
                 copied
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -93,39 +95,66 @@ export function MissionaryCoordinationHomeCard({ stakeId }: MissionaryCoordinati
           </div>
         </div>
 
-        {/* Tabela de Acompanhamento Mensal: 4 Semanas */}
+        {/* Tabela de Acompanhamento Mensal: Dinâmica (4, 5 ou 6 Semanas) */}
         {dashboard.units.length > 0 ? (
-          <div className="w-full overflow-x-auto">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="border-b border-outline-variant/20 text-on-surface-variant text-[11px] sm:text-xs">
-                  <th className="py-2 pr-2 text-left font-semibold">Unidade</th>
-                  <th className="py-2 px-1 text-center font-bold w-10 sm:w-14">1</th>
-                  <th className="py-2 px-1 text-center font-bold w-10 sm:w-14">2</th>
-                  <th className="py-2 px-1 text-center font-bold w-10 sm:w-14">3</th>
-                  <th className="py-2 px-1 text-center font-bold w-10 sm:w-14">4</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/10">
-                {dashboard.units.map(unit => (
-                  <tr
-                    key={unit.unitId}
-                    className="hover:bg-surface-container-low/40 transition-colors"
-                  >
-                    <td className="py-2.5 pr-2 font-medium text-on-surface truncate max-w-[140px] sm:max-w-none">
-                      {unit.unitName}
-                    </td>
-                    {(['week1', 'week2', 'week3', 'week4'] as const).map(w => (
-                      <td key={w} className="py-2.5 px-1 text-center">
-                        <div className="flex justify-center items-center">
-                          <MissionaryStatusIndicator status={unit[w]} size="sm" />
-                        </div>
-                      </td>
+          <div className="space-y-2">
+            <div className="w-full overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-outline-variant/20 text-on-surface-variant text-[11px] sm:text-xs">
+                    <th className="py-2 pr-2 text-left font-semibold">Unidade</th>
+                    {dashboard.weeks.map(w => (
+                      <th
+                        key={w.weekNumber}
+                        className="py-2 px-1 text-center font-bold w-9 sm:w-12"
+                        title={w.label}
+                      >
+                        {w.weekNumber}
+                      </th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/10">
+                  {dashboard.units.map(unit => (
+                    <tr
+                      key={unit.unitId}
+                      className="hover:bg-surface-container-low/40 transition-colors"
+                    >
+                      <td className="py-2.5 pr-2 font-medium text-on-surface truncate max-w-[140px] sm:max-w-none">
+                        {unit.unitName}
+                      </td>
+                      {dashboard.weeks.map(w => {
+                        const status =
+                          unit.weekStatuses?.[w.weekNumber] ||
+                          (unit as any)[`week${w.weekNumber}`] ||
+                          'not_informed';
+                        return (
+                          <td key={w.weekNumber} className="py-2.5 px-1 text-center">
+                            <div className="flex justify-center items-center">
+                              <MissionaryStatusIndicator status={status} size="sm" />
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Informação do período no card inicial: Apenas 1ª e última semana do mês */}
+            {firstWeek && (
+              <div className="pt-2 border-t border-outline-variant/15 text-[11px] text-on-surface-variant flex items-center justify-between gap-2 flex-wrap">
+                <span className="inline-block whitespace-nowrap">
+                  <strong className="font-semibold text-on-surface">1ª semana:</strong> {firstWeek.compactLabel}
+                </span>
+                {lastWeek && lastWeek.weekNumber !== firstWeek.weekNumber && (
+                  <span className="inline-block whitespace-nowrap">
+                    <strong className="font-semibold text-on-surface">Última semana ({lastWeek.weekNumber}ª):</strong> {lastWeek.compactLabel}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <p className="text-xs text-on-surface-variant italic py-2">
@@ -133,7 +162,7 @@ export function MissionaryCoordinationHomeCard({ stakeId }: MissionaryCoordinati
           </p>
         )}
 
-        {/* Rodapé informativo com Legenda */}
+        {/* Rodapé informativo com Legenda de status */}
         <div className="pt-2 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-on-surface-variant">
             <span className="inline-flex items-center gap-1.5">
@@ -145,12 +174,13 @@ export function MissionaryCoordinationHomeCard({ stakeId }: MissionaryCoordinati
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-surface-container-high border border-outline-variant/60 inline-block" /> Não informado
             </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-surface-container border border-outline-variant/40 inline-flex items-center justify-center text-[9px] text-on-surface-variant/70 leading-none">
+                -
+              </span>
+              Não aplicável
+            </span>
           </div>
-          <MaterialSymbol
-            name="arrow_forward"
-            size={16}
-            className="text-management group-hover:translate-x-1 transition-transform self-end sm:self-center shrink-0"
-          />
         </div>
       </Card>
     </Link>

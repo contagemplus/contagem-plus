@@ -1,45 +1,68 @@
-"use client";
+'use client';
 
-import React, { useState, useEffect, useId } from "react";
-import { useParams } from "next/navigation";
-import Link from "next/link";
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import {
   Input,
-  PrimaryButton,
   MaterialSymbol,
+  MatrixLoader,
+  PrimaryButton,
+  ShimmerText,
+  StatusChip,
+  StepTransition,
   toast,
-} from "@/components/design-system";
+} from '@/components/design-system';
+import { useAuth } from '@/components/auth-provider';
+import { LoginHeroPanel } from '@/components/auth/LoginHeroPanel';
+import { useMobileKeyboardScroll } from '@/lib/hooks/useMobileKeyboardScroll';
 import {
   getPasswordResetByToken,
   resetAccountPassword,
-} from "@/lib/services/account-management";
-import { UserAccount, PasswordResetToken } from "@/lib/types";
+} from '@/lib/services/account-management';
+import { PasswordResetToken, UserAccount } from '@/lib/types';
+
+type InvalidField = 'password' | 'confirmPassword' | null;
 
 export default function RedefinirSenhaPage() {
   const params = useParams();
-  const token = typeof params.token === "string" ? params.token : "";
+  const token = typeof params.token === 'string' ? params.token : '';
+  const { logout } = useAuth();
 
   const [isLoading, setIsLoading] = useState(true);
   const [resetData, setResetData] = useState<{
     resetToken: PasswordResetToken;
     account: UserAccount;
   } | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string>("");
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isNotFoundError, setIsNotFoundError] = useState(false);
 
-  // Formulário
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [invalidField, setInvalidField] = useState<InvalidField>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
   const passwordInputId = useId();
   const confirmPasswordInputId = useId();
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+  const confirmPasswordInputRef = useRef<HTMLInputElement>(null);
+
+  const { containerStyle, handleFieldFocus, handleFieldBlur } = useMobileKeyboardScroll();
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.removeAttribute('data-theme');
+    }
+  }, []);
 
   useEffect(() => {
     if (!token) {
-      setErrorMessage("Token de recuperação não fornecido.");
+      setErrorMessage('Token de recuperação não fornecido.');
+      setIsNotFoundError(true);
       setIsLoading(false);
       return;
     }
@@ -47,346 +70,436 @@ export default function RedefinirSenhaPage() {
     try {
       const result = getPasswordResetByToken(token);
       if (!result) {
-        setErrorMessage("Link de recuperação não encontrado ou inválido.");
+        setErrorMessage('Link de recuperação não encontrado ou inválido.');
+        setIsNotFoundError(true);
+      } else if (result.account.status === 'inactive') {
+        setErrorMessage('Esta conta está desativada pela liderança da Estaca.');
+        setIsNotFoundError(false);
+      } else if (result.resetToken.status === 'Utilizado') {
+        setErrorMessage(
+          'Este link de recuperação já foi utilizado para redefinir a senha e foi desativado por segurança.'
+        );
+        setIsNotFoundError(false);
+      } else if (result.resetToken.status === 'Expirado') {
+        setErrorMessage(
+          'Este link de recuperação expirou (o prazo de 30 minutos foi excedido). Solicite um novo link à liderança da Presidência da Estaca.'
+        );
+        setIsNotFoundError(false);
       } else {
-        if (result.resetToken.status === "Utilizado") {
-          setErrorMessage("Este link de recuperação já foi utilizado para redefinir a senha e foi desativado por segurança.");
-        } else if (result.resetToken.status === "Expirado") {
-          setErrorMessage("Este link de recuperação expirou (o prazo de 30 minutos foi excedido). Solicite um novo link à liderança.");
-        } else {
-          setResetData(result);
-        }
+        setResetData(result);
+        setIsNotFoundError(false);
       }
     } catch {
-      setErrorMessage("Ocorreu um erro ao validar o link de recuperação.");
+      setErrorMessage('Ocorreu um erro ao validar o link de recuperação.');
+      setIsNotFoundError(false);
     } finally {
       setIsLoading(false);
     }
   }, [token]);
 
+  const expiresAtFormatted = useMemo(() => {
+    if (!resetData?.resetToken.expiresAt) return '';
+    return new Date(resetData.resetToken.expiresAt).toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }, [resetData]);
+
+  const failValidation = (field: InvalidField, message: string) => {
+    setFormError(message);
+    setInvalidField(field);
+    toast.error(message);
+
+    if (field === 'password') {
+      passwordInputRef.current?.focus();
+    } else if (field === 'confirmPassword') {
+      confirmPasswordInputRef.current?.focus();
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
+    setInvalidField(null);
 
-    if (!password) {
-      toast.error("Por favor, digite sua nova senha.");
+    const trimmedPassword = password.trim();
+    const trimmedConfirm = confirmPassword.trim();
+
+    if (!trimmedPassword) {
+      failValidation('password', 'Por favor, digite sua nova senha.');
       return;
     }
 
-    if (password.length < 6) {
-      toast.error("A senha deve conter no mínimo 6 caracteres.");
+    if (trimmedPassword.length < 6) {
+      failValidation('password', 'A senha deve conter no mínimo 6 caracteres.');
       return;
     }
 
-    if (password !== confirmPassword) {
-      toast.error("As senhas digitadas não coincidem.");
+    if (trimmedPassword !== trimmedConfirm) {
+      failValidation('confirmPassword', 'As senhas digitadas não coincidem.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      resetAccountPassword(token, password);
+      resetAccountPassword(token, trimmedPassword);
+
+      if (typeof window !== 'undefined' && resetData?.account.username) {
+        try {
+          localStorage.setItem('contagem_last_login_unit', resetData.account.username);
+        } catch {
+          // Ignora erro de localStorage
+        }
+      }
+
       setIsSuccess(true);
-      toast.success("Senha redefinida com sucesso!");
+      toast.success('Senha redefinida com sucesso!');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Erro ao redefinir senha.";
+      const msg = err instanceof Error ? err.message : 'Erro ao redefinir senha.';
+      setFormError(msg);
       toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const handleGoToLogin = () => {
+    logout();
+    if (typeof window !== 'undefined') {
+      window.location.assign('/login');
+    }
+  };
+
+  const stepKey = isLoading
+    ? 'loading'
+    : errorMessage
+      ? 'error'
+      : isSuccess
+        ? 'success'
+        : 'form';
+
+  const trimmedPasswordLength = password.trim().length;
+  const passwordsMatch =
+    trimmedPasswordLength > 0 && password.trim() === confirmPassword.trim();
+
+  const displayEmail =
+    resetData?.resetToken.email && resetData.resetToken.email !== 'Não informado'
+      ? resetData.resetToken.email
+      : 'Não informado no cadastro';
+
   return (
-    <main className="min-h-screen bg-slate-100/80 dark:bg-background flex flex-col items-center justify-center p-3 sm:p-4 md:p-6">
-      <div className="w-full max-w-md md:max-w-4xl bg-surface rounded-2xl sm:rounded-3xl shadow-xl border border-outline-variant/30 overflow-hidden flex flex-col md:flex-row transition-all duration-300">
-        
-        {/* ========================================================================= */}
-        {/* BANNER INSTITUCIONAL ESQUERDO                                             */}
-        {/* ========================================================================= */}
-        <div className="relative w-full md:w-5/12 bg-gradient-to-br from-[#01575a] via-[#026c70] to-[#003638] text-white p-6 sm:p-8 md:p-10 flex flex-col justify-between overflow-hidden">
-          <div className="absolute -top-16 -right-16 w-56 h-56 rounded-full bg-white/10 blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-16 -left-16 w-56 h-56 rounded-full bg-teal-400/15 blur-3xl pointer-events-none" />
+    <main
+      data-theme="app"
+      className="min-h-[100dvh] w-full bg-surface flex flex-col lg:flex-row"
+    >
+      <LoginHeroPanel
+        badge="Redefinição de Senha"
+        headline="Defina sua nova senha de acesso."
+        subtitle="Este link é individual, temporário e será desativado imediatamente após o uso."
+        quote="Guardai meus mandamentos e prosperareis na terra."
+        quoteReference="Mosias 2:22"
+      />
 
-          {/* Logo e cabeçalho do Banner */}
-          <div className="relative z-10 space-y-6">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center p-1.5 shadow-sm">
-                <svg
-                  width="100%"
-                  height="100%"
-                  viewBox="0 0 1254 1254"
-                  version="1.1"
-                  xmlns="http://www.w3.org/2000/svg"
-                  style={{
-                    fillRule: "evenodd",
-                    clipRule: "evenodd",
-                    strokeLinejoin: "round",
-                    strokeMiterlimit: 2,
-                  }}
-                >
-                  <g>
-                    <g id="Fundo" transform="matrix(1.224609,0,0,1.224609,0,0)">
-                      <path
-                        d="M1023.999,217.5L1023.999,1023.999C1021.76,1024.745 1021.69,1023.999 994.5,1023.999L-0,1023.999C-1.061,1022.939 0,1021 0,1019.5L0,719.5C0.542,719.447 1.074,719.788 1.616,719.735C3.036,719.597 46.332,685.8 190.236,584.119C199.373,577.663 295.084,510.036 304.239,503.128C311.496,497.652 421.965,418.368 432.213,411.013C462.467,389.299 491.065,367.82 496.141,364.007C595.534,289.353 673.798,228.258 690.209,216.108C694.516,212.919 694.248,212.627 743.412,175.398C751.998,168.897 752.212,168.98 753.455,166.233L754.462,166.256C757.08,166.162 756.945,166.64 759.578,167.113C761.816,167.515 779.409,170.678 787.534,172.307C829.987,180.818 879.756,190.039 900.564,194.19C929.512,199.964 956.689,205.171 961.573,206.106C1018.95,217.1 1018.938,217.099 1023.999,217.5Z"
-                        fill="rgb(1,109,112)"
-                      />
-                      <path
-                        d="M-0,719.5L0,391.5C2.408,390.828 228.431,297.121 266.432,282.318C269.603,281.083 331.279,255.858 388.303,233.069C464.122,202.769 463.825,202.167 539.687,171.967C545.692,169.576 612.236,143.085 614.48,141.429C614.838,141.164 615.152,140.841 615.51,140.576C617.325,140.218 617.905,140.638 621.382,139.078C621.873,139.547 621.975,140.332 622.466,140.801C623.004,141.316 631.725,142.872 632.537,143.017C637.578,143.916 658.217,147.597 695.463,154.714C748.918,164.927 748.98,164.7 753.455,166.233C752.212,168.98 751.998,168.897 743.412,175.398C694.248,212.627 694.516,212.919 690.209,216.108C673.798,228.258 595.534,289.353 496.141,364.007C491.065,367.82 462.467,389.299 432.213,411.013C421.965,418.368 311.496,497.652 304.239,503.128C295.084,510.036 199.373,577.663 190.236,584.119C46.332,685.8 3.036,719.597 1.616,719.735C1.074,719.788 0.542,719.447 -0,719.5Z"
-                        fill="rgb(1,122,124)"
-                      />
-                      <path
-                        d="M0,391.5L0,17.5C8.617,18.453 284.983,73.31 314.517,79.428C589.264,136.344 589.609,134.565 613.488,139.564C614.162,139.901 614.836,140.238 615.51,140.576C615.152,140.841 614.838,141.164 614.48,141.429C612.236,143.085 545.692,169.576 539.687,171.967C463.825,202.167 464.122,202.769 388.303,233.069C331.279,255.858 269.603,281.083 266.432,282.318C228.431,297.121 2.408,390.828 0,391.5Z"
-                        fill="rgb(4,143,143)"
-                      />
-                      <path
-                        d="M966.5,0C962.877,3.687 962.203,2.459 957.455,4.392C885.292,33.775 884.752,32.312 812.605,61.752C795.558,68.708 628.245,134.967 621.382,139.078C617.905,140.638 617.325,140.218 615.51,140.576C614.836,140.238 614.162,139.901 613.488,139.564C589.609,134.565 589.264,136.344 314.517,79.428C284.983,73.31 8.617,18.453 0,17.5L0,0C1.364,-0.758 1.492,0 19.5,0L966.5,0Z"
-                        fill="rgb(26,164,160)"
-                      />
-                      <path
-                        d="M971.5,0L1023.999,0C1024.756,1.364 1023.999,1.492 1023.999,19.5L1023.999,217.5C1018.938,217.099 1018.95,217.1 961.573,206.106C956.689,205.171 929.512,199.964 900.564,194.19C879.756,190.039 829.987,180.818 787.534,172.307C779.409,170.678 761.816,167.515 759.578,167.113C756.945,166.64 757.08,166.162 754.462,166.256C755.494,165.547 755.3,165.314 756.5,164.855C757.077,164.634 756.937,164.516 757.5,164.286C758.309,163.956 796.971,134.002 800.39,131.353C826.227,111.335 861.087,83.78 927.591,33.625C964.34,5.91 964.17,5.713 967.513,3.517C970.748,1.392 970.419,1.048 971.5,0Z"
-                        fill="rgb(2,128,130)"
-                      />
-                    </g>
-                  </g>
-                </svg>
+      <section
+        style={containerStyle}
+        className="relative z-10 flex-1 bg-surface rounded-t-[28px] -mt-7 px-5 pt-7 pb-8 sm:px-8 sm:pt-9 shadow-[0_-10px_30px_rgba(7,25,26,0.22)] lg:mt-0 lg:rounded-none lg:shadow-none lg:flex lg:items-center lg:justify-center lg:px-12 lg:py-12 transition-[padding] duration-200"
+      >
+        <div className="w-full max-w-[400px] mx-auto">
+          <StepTransition stepKey={stepKey} direction="forward">
+            {isLoading ? (
+              <div className="py-16 flex flex-col items-center justify-center text-center gap-3">
+                <MatrixLoader variant="scan" size="md" className="text-primary" label="Validando link" />
+                <ShimmerText className="text-sm font-medium">
+                  Validando link de recuperação...
+                </ShimmerText>
               </div>
+            ) : errorMessage ? (
+              <div className="space-y-5 py-4 text-center">
+                <div className="w-14 h-14 rounded-full bg-warning-container text-on-warning-container mx-auto flex items-center justify-center">
+                  <MaterialSymbol name="warning" size={30} />
+                </div>
+                <div className="space-y-2">
+                  <h1 className="text-2xl font-bold text-on-surface tracking-tight">
+                    Link indisponível
+                  </h1>
+                  <p className="text-sm text-on-surface-variant leading-relaxed">
+                    {errorMessage}
+                  </p>
+                </div>
+
+                {isNotFoundError && (
+                  <div className="rounded-xl border border-info-border/70 bg-info-container/45 p-3.5 text-left text-xs text-on-surface-variant leading-relaxed">
+                    <strong className="text-on-info-container block mb-1">
+                      Nota sobre acesso local
+                    </strong>
+                    Como o aplicativo ainda opera com armazenamento local, links gerados em outro navegador ou dispositivo não ficam disponíveis aqui. Caso precise, solicite um novo link a um líder da Presidência da Estaca.
+                  </div>
+                )}
+
+                <div className="pt-2">
+                  <Link href="/login">
+                    <PrimaryButton className="w-full h-12 rounded-xl text-base font-semibold cursor-pointer">
+                      Ir para a tela de login
+                    </PrimaryButton>
+                  </Link>
+                </div>
+              </div>
+            ) : isSuccess ? (
+              <div className="space-y-5 py-4 text-center">
+                <div className="w-16 h-16 rounded-full bg-success-container text-on-success-container mx-auto flex items-center justify-center">
+                  <MaterialSymbol name="check_circle" size={36} />
+                </div>
+
+                <div className="space-y-1.5">
+                  <h1 className="text-2xl font-bold text-on-surface tracking-tight">
+                    Senha redefinida com sucesso
+                  </h1>
+                  <p className="text-sm text-on-surface-variant leading-relaxed">
+                    Sua nova senha foi salva. Você já pode entrar no Contagem+.
+                  </p>
+                </div>
+
+                <div className="p-4 bg-surface-container-low rounded-2xl border border-outline-variant/40 text-xs text-on-surface-variant text-left space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">Usuário (login)</span>
+                    <strong className="font-mono text-on-surface text-sm">
+                      {resetData?.account.username}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/25">
+                    <span className="font-medium shrink-0">E-mail</span>
+                    <strong className="text-on-surface truncate">{displayEmail}</strong>
+                  </div>
+                </div>
+
+                <div className="pt-1">
+                  <PrimaryButton
+                    type="button"
+                    onClick={handleGoToLogin}
+                    className="w-full h-12 rounded-xl text-base font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>Ir para o login</span>
+                    <MaterialSymbol name="arrow_forward" size={18} />
+                  </PrimaryButton>
+                </div>
+              </div>
+            ) : (
               <div>
-                <span className="text-2xl font-bold tracking-tight text-white block">
-                  Contagem+
-                </span>
-                <span className="text-[11px] font-medium uppercase tracking-widest text-emerald-200/80 block">
-                  Redefinição de Senha
-                </span>
+                <h1 className="text-2xl sm:text-[28px] font-bold text-on-surface tracking-tight leading-tight">
+                  Redefinir minha senha
+                </h1>
+                <p className="text-sm text-on-surface-variant mt-1.5 mb-5 leading-relaxed">
+                  Confirme seus dados e defina sua nova senha pessoal de acesso.
+                </p>
+
+                {resetData && (
+                  <div className="mb-5 p-4 rounded-2xl bg-surface-container-low border border-outline-variant/40 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-wider">
+                        <MaterialSymbol name="badge" size={16} />
+                        <span>Identificação da conta</span>
+                      </div>
+                      {expiresAtFormatted && (
+                        <StatusChip
+                          variant="info"
+                          size="sm"
+                          icon="timer"
+                          label={`Válido até ${expiresAtFormatted}`}
+                        />
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      <div>
+                        <span className="text-on-surface-variant block font-medium">Nome</span>
+                        <strong className="text-on-surface text-sm">
+                          {resetData.account.memberName}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span className="text-on-surface-variant block font-medium">Usuário</span>
+                        <strong className="text-on-surface font-mono text-sm">
+                          {resetData.account.username}
+                        </strong>
+                      </div>
+
+                      <div className="sm:col-span-2 pt-2 border-t border-outline-variant/25">
+                        <span className="text-on-surface-variant block font-medium">
+                          E-mail cadastrado
+                        </span>
+                        <strong className="text-on-surface font-medium">{displayEmail}</strong>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                  {formError && (
+                    <div
+                      role="alert"
+                      aria-live="polite"
+                      className="p-3.5 bg-error-container border border-error-border text-on-error-container rounded-xl text-sm font-medium flex items-center gap-2.5 t-route-enter"
+                    >
+                      <MaterialSymbol name="error" size={20} className="text-on-error-container shrink-0" />
+                      <span className="flex-1 leading-snug">{formError}</span>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="block text-sm font-semibold text-on-surface" htmlFor={passwordInputId}>
+                      Nova senha
+                    </label>
+                    <Input
+                      ref={passwordInputRef}
+                      id={passwordInputId}
+                      name="new-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      enterKeyHint="next"
+                      required
+                      aria-invalid={invalidField === 'password' || undefined}
+                      placeholder="Mínimo 6 caracteres"
+                      value={password}
+                      onFocus={handleFieldFocus}
+                      onBlur={handleFieldBlur}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (formError) setFormError('');
+                        if (invalidField === 'password') setInvalidField(null);
+                      }}
+                      className="h-12 text-base rounded-xl bg-surface-container-low/45 focus:bg-surface scroll-mt-24 pr-12"
+                      iconLeft={
+                        <MaterialSymbol name="lock" filled={true} size={20} className="text-on-surface-variant" />
+                      }
+                      iconRight={
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-pressed={showPassword}
+                          title={showPassword ? 'Ocultar senha' : 'Ver senha'}
+                          aria-label={showPassword ? 'Ocultar senha' : 'Ver senha'}
+                          className="min-w-[44px] min-h-[44px] text-on-surface-variant hover:text-on-surface transition-colors flex items-center justify-center rounded-lg cursor-pointer"
+                        >
+                          <MaterialSymbol
+                            name={showPassword ? 'visibility_off' : 'visibility'}
+                            size={20}
+                          />
+                        </button>
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-sm font-semibold text-on-surface" htmlFor={confirmPasswordInputId}>
+                      Confirmar nova senha
+                    </label>
+                    <Input
+                      ref={confirmPasswordInputRef}
+                      id={confirmPasswordInputId}
+                      name="confirm-password"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      enterKeyHint="done"
+                      required
+                      aria-invalid={invalidField === 'confirmPassword' || undefined}
+                      placeholder="Repita sua nova senha"
+                      value={confirmPassword}
+                      onFocus={handleFieldFocus}
+                      onBlur={handleFieldBlur}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        if (formError) setFormError('');
+                        if (invalidField === 'confirmPassword') setInvalidField(null);
+                      }}
+                      className="h-12 text-base rounded-xl bg-surface-container-low/45 focus:bg-surface scroll-mt-24 pr-12"
+                      iconLeft={
+                        <MaterialSymbol name="lock_clock" size={20} className="text-on-surface-variant" />
+                      }
+                      iconRight={
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmPassword((prev) => !prev)}
+                          aria-pressed={showConfirmPassword}
+                          title={showConfirmPassword ? 'Ocultar confirmação de senha' : 'Ver confirmação de senha'}
+                          aria-label={showConfirmPassword ? 'Ocultar confirmação de senha' : 'Ver confirmação de senha'}
+                          className="min-w-[44px] min-h-[44px] text-on-surface-variant hover:text-on-surface transition-colors flex items-center justify-center rounded-lg cursor-pointer"
+                        >
+                          <MaterialSymbol
+                            name={showConfirmPassword ? 'visibility_off' : 'visibility'}
+                            size={20}
+                          />
+                        </button>
+                      }
+                    />
+                  </div>
+
+                  <div className="text-xs text-on-surface-variant bg-surface-container-low p-3.5 rounded-xl border border-outline-variant/40 space-y-1.5">
+                    <p className="font-semibold text-on-surface">Requisitos de segurança:</p>
+                    <ul className="space-y-1">
+                      <li
+                        className={`flex items-center gap-2 ${
+                          trimmedPasswordLength >= 6 ? 'text-on-success-container font-semibold' : ''
+                        }`}
+                      >
+                        <MaterialSymbol
+                          name={trimmedPasswordLength >= 6 ? 'check_circle' : 'radio_button_unchecked'}
+                          size={15}
+                        />
+                        <span>No mínimo 6 caracteres</span>
+                      </li>
+                      <li
+                        className={`flex items-center gap-2 ${
+                          passwordsMatch ? 'text-on-success-container font-semibold' : ''
+                        }`}
+                      >
+                        <MaterialSymbol
+                          name={passwordsMatch ? 'check_circle' : 'radio_button_unchecked'}
+                          size={15}
+                        />
+                        <span>As duas senhas devem ser idênticas</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="rounded-xl border border-info-border/70 bg-info-container/45 p-3.5 flex items-start gap-3">
+                    <span className="w-8 h-8 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+                      <MaterialSymbol name="support_agent" size={18} />
+                    </span>
+                    <p className="text-xs text-on-surface-variant leading-relaxed">
+                      Se este link expirar ou você não lembrar o e-mail cadastrado, contate um líder da Presidência da Estaca para recuperar o acesso.
+                    </p>
+                  </div>
+
+                  <PrimaryButton
+                    type="submit"
+                    isLoading={isSubmitting}
+                    className="w-full h-12 rounded-xl text-base font-semibold shadow-md shadow-primary/20 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <MaterialSymbol name="lock_reset" size={20} />
+                    <span>{isSubmitting ? 'Redefinindo senha...' : 'Redefinir minha senha'}</span>
+                  </PrimaryButton>
+                </form>
+
+                <div className="pt-5 mt-5 border-t border-outline-variant/20 text-center">
+                  <Link
+                    href="/login"
+                    className="text-xs font-semibold text-primary hover:underline inline-flex items-center justify-center min-h-[44px]"
+                  >
+                    Lembrou sua senha? Entrar no Contagem+
+                  </Link>
+                </div>
               </div>
-            </div>
+            )}
+          </StepTransition>
 
-            <div className="space-y-4 pt-2">
-              <p className="text-sm text-white/90 leading-relaxed font-normal">
-                Você recebeu um link exclusivo e seguro para redefinir sua senha de acesso.
-              </p>
-
-              <ul className="space-y-2.5 pt-1 text-xs text-white/85">
-                <li className="flex items-center gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0" />
-                  <span>Este link é temporário e expira em 30 minutos.</span>
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0" />
-                  <span>Crie uma nova senha segura de no mínimo 6 caracteres.</span>
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0" />
-                  <span>Após a redefinição, o link é desativado imediatamente.</span>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="relative z-10 pt-6 mt-4 border-t border-white/15 hidden md:block">
-            <p className="text-xs text-emerald-100/70 italic leading-snug">
-              &ldquo;Guardai meus mandamentos e prosperareis na terra.&rdquo;
+          <div className="pt-4 text-center">
+            <p className="text-xs text-on-surface-variant">
+              © 2026 Contagem+ • Aplicativo não oficial
             </p>
           </div>
         </div>
-
-        {/* ========================================================================= */}
-        {/* ÁREA DE CONTEÚDO / FORMULÁRIO                                             */}
-        {/* ========================================================================= */}
-        <div className="w-full md:w-7/12 p-6 sm:p-8 md:p-10 bg-surface flex flex-col justify-between">
-          {isLoading ? (
-            <div className="py-16 text-center space-y-3">
-              <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
-              <p className="text-sm text-on-surface-variant">
-                Validando link de recuperação...
-              </p>
-            </div>
-          ) : errorMessage ? (
-            <div className="space-y-6 py-6 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 mx-auto flex items-center justify-center">
-                <MaterialSymbol name="warning" size={32} />
-              </div>
-              <div className="space-y-2">
-                <h2 className="text-xl font-bold text-on-surface">
-                  Link Indisponível
-                </h2>
-                <p className="text-sm text-on-surface-variant max-w-sm mx-auto leading-relaxed">
-                  {errorMessage}
-                </p>
-              </div>
-              <div className="pt-4">
-                <Link href="/login">
-                  <PrimaryButton className="w-full py-2.5">
-                    Ir para a tela de Login
-                  </PrimaryButton>
-                </Link>
-              </div>
-            </div>
-          ) : isSuccess ? (
-            <div className="space-y-6 py-8 text-center animate-in fade-in zoom-in-95 duration-200">
-              <div className="w-16 h-16 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center">
-                <MaterialSymbol name="check_circle" size={40} />
-              </div>
-
-              <div className="space-y-2">
-                <h2 className="text-2xl font-bold text-on-surface">
-                  Senha Redefinida com Sucesso!
-                </h2>
-                <p className="text-base text-on-surface-variant">
-                  Sua nova senha foi salva. Você já pode acessar o Contagem+.
-                </p>
-              </div>
-
-              <div className="p-4 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-xs text-on-surface-variant max-w-sm mx-auto text-left space-y-1">
-                <p>
-                  <strong>Usuário:</strong>{" "}
-                  <span className="font-mono font-semibold text-on-surface">
-                    {resetData?.account.username}
-                  </span>
-                </p>
-                <p>
-                  <strong>E-mail:</strong> {resetData?.resetToken.email}
-                </p>
-              </div>
-
-              <div className="pt-4">
-                <Link href="/login">
-                  <PrimaryButton className="w-full py-3 text-base">
-                    Ir para o Login
-                  </PrimaryButton>
-                </Link>
-              </div>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-on-surface">
-                  Redefinir Minha Senha
-                </h1>
-                <p className="text-xs sm:text-sm text-on-surface-variant mt-1">
-                  Confirme seus dados e defina sua nova senha pessoal de acesso.
-                </p>
-              </div>
-
-              {/* Informações da Conta (E-mail cadastrado e usuário) */}
-              {resetData && (
-                <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant/30 space-y-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-wider">
-                    <MaterialSymbol name="badge" size={16} />
-                    Identificação da Conta
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div>
-                      <span className="text-on-surface-variant block font-medium">Nome:</span>
-                      <strong className="text-on-surface">{resetData.account.memberName}</strong>
-                    </div>
-
-                    <div>
-                      <span className="text-on-surface-variant block font-medium">Usuário:</span>
-                      <strong className="text-on-surface font-mono">{resetData.account.username}</strong>
-                    </div>
-
-                    <div className="col-span-1 sm:col-span-2 pt-1 border-t border-outline-variant/20">
-                      <span className="text-on-surface-variant block font-medium">E-mail cadastrado:</span>
-                      <strong className="text-on-surface font-medium">{resetData.resetToken.email}</strong>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Campos de Nova Senha */}
-              <div className="space-y-4">
-                {/* Nova Senha */}
-                <div className="space-y-1.5">
-                  <Input
-                    id={passwordInputId}
-                    type={showPassword ? "text" : "password"}
-                    label="Nova senha"
-                    placeholder="Mínimo 6 caracteres"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    iconLeft={<MaterialSymbol name="lock" size={20} className="text-on-surface-variant" />}
-                    iconRight={
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="text-on-surface-variant hover:text-on-surface p-1"
-                        tabIndex={-1}
-                      >
-                        <MaterialSymbol
-                          name={showPassword ? "visibility_off" : "visibility"}
-                          size={20}
-                        />
-                      </button>
-                    }
-                  />
-                </div>
-
-                {/* Confirmar Nova Senha */}
-                <div className="space-y-1.5">
-                  <Input
-                    id={confirmPasswordInputId}
-                    type={showConfirmPassword ? "text" : "password"}
-                    label="Confirmar nova senha"
-                    placeholder="Repita sua nova senha"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    iconLeft={<MaterialSymbol name="lock_clock" size={20} className="text-on-surface-variant" />}
-                    iconRight={
-                      <button
-                        type="button"
-                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        className="text-on-surface-variant hover:text-on-surface p-1"
-                        tabIndex={-1}
-                      >
-                        <MaterialSymbol
-                          name={showConfirmPassword ? "visibility_off" : "visibility"}
-                          size={20}
-                        />
-                      </button>
-                    }
-                  />
-                </div>
-
-                {/* Requisitos de Senha */}
-                <div className="text-[11px] text-on-surface-variant bg-surface-container-lowest p-3 rounded-xl border border-outline-variant/30 space-y-1">
-                  <p className="font-semibold text-on-surface">Requisitos de segurança:</p>
-                  <ul className="list-disc pl-4 space-y-0.5">
-                    <li className={password.length >= 6 ? "text-emerald-600 dark:text-emerald-400" : ""}>
-                      No mínimo 6 caracteres
-                    </li>
-                    <li className={password && password === confirmPassword ? "text-emerald-600 dark:text-emerald-400" : ""}>
-                      As duas senhas devem ser idênticas
-                    </li>
-                  </ul>
-                </div>
-              </div>
-
-              {/* Botão de Finalização */}
-              <div className="pt-2">
-                <PrimaryButton
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full py-3 text-base flex items-center justify-center gap-2"
-                >
-                  <MaterialSymbol name="lock_reset" size={20} />
-                  {isSubmitting ? "Redefinindo senha..." : "Redefinir minha senha"}
-                </PrimaryButton>
-              </div>
-            </form>
-          )}
-
-          {/* Rodapé */}
-          <div className="pt-6 border-t border-outline-variant/20 text-center">
-            <Link
-              href="/login"
-              className="text-xs font-semibold text-on-surface-variant hover:text-primary transition-colors"
-            >
-              Lembrou sua senha? Entrar no Contagem+
-            </Link>
-          </div>
-        </div>
-
-      </div>
+      </section>
     </main>
   );
 }

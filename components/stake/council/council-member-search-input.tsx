@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Input, MaterialSymbol } from '@/components/design-system';
+import { transitions } from '@/lib/design-system/motion';
 import type { Member, Unit } from '@/lib/types';
 import type { CouncilPotentialAttendee } from '@/lib/services/stake-council';
 import { searchMembers } from '@/lib/utils/member-search';
@@ -43,6 +45,7 @@ export function CouncilMemberSearchInput({
 }: CouncilMemberSearchInputProps) {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   const unitMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -159,89 +162,103 @@ export function CouncilMemberSearchInput({
       />
 
       {/* Dropdown flutuante de sugestões */}
-      {hasSuggestions && (
-        <div
-          className="absolute z-50 left-0 right-0 top-full mt-1 bg-surface border border-outline-variant/60 rounded-xl shadow-floating overflow-hidden max-h-64 overflow-y-auto divide-y divide-outline-variant/20"
-          role="listbox"
-        >
-          {/* Seção 1: Líderes da Presidência e Sumo Conselho */}
-          {suggestions.leaders.length > 0 && (
-            <div>
-              <div className="px-3 py-1 bg-surface-container-low text-[10px] font-bold uppercase tracking-wider text-primary">
-                Líderes do Conselho da Estaca
-              </div>
-              {suggestions.leaders.map((leader) => (
-                <button
-                  key={`lead-${leader.memberId}`}
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    handleSelectLeader(leader);
-                  }}
-                  onClick={() => handleSelectLeader(leader)}
-                  className="w-full text-left px-3 py-2 hover:bg-surface-container-low transition-colors cursor-pointer flex flex-col gap-0.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-xs sm:text-sm text-on-surface truncate">
-                      {leader.name}
-                    </span>
-                    <span
-                      className={cn(
-                        'text-[10px] font-bold px-1.5 py-0.2 rounded shrink-0',
-                        leader.group === 'presidencia'
-                          ? 'bg-primary/10 text-primary border border-primary/20'
-                          : 'bg-secondary-container/60 text-secondary border border-secondary/30'
-                      )}
-                    >
-                      {leader.callingTitle}
-                    </span>
-                  </div>
-                  {leader.unitName && (
-                    <span className="text-[11px] text-on-surface-variant flex items-center gap-1">
-                      <MaterialSymbol name="apartment" size={13} className="text-primary/70 shrink-0" />
-                      <span>{leader.unitName}</span>
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Seção 2: Membros das Unidades */}
-          {suggestions.members.length > 0 && (
-            <div>
-              <div className="px-3 py-1 bg-surface-container-low text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
-                Membros da Estaca
-              </div>
-              {suggestions.members.map((member) => {
-                const uName = member.unitId
-                  ? unitMap.get(member.unitId) || 'Unidade'
-                  : 'Estaca';
-                return (
+      <AnimatePresence>
+        {hasSuggestions && (
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.97 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              transition: prefersReducedMotion ? { duration: 0 } : transitions.dropdownEntry,
+            }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0, transition: { duration: 0 } }
+                : { opacity: 0, scale: 0.99, transition: transitions.dropdownExit }
+            }
+            style={{ transformOrigin: 'top center' }}
+            className="absolute z-50 left-0 right-0 top-full mt-1 bg-surface border border-outline-variant/60 rounded-xl shadow-floating overflow-hidden max-h-64 overflow-y-auto divide-y divide-outline-variant/20"
+            role="listbox"
+          >
+            {/* Seção 1: Líderes da Presidência e Sumo Conselho */}
+            {suggestions.leaders.length > 0 && (
+              <div>
+                <div className="px-3 py-1 bg-surface-container-low text-[10px] font-bold uppercase tracking-wider text-primary">
+                  Líderes do Conselho da Estaca
+                </div>
+                {suggestions.leaders.map((leader) => (
                   <button
-                    key={`mem-${member.id}`}
+                    key={`lead-${leader.memberId}`}
                     type="button"
                     onMouseDown={(e) => {
                       e.preventDefault();
-                      handleSelectMember(member);
+                      handleSelectLeader(leader);
                     }}
-                    onClick={() => handleSelectMember(member)}
+                    onClick={() => handleSelectLeader(leader)}
                     className="w-full text-left px-3 py-2 hover:bg-surface-container-low transition-colors cursor-pointer flex flex-col gap-0.5"
                   >
-                    <span className="font-semibold text-xs sm:text-sm text-on-surface truncate">
-                      {member.fullName}
-                    </span>
-                    <span className="text-[11px] text-on-surface-variant flex items-center gap-1">
-                      <MaterialSymbol name="apartment" size={13} className="text-primary/70 shrink-0" />
-                      <span>{uName}</span>
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-xs sm:text-sm text-on-surface truncate">
+                        {leader.name}
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[10px] font-bold px-1.5 py-0.2 rounded shrink-0',
+                          leader.group === 'presidencia'
+                            ? 'bg-primary/10 text-primary border border-primary/20'
+                            : 'bg-secondary-container/60 text-secondary border border-secondary/30'
+                        )}
+                      >
+                        {leader.callingTitle}
+                      </span>
+                    </div>
+                    {leader.unitName && (
+                      <span className="text-[11px] text-on-surface-variant flex items-center gap-1">
+                        <MaterialSymbol name="apartment" size={13} className="text-primary/70 shrink-0" />
+                        <span>{leader.unitName}</span>
+                      </span>
+                    )}
                   </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+                ))}
+              </div>
+            )}
+
+            {/* Seção 2: Membros das Unidades */}
+            {suggestions.members.length > 0 && (
+              <div>
+                <div className="px-3 py-1 bg-surface-container-low text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                  Membros da Estaca
+                </div>
+                {suggestions.members.map((member) => {
+                  const uName = member.unitId
+                    ? unitMap.get(member.unitId) || 'Unidade'
+                    : 'Estaca';
+                  return (
+                    <button
+                      key={`mem-${member.id}`}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectMember(member);
+                      }}
+                      onClick={() => handleSelectMember(member)}
+                      className="w-full text-left px-3 py-2 hover:bg-surface-container-low transition-colors cursor-pointer flex flex-col gap-0.5"
+                    >
+                      <span className="font-semibold text-xs sm:text-sm text-on-surface truncate">
+                        {member.fullName}
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant flex items-center gap-1">
+                        <MaterialSymbol name="apartment" size={13} className="text-primary/70 shrink-0" />
+                        <span>{uName}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

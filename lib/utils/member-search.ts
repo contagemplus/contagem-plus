@@ -39,13 +39,17 @@ export function matchesNormalizedSearch(value?: string | null, query?: string | 
 }
 
 /**
- * Realiza busca inteligente na lista de membros:
- * - Apenas se houver texto digitado (a partir de 1 caractere)
- * - Ignora acentos, maiúsculas, cedilha e espaços extras
+ * Realiza busca inteligente em qualquer coleção de pessoas com `fullName`:
+ * - Ignora acentos, maiúsculas, cedilha (`ç`/`Ç` -> `c`) e espaços extras
  * - Busca parcial por palavras (todos os termos digitados devem estar presentes em alguma parte do nome)
- * - Retorna até `limit` resultados (padrão: 5), priorizando os mais relevantes
+ * - Aceita busca compacta sem espaços (ex: "JOAOSILVA" para "João da Silva")
+ * - Retorna até `limit` resultados, priorizando correspondência exata, início e palavras
  */
-export function searchMembers(members: Member[], query?: string | null, limit = 5): Member[] {
+export function searchByNormalizedName<T extends { fullName: string }>(
+  items: T[],
+  query?: string | null,
+  limit = 6
+): T[] {
   if (!query) return [];
   const normalizedQuery = normalizeSearchString(query);
   if (!normalizedQuery) return [];
@@ -53,61 +57,62 @@ export function searchMembers(members: Member[], query?: string | null, limit = 
   const queryTokens = normalizedQuery.split(' ').filter(Boolean);
   if (queryTokens.length === 0) return [];
 
-  interface ScoredMember {
-    member: Member;
+  interface ScoredItem {
+    item: T;
     score: number;
   }
 
-  const matches: ScoredMember[] = [];
+  const matches: ScoredItem[] = [];
 
-  for (const member of members) {
-    if (!member.fullName) continue;
-    const normalizedName = normalizeSearchString(member.fullName);
+  for (const item of items) {
+    if (!item.fullName) continue;
+    const normalizedName = normalizeSearchString(item.fullName);
     if (!normalizedName) continue;
 
-    if (!matchesNormalizedSearch(member.fullName, query)) continue;
+    if (!matchesNormalizedSearch(item.fullName, query)) continue;
 
-    // Cálculo de relevância
     let score = 0;
 
-    // 1. Coincidência exata
     if (normalizedName === normalizedQuery) {
       score += 1000;
-    } 
-    // 2. Inicia com a busca completa
-    else if (normalizedName.startsWith(normalizedQuery)) {
+    } else if (normalizedName.startsWith(normalizedQuery)) {
       score += 500;
-    } 
-    // 3. Relevância por palavras
-    else {
+    } else {
       const nameWords = normalizedName.split(' ');
-      
-      // Quantas palavras do nome iniciam com os termos digitados
       let prefixMatchCount = 0;
       for (const token of queryTokens) {
-        if (nameWords.some(w => w.startsWith(token))) {
+        if (nameWords.some((w) => w.startsWith(token))) {
           prefixMatchCount++;
         }
       }
       score += prefixMatchCount * 50;
 
-      // Posição do primeiro termo no nome (quanto mais no início, mais relevante)
       const firstIndex = normalizedName.indexOf(queryTokens[0]);
       if (firstIndex !== -1) {
         score -= firstIndex;
       }
     }
 
-    matches.push({ member, score });
+    matches.push({ item, score });
   }
 
-  // Ordenar por score decrescente e depois alfabeticamente
   matches.sort((a, b) => {
     if (b.score !== a.score) {
       return b.score - a.score;
     }
-    return a.member.fullName.localeCompare(b.member.fullName);
+    return a.item.fullName.localeCompare(b.item.fullName, 'pt-BR');
   });
 
-  return matches.slice(0, limit).map(m => m.member);
+  return matches.slice(0, limit).map((m) => m.item);
+}
+
+/**
+ * Realiza busca inteligente na lista de membros:
+ * - Apenas se houver texto digitado (a partir de 1 caractere)
+ * - Ignora acentos, maiúsculas, cedilha e espaços extras
+ * - Busca parcial por palavras (todos os termos digitados devem estar presentes em alguma parte do nome)
+ * - Retorna até `limit` resultados (padrão: 5), priorizando os mais relevantes
+ */
+export function searchMembers(members: Member[], query?: string | null, limit = 5): Member[] {
+  return searchByNormalizedName(members, query, limit);
 }

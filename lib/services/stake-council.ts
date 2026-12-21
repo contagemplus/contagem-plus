@@ -15,6 +15,7 @@ import { db } from '../storage';
 import { requireActiveStake } from './stake-organizations';
 import { getStakeLeadershipSummary } from './stake-leadership';
 import { ensureDefaultLeaderAccounts } from './account-management';
+import { canEditStakeModuleCard } from './account-permissions';
 
 export type StakeCouncilStore = Pick<
   typeof db,
@@ -93,6 +94,7 @@ export interface StakeCouncilMeetingOverview {
   upcomingMeetings: StakeCouncilMeeting[];
   completedMeetings: StakeCouncilMeeting[];
   canceledMeetings: StakeCouncilMeeting[];
+  pastScheduledMeetings?: StakeCouncilMeeting[];
   nextMeeting?: StakeCouncilMeeting;
 }
 
@@ -110,6 +112,30 @@ function normalizeTime(time?: string): string | undefined {
     throw new Error('O horário da reunião deve ser informado no formato HH:MM.');
   }
   return normalized;
+}
+
+function formatLocalDateIso(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function deriveAgendaTopics(
+  explicitAgenda?: string[],
+  minuteTopics?: CouncilMeetingTopicItem[]
+): string[] | undefined {
+  if (explicitAgenda !== undefined) {
+    const cleaned = explicitAgenda.map((t) => t.trim()).filter(Boolean);
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+  if (minuteTopics !== undefined) {
+    const derived = minuteTopics
+      .map((t) => t.title?.trim())
+      .filter((t): t is string => Boolean(t));
+    return derived.length > 0 ? derived : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -176,7 +202,7 @@ export function createStakeCouncilMeeting(
     status: input.status || 'scheduled',
     attendeeMemberIds:
       input.attendeeMemberIds && input.attendeeMemberIds.length > 0 ? [...input.attendeeMemberIds] : undefined,
-    agendaTopics: input.agendaTopics && input.agendaTopics.length > 0 ? [...input.agendaTopics] : undefined,
+    agendaTopics: deriveAgendaTopics(input.agendaTopics, input.minuteTopics),
     notes: input.notes?.trim() || undefined,
     presidedBy: input.presidedBy?.trim() || undefined,
     conductedBy: input.conductedBy?.trim() || undefined,
@@ -240,7 +266,10 @@ export function updateStakeCouncilMeeting(
           ? [...changes.attendeeMemberIds]
           : undefined
         : current.attendeeMemberIds,
-    agendaTopics: changes.agendaTopics !== undefined ? [...changes.agendaTopics] : current.agendaTopics,
+    agendaTopics:
+      changes.agendaTopics !== undefined || changes.minuteTopics !== undefined
+        ? deriveAgendaTopics(changes.agendaTopics, changes.minuteTopics)
+        : current.agendaTopics,
     notes: changes.notes !== undefined ? (changes.notes.trim() || undefined) : current.notes,
     presidedBy: changes.presidedBy !== undefined ? (changes.presidedBy.trim() || undefined) : current.presidedBy,
     conductedBy: changes.conductedBy !== undefined ? (changes.conductedBy.trim() || undefined) : current.conductedBy,
@@ -252,13 +281,33 @@ export function updateStakeCouncilMeeting(
     closingPrayer: changes.closingPrayer !== undefined ? (changes.closingPrayer.trim() || undefined) : current.closingPrayer,
     closingPrayerMemberId: changes.closingPrayerMemberId !== undefined ? (changes.closingPrayerMemberId || undefined) : current.closingPrayerMemberId,
     conclusions: changes.conclusions !== undefined ? (changes.conclusions.trim() || undefined) : current.conclusions,
-    minuteTopics: changes.minuteTopics !== undefined ? [...changes.minuteTopics] : current.minuteTopics,
-    callingsSustained: changes.callingsSustained !== undefined ? [...changes.callingsSustained] : current.callingsSustained,
-    callingsReleased: changes.callingsReleased !== undefined ? [...changes.callingsReleased] : current.callingsReleased,
+    minuteTopics:
+      changes.minuteTopics !== undefined
+        ? changes.minuteTopics.length > 0
+          ? [...changes.minuteTopics]
+          : undefined
+        : current.minuteTopics,
+    callingsSustained:
+      changes.callingsSustained !== undefined
+        ? changes.callingsSustained.length > 0
+          ? [...changes.callingsSustained]
+          : undefined
+        : current.callingsSustained,
+    callingsReleased:
+      changes.callingsReleased !== undefined
+        ? changes.callingsReleased.length > 0
+          ? [...changes.callingsReleased]
+          : undefined
+        : current.callingsReleased,
     releasesNote: changes.releasesNote !== undefined ? (changes.releasesNote.trim() || undefined) : current.releasesNote,
     sustainingsNote: changes.sustainingsNote !== undefined ? (changes.sustainingsNote.trim() || undefined) : current.sustainingsNote,
     simplifiedAffairs: changes.simplifiedAffairs !== undefined ? changes.simplifiedAffairs : current.simplifiedAffairs,
-    announcements: changes.announcements !== undefined ? [...changes.announcements] : current.announcements,
+    announcements:
+      changes.announcements !== undefined
+        ? changes.announcements.length > 0
+          ? [...changes.announcements]
+          : undefined
+        : current.announcements,
     updatedAt: new Date().toISOString(),
   };
 
@@ -373,15 +422,35 @@ export function getStakeCouncilMeetingOverview(
   store: StakeCouncilStore = db
 ): StakeCouncilMeetingOverview {
   const meetings = listStakeCouncilMeetings(stakeId, { status: 'all' }, store);
-  const referenceDateIso = options.referenceDateIso || new Date().toISOString().slice(0, 10);
+  const now = options.referenceDateIso
+    ? new Date(options.referenceDateIso.includes('T') ? options.referenceDateIso : `${options.referenceDateIso}T00:00:00`)
+    : new Date();
+  const todayIso = options.referenceDateIso ? options.referenceDateIso.slice(0, 10) : formatLocalDateIso(now);
+
   const byDateTimeAscending = (a: StakeCouncilMeeting, b: StakeCouncilMeeting) =>
     `${a.date}T${a.time || '00:00'}`.localeCompare(`${b.date}T${b.time || '00:00'}`);
   const byDateTimeDescending = (a: StakeCouncilMeeting, b: StakeCouncilMeeting) =>
     byDateTimeAscending(b, a);
 
+  const isFuture = (m: StakeCouncilMeeting) => {
+    if (m.date > todayIso) return true;
+    if (m.date < todayIso) return false;
+    // No mesmo dia, mantém a reunião ativa durante todo o dia (ou até +3h quando referência tem horário explícito)
+    if (options.referenceDateIso && options.referenceDateIso.includes('T')) {
+      const meetingTime = m.time || '06:30';
+      const meetingDateTime = new Date(`${m.date}T${meetingTime}:00`);
+      const toleranceMs = 3 * 60 * 60 * 1000;
+      return !isNaN(meetingDateTime.getTime()) && meetingDateTime.getTime() + toleranceMs >= now.getTime();
+    }
+    return true;
+  };
+
   const upcomingMeetings = meetings
-    .filter(meeting => meeting.status === 'scheduled')
+    .filter(meeting => meeting.status === 'scheduled' && isFuture(meeting))
     .sort(byDateTimeAscending);
+  const pastScheduledMeetings = meetings
+    .filter(meeting => meeting.status === 'scheduled' && !isFuture(meeting))
+    .sort(byDateTimeDescending);
   const completedMeetings = meetings
     .filter(meeting => meeting.status === 'completed')
     .sort(byDateTimeDescending);
@@ -393,7 +462,8 @@ export function getStakeCouncilMeetingOverview(
     upcomingMeetings,
     completedMeetings,
     canceledMeetings,
-    nextMeeting: upcomingMeetings.find(meeting => meeting.date >= referenceDateIso),
+    pastScheduledMeetings,
+    nextMeeting: upcomingMeetings.length > 0 ? upcomingMeetings[0] : undefined,
   };
 }
 
@@ -511,7 +581,8 @@ export function getSundayOfMonth(dateStr: string): { sundayIndex: number; isSund
  */
 export function calculateSundayMeetingDefault(
   dateStr: string,
-  defaultOnlineUrl?: string
+  defaultOnlineUrl?: string,
+  regularSchedule?: CouncilMeetingScheduleItem[]
 ): SundayMeetingCalculation {
   const { sundayIndex, isSunday } = getSundayOfMonth(dateStr);
 
@@ -525,6 +596,36 @@ export function calculateSundayMeetingDefault(
       onlineUrl: defaultOnlineUrl || '',
       badgeLabel: 'Dia de semana / Sábado',
     };
+  }
+
+  if (sundayIndex >= 1 && sundayIndex <= 4 && regularSchedule && regularSchedule.length > 0) {
+    const customItem = regularSchedule.find((item) => item.sunday === sundayIndex);
+    if (customItem) {
+      const customTime = customItem.time || '06:30';
+      const customFormat: CouncilMeetingFormat = customItem.format || 'online';
+      if (!customItem.hasMeeting) {
+        return {
+          isSunday: true,
+          sundayIndex,
+          hasMeeting: false,
+          time: customTime,
+          format: customFormat,
+          badgeLabel: `${sundayIndex}º Domingo`,
+          message: `${sundayIndex}º Domingo = Sem reunião (programação regular)`,
+        };
+      }
+      return {
+        isSunday: true,
+        sundayIndex,
+        hasMeeting: true,
+        time: customTime,
+        format: customFormat,
+        location: customFormat === 'in_person' ? 'Sede da Estaca' : undefined,
+        onlineUrl: customFormat === 'online' ? defaultOnlineUrl || '' : undefined,
+        badgeLabel: `${sundayIndex}º Domingo`,
+        message: `${sundayIndex}º Domingo = ${customTime} ${customFormat === 'in_person' ? 'Presencial' : 'Online'}`,
+      };
+    }
   }
 
   if (sundayIndex === 1) {
@@ -605,6 +706,10 @@ export function canManageCouncilMeetings(
   store: StakeCouncilStore = db
 ): boolean {
   if (!Policies.canManageConferences(user)) return false;
+
+  if (store === db) {
+    return canEditStakeModuleCard(user, 'conselho', 'reuniao_sumo', stakeId);
+  }
 
   try {
     const summary = getStakeLeadershipSummary(stakeId, store as any);
@@ -707,10 +812,12 @@ export function getCouncilPotentialAttendees(
       seen.add(key);
 
       const normTitle = title.toLowerCase();
+      const isHighCouncilTitle = normTitle.includes('sumo');
       const isPresidency =
-        normTitle.includes('presidente') ||
-        normTitle.includes('conselheiro') ||
-        normTitle.includes('secret');
+        !isHighCouncilTitle &&
+        (normTitle.includes('presidente') ||
+          normTitle.includes('conselheiro') ||
+          normTitle.includes('secret'));
 
       attendees.push({
         memberId,
@@ -766,6 +873,132 @@ export function getCouncilPotentialAttendees(
   } catch {
     return [];
   }
+}
+
+function normalizeCallingLookup(value?: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Resolve os chamados atuais ocupados por um membro (Estaca e Unidades) em ordem de descoberta,
+ * permitindo preencher automaticamente o primeiro chamado na desobrigação e oferecer os demais como opção.
+ */
+export function getMemberCurrentCallingsForRelease(
+  stakeId: string,
+  params: {
+    memberId?: string;
+    personName?: string;
+    unitId?: string;
+    occupiedLeaders?: CouncilPotentialAttendee[];
+  }
+): string[] {
+  const memberId = params.memberId?.trim() || '';
+  const normName = normalizeCallingLookup(params.personName);
+  if (!memberId && !normName) return [];
+
+  const results: string[] = [];
+  const seen = new Set<string>();
+
+  const addTitle = (rawTitle?: string) => {
+    const title = rawTitle?.trim();
+    if (!title) return;
+    const normTitle = normalizeCallingLookup(title);
+    if (
+      !normTitle ||
+      normTitle === 'em aberto' ||
+      normTitle === 'vago' ||
+      normTitle === 'sem chamado'
+    ) {
+      return;
+    }
+    if (seen.has(normTitle)) return;
+    seen.add(normTitle);
+    results.push(title);
+  };
+
+  const matchesMember = (candMemberId?: string, candName?: string): boolean => {
+    if (memberId && candMemberId && candMemberId === memberId) return true;
+    if (normName && candName && normalizeCallingLookup(candName) === normName) return true;
+    return false;
+  };
+
+  // 1. Chamados da Presidência / Sumo Conselho registrados na Liderança da Estaca
+  try {
+    const stakeLeadershipCallings = db.getStakeLeadershipCallings
+      ? db.getStakeLeadershipCallings(stakeId)
+      : [];
+    for (const c of stakeLeadershipCallings) {
+      if (matchesMember(c.memberId, c.memberName)) {
+        addTitle(c.title);
+      }
+    }
+  } catch {}
+
+  // 2. Chamados gerais da Estaca ativos
+  try {
+    const stakeCallings = db.getStakeCallings ? db.getStakeCallings(stakeId) : [];
+    for (const c of stakeCallings) {
+      if (c.status === 'active' && matchesMember(c.memberId)) {
+        addTitle(c.title);
+      }
+    }
+  } catch {}
+
+  // 3. Contas de usuários ativas da Gestão
+  try {
+    const accounts = db.getUserAccounts ? db.getUserAccounts() : [];
+    for (const acc of accounts) {
+      if (
+        acc.status !== 'inactive' &&
+        (!acc.stakeId || acc.stakeId === stakeId) &&
+        matchesMember(acc.memberId, acc.memberName)
+      ) {
+        addTitle(acc.callingTitle);
+      }
+    }
+  } catch {}
+
+  // 4. Lista de líderes ocupados em memória no formulário
+  if (params.occupiedLeaders && params.occupiedLeaders.length > 0) {
+    for (const leader of params.occupiedLeaders) {
+      if (matchesMember(leader.memberId, leader.name)) {
+        addTitle(leader.callingTitle);
+      }
+    }
+  }
+
+  // 5. Chamados ocupados nas unidades (priorizando a unidade do membro)
+  try {
+    const resolvedUnitId =
+      params.unitId || (memberId && db.getMember ? db.getMember(memberId)?.unitId : undefined);
+    const activeUnits = (
+      db.getUnitsByStake
+        ? db.getUnitsByStake(stakeId)
+        : db.getUnits
+        ? db.getUnits()
+        : []
+    ).filter((u) => u.active !== false);
+
+    const orderedUnitIds: string[] = [];
+    if (resolvedUnitId) orderedUnitIds.push(resolvedUnitId);
+    for (const u of activeUnits) {
+      if (!orderedUnitIds.includes(u.id)) orderedUnitIds.push(u.id);
+    }
+
+    for (const uId of orderedUnitIds) {
+      if (!db.getMemberCallings) break;
+      const unitCallings = db.getMemberCallings(uId, memberId, params.personName);
+      for (const c of unitCallings) {
+        addTitle(c.title);
+      }
+    }
+  } catch {}
+
+  return results;
 }
 
 /**

@@ -8,8 +8,10 @@ import {
 import { ManagedUnitOverview } from '@/components/stake/management/managed-unit-overview';
 import { ManagedGroups } from '@/components/stake/management/managed-groups';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
+import { GestaoModuleGuard } from '@/components/stake/management/gestao-module-guard';
 import {
   getManagedUnitDetails, inactivateUnit, reactivateUnit, updateUnitFromAdministrativeForm,
+  MISSIONARY_COORDINATION_WEEKDAYS, normalizeMissionaryWeekday,
   type ManagedUnitType,
 } from '@/lib/services/stake-management';
 
@@ -18,6 +20,7 @@ interface UnitForm {
   unitType: ManagedUnitType | '';
   meetingTime: string;
   meetingLocation: string;
+  missionaryCoordinationDay: string;
 }
 
 export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) {
@@ -48,6 +51,7 @@ export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) 
         unitType: editing.unitType as ManagedUnitType,
         meetingTime: editing.meetingTime,
         meetingLocation: editing.meetingLocation,
+        missionaryCoordinationDay: editing.missionaryCoordinationDay,
       });
       setEditing(null);
       refresh(value => value + 1);
@@ -81,7 +85,12 @@ export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) 
   };
 
   return (
-    <div className="space-y-5">
+    <GestaoModuleGuard
+      cardId="unidades_estaca"
+      requiredLevel="edit"
+      backHref="/estaca/gestao/unidades"
+    >
+      <div className="space-y-5">
       <BackButton href="/estaca/gestao/unidades" />
       {mounted && !details ? (
         <Card className="p-6">
@@ -97,6 +106,7 @@ export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) 
               unitType: details.unitType || '',
               meetingTime: details.profile?.sacramentMeeting.time || '',
               meetingLocation: details.profile?.sacramentMeeting.location || '',
+              missionaryCoordinationDay: normalizeMissionaryWeekday(details.profile?.missionaryCoordination?.dayOfWeek),
             })}
             onInactivate={() => setConfirmInactivation(true)}
             onReactivate={restoreUnit}
@@ -149,6 +159,15 @@ export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) 
               value={editing.meetingLocation}
               onChange={event => setEditing({ ...editing, meetingLocation: event.target.value })}
             />
+            <Select
+              label="Dia da Coordenação Missionária"
+              value={editing.missionaryCoordinationDay}
+              onChange={event => setEditing({ ...editing, missionaryCoordinationDay: event.target.value })}
+              options={[
+                { value: '', label: 'Não definido' },
+                ...MISSIONARY_COORDINATION_WEEKDAYS.map(day => ({ value: day, label: day })),
+              ]}
+            />
           </div>
         )}
       </AppBottomSheet>
@@ -162,5 +181,6 @@ export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) 
         onCancel={() => setConfirmInactivation(false)}
       />
     </div>
+    </GestaoModuleGuard>
   );
 }

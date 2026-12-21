@@ -1,38 +1,36 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import {
+  AppBottomSheet,
   Card,
   Input,
   MaterialSymbol,
   PrimaryButton,
+  RouteLoadingView,
   SecondaryButton,
   Select,
+  StepTransition,
   TextArea,
-  AppDialog,
   Switch,
+  useSlidingIndicator,
   toast,
 } from '@/components/design-system';
+import { cn } from '@/lib/utils';
 import type { SacramentalMeetingRecord, Member, WelcomeMemberTemplates, UnitCalling } from '@/lib/types';
-import { format, parseISO } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import { generateId } from '@/lib/utils/id';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
-import { WelcomeMemberTemplatesService, SacramentalMinutesService } from '@/lib/services/sacramental-minutes';
+import {
+  WelcomeMemberTemplatesService,
+  SacramentalMinutesService,
+  formatAtaDate,
+  resolveAtaUnitDisplay,
+} from '@/lib/services/sacramental-minutes';
 import { MemberAutocomplete } from '@/components/unit/member-autocomplete';
 import { CallingAutocomplete } from '@/components/unit/calling-autocomplete';
 import { HymnSelector } from '@/components/unit/hymn-selector';
-
-function formatAtaDate(dateStr: string) {
-  try {
-    const safeStr = dateStr.includes('T') ? dateStr : `${dateStr}T12:00:00`;
-    return format(parseISO(safeStr), "dd 'de' MMMM 'de' yyyy", { locale: ptBR });
-  } catch {
-    return dateStr;
-  }
-}
 
 type MinuteEditorSection = 'info' | 'opening' | 'affairs' | 'sacrament' | 'messages' | 'closing';
 
@@ -107,13 +105,22 @@ export default function EditarAtaPage() {
 
   // Navegação de abas
   const [activeSection, setActiveSection] = useState<MinuteEditorSection>('info');
+  const [sectionDirection, setSectionDirection] = useState<'forward' | 'backward'>('forward');
+  const sectionTabsRef = useRef<HTMLDivElement>(null);
+  const sectionPillRef = useSlidingIndicator(activeSection, sectionTabsRef);
+  const [tabsMounted, setTabsMounted] = useState(false);
+
+  useEffect(() => {
+    if (isLoaded && meeting) {
+      setTabsMounted(true);
+    }
+  }, [isLoaded, meeting]);
 
   const [members, setMembers] = useState<Member[]>([]);
   const [unitCallings, setUnitCallings] = useState<UnitCalling[]>([]);
   const [welcomeTemplates, setWelcomeTemplates] = useState<WelcomeMemberTemplates | null>(null);
   const [showTemplatesModal, setShowTemplatesModal] = useState(false);
-  const [expandedTopicMudanca, setExpandedTopicMudanca] = useState(true);
-  const [expandedTopicConverso, setExpandedTopicConverso] = useState(true);
+  const [activeTemplateCategory, setActiveTemplateCategory] = useState<'mudanca' | 'converso'>('mudanca');
 
   useEffect(() => {
     if (user?.unitId) {
@@ -132,24 +139,13 @@ export default function EditarAtaPage() {
           setMeeting(found);
           setTime(found.time || '');
 
-          let currentUnitType: 'ala' | 'ramo' = found.unitType || 'ala';
-          let currentUnitName = found.unitName || '';
-
           const profile = db.getUnitProfile(user.unitId);
           const unit = db.getUnit(user.unitId);
-          if (!found.unitType) {
-            if (profile?.unitType === 'ramo' || (!profile?.unitType && unit?.name?.toLowerCase().startsWith('ramo'))) {
-              currentUnitType = 'ramo';
-            } else if (profile?.unitType === 'ala' || (!profile?.unitType && unit?.name?.toLowerCase().startsWith('ala'))) {
-              currentUnitType = 'ala';
-            }
-          }
-          if (!currentUnitName) {
-            const rawName = unit?.name || '';
-            const cleanName = rawName.replace(/^(ala|ramo)\s+/i, '').trim();
-            const typeLabel = currentUnitType === 'ramo' ? 'Ramo' : 'Ala';
-            currentUnitName = cleanName ? `${typeLabel} ${cleanName}` : (rawName || typeLabel);
-          }
+          const resolvedUnit = resolveAtaUnitDisplay(unit, profile);
+          const currentUnitType: 'ala' | 'ramo' = found.unitType || resolvedUnit.unitType;
+          const currentUnitName =
+            found.unitName ||
+            SacramentalMinutesService.resolveUnitInfo(unit?.id || '', unit?.name, currentUnitType).fullUnitName;
 
           setUnitType(currentUnitType);
           setUnitName(currentUnitName);
@@ -325,6 +321,13 @@ export default function EditarAtaPage() {
         return { ...w, templateUsed, finalGeneratedText: finalGeneratedText || '' };
       });
 
+      const hasNewConvertWelcomes = processedWelcomes.some(w => w.type === 'novo_membro');
+      const hasTransferWelcomes = processedWelcomes.some(w => w.type !== 'novo_membro');
+      const resolvedSupportText =
+        hasNewConvertWelcomes && !hasTransferWelcomes
+          ? (welcomeTemplates?.convertSupportTemplate || welcomeTemplates?.supportTemplate || "Estamos felizes em recebê-los. Aqueles que desejarem demonstrar apoio, manifestem-se.")
+          : (welcomeTemplates?.supportTemplate || welcomeTemplates?.convertSupportTemplate || "Estamos felizes em recebê-los. Aqueles que desejarem demonstrar apoio, manifestem-se.");
+
       const updatedRecord: SacramentalMeetingRecord = {
         ...meeting,
         time,
@@ -350,12 +353,14 @@ export default function EditarAtaPage() {
         sustainings,
         ordinations,
         welcomes: processedWelcomes,
-        welcomeSupportText: welcomeTemplates?.supportTemplate || "Estamos felizes em recebê-los. Aqueles que desejarem demonstrar apoio, manifestem-se.",
+        welcomeSupportText: resolvedSupportText,
         simplifiedAffairs,
         sacramentHymn,
         sacramentHymnId,
         sacramentHymnNumber,
-        messages,
+        messages: isFastAndTestimony
+          ? messages.map(m => ({ ...m, type: 'testemunho' as const, theme: '', expectedTime: '' }))
+          : messages,
         specialHymn,
         specialHymnId,
         specialHymnNumber,
@@ -393,23 +398,35 @@ export default function EditarAtaPage() {
   const isFirstSection = currentSectionIndex === 0;
   const isLastSection = currentSectionIndex === sections.length - 1;
 
+  const selectSection = (nextId: MinuteEditorSection) => {
+    const nextIdx = sections.findIndex(s => s.id === nextId);
+    setSectionDirection(nextIdx >= currentSectionIndex ? 'forward' : 'backward');
+    setActiveSection(nextId);
+  };
+
   const goToNextSection = () => {
-    if (!isLastSection) setActiveSection(sections[currentSectionIndex + 1].id);
+    if (!isLastSection) {
+      setSectionDirection('forward');
+      setActiveSection(sections[currentSectionIndex + 1].id);
+    }
   };
   const goToPrevSection = () => {
-    if (!isFirstSection) setActiveSection(sections[currentSectionIndex - 1].id);
+    if (!isFirstSection) {
+      setSectionDirection('backward');
+      setActiveSection(sections[currentSectionIndex - 1].id);
+    }
   };
 
   if (!isLoaded || !meeting) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+      <div className="w-full max-w-5xl mx-auto py-4">
+        <RouteLoadingView title="Carregando ata sacramental..." variant="detail" />
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col pb-32 gap-3.5 max-w-5xl mx-auto w-full min-w-0">
+    <div className="flex flex-col pb-4 md:pb-24 gap-3.5 max-w-5xl mx-auto w-full min-w-0">
       {/* CABEÇALHO */}
       <div className="flex items-center justify-between gap-3 px-0.5">
         <div className="flex items-center gap-2 min-w-0">
@@ -480,19 +497,36 @@ export default function EditarAtaPage() {
 
       {/* ABAS DE NAVEGAÇÃO MOBILE FIRST - ROLAGEM RIGIDAMENTE ISOLADA */}
       <div className="w-full max-w-full min-w-0 overflow-hidden">
-        <div className="flex items-center gap-2 overflow-x-auto py-1 px-0.5 w-full overscroll-x-contain [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        <div
+          ref={sectionTabsRef}
+          role="tablist"
+          aria-label="Seções da ata sacramental"
+          className="relative flex items-center gap-1.5 overflow-x-auto py-1 px-1 w-full rounded-2xl bg-surface-container-low border border-outline-variant/30 overscroll-x-contain [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+        >
+          <span
+            ref={sectionPillRef}
+            aria-hidden="true"
+            className={cn(
+              "t-tabs-pill pointer-events-none absolute top-0 left-0 z-0 rounded-xl bg-primary shadow-xs",
+              !tabsMounted && "opacity-0"
+            )}
+          />
           {sections.map((sec) => {
             const isActive = activeSection === sec.id;
             return (
               <button
                 key={sec.id}
                 type="button"
-                onClick={() => setActiveSection(sec.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs whitespace-nowrap transition-all border shrink-0 cursor-pointer select-none ${
-                  isActive 
-                    ? 'bg-primary text-on-primary border-primary shadow-xs font-bold' 
-                    : 'bg-surface text-on-surface-variant border-outline-variant/40 hover:bg-surface-container-low font-medium'
-                }`}
+                role="tab"
+                aria-selected={isActive}
+                data-tab-active={isActive ? 'true' : 'false'}
+                onClick={() => selectSection(sec.id)}
+                className={cn(
+                  "relative z-10 flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs whitespace-nowrap transition-colors shrink-0 cursor-pointer select-none",
+                  isActive
+                    ? cn("text-on-primary font-bold", !tabsMounted && "bg-primary shadow-xs")
+                    : "text-on-surface-variant hover:text-on-surface font-medium"
+                )}
               >
                 <MaterialSymbol name={sec.icon} size={16} />
                 <span>{sec.shortTitle}</span>
@@ -506,7 +540,8 @@ export default function EditarAtaPage() {
       </div>
 
       {/* CONTEÚDO DA SEÇÃO ATIVA */}
-      <Card className="p-5 sm:p-6 shadow-sm border border-outline-variant/30">
+      <Card className="p-5 sm:p-6 shadow-sm border border-outline-variant/30 overflow-visible">
+        <StepTransition stepKey={activeSection} direction={sectionDirection}>
         {/* ABA 1: INFORMAÇÕES (SEM TIPO DE UNIDADE E SEM TÍTULO OFICIAL) */}
         {activeSection === 'info' && (
           <div className="space-y-4">
@@ -640,8 +675,8 @@ export default function EditarAtaPage() {
                 label={simplifiedAffairs ? 'Modo Simplificado' : 'Modo Completo (Padrão)'}
                 description={
                   simplifiedAffairs
-                    ? 'Exibe na ata apenas o nome e o cargo/chamado/categoria, ocultando as frases e textos longos de apoio ao púlpito.'
-                    : 'Exibe a ata com todos os textos e scripts litúrgicos de apoio de leitura ao púlpito.'
+                    ? 'Exibe na ata apenas o nome e o chamado.'
+                    : 'Exibe a ata com frases de apoio para leitura no púlpito.'
                 }
               />
             </div>
@@ -681,15 +716,19 @@ export default function EditarAtaPage() {
                       label="Pessoa" 
                       value={rel.person} 
                       onChange={(v, id, g) => {
-                        const updated = [...releases];
-                        updated[idx] = { ...updated[idx], person: v, personId: id, gender: g };
-                        setReleases(updated);
+                        setReleases((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, person: v, personId: id, gender: g } : item
+                          )
+                        );
                       }} 
                       onSelectMemberWithCalling={(m, calling) => {
                         if (calling) {
-                          const updated = [...releases];
-                          updated[idx] = { ...updated[idx], calling };
-                          setReleases(updated);
+                          setReleases((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, calling } : item
+                            )
+                          );
                         }
                       }}
                       members={members} 
@@ -891,7 +930,7 @@ export default function EditarAtaPage() {
                         value={wel.personFamily} 
                         onChange={(v, id, g) => {
                           const updated = [...welcomes];
-                          const detectedGender: 'M' | 'F' = g === 'female' ? 'F' : 'M';
+                          const detectedGender = g === 'F' ? 'F' : g === 'M' ? 'M' : (updated[idx].gender || 'M');
                           const newWel = { ...updated[idx], personFamily: v, personFamilyId: id, gender: detectedGender };
                           if (welcomeTemplates && (!updated[idx].finalGeneratedText || updated[idx].finalGeneratedText === computeWelcomeText(updated[idx], welcomeTemplates))) {
                             newWel.finalGeneratedText = computeWelcomeText(newWel, welcomeTemplates);
@@ -1027,7 +1066,7 @@ export default function EditarAtaPage() {
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface flex items-center gap-2">
                 <MaterialSymbol name={isFastAndTestimony ? "record_voice_over" : "menu_book"} size={18} className="text-primary" />
-                {isFastAndTestimony ? "Testemunhos da Congregação" : `Mensagens do Evangelho (${messages.length})`}
+                {isFastAndTestimony ? `Testemunhos da Congregação (${messages.length})` : `Mensagens do Evangelho (${messages.length})`}
               </h3>
               <SecondaryButton 
                 onClick={() => setMessages([...messages, { id: generateId(), person: '', type: isFastAndTestimony ? 'testemunho' : 'mensagem', theme: '', expectedTime: '' }])}
@@ -1058,59 +1097,78 @@ export default function EditarAtaPage() {
                     Remover
                   </button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {isFastAndTestimony ? (
                   <MemberAutocomplete 
-                    label="Pessoa" 
+                    label="Nome" 
                     value={msg.person} 
                     onChange={(v, id) => {
                       const updated = [...messages];
-                      updated[idx] = { ...updated[idx], person: v, personId: id };
+                      updated[idx] = { ...updated[idx], person: v, personId: id, type: 'testemunho', theme: '', expectedTime: '' };
                       setMessages(updated);
                     }} 
                     members={members} 
                     callingsMap={callingsMap}
-                    placeholder="Nome do discursante" 
+                    placeholder="Nome de quem prestou testemunho" 
                   />
-                  <Select 
-                    label="Tipo" 
-                    value={msg.type} 
-                    onChange={e => {
-                      const updated = [...messages];
-                      updated[idx] = { ...updated[idx], type: e.target.value as any };
-                      setMessages(updated);
-                    }}
-                    options={[
-                      { value: 'mensagem', label: 'Mensagem do Evangelho' },
-                      { value: 'testemunho', label: 'Testemunho' }
-                    ]} 
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input 
-                    label="Tema (opcional)" 
-                    value={msg.theme || ''} 
-                    onChange={e => {
-                      const updated = [...messages];
-                      updated[idx] = { ...updated[idx], theme: e.target.value };
-                      setMessages(updated);
-                    }} 
-                    placeholder="Ex: Fé em Jesus Cristo" 
-                  />
-                  <Input 
-                    type="number"
-                    min="1"
-                    max="60"
-                    label="Tempo previsto (minutos)" 
-                    value={msg.expectedTime ? msg.expectedTime.replace(/\D/g, '') : ''} 
-                    onChange={e => {
-                      const updated = [...messages];
-                      updated[idx] = { ...updated[idx], expectedTime: e.target.value.replace(/\D/g, '') };
-                      setMessages(updated);
-                    }} 
-                    placeholder="Ex: 10" 
-                    helperText="Apenas o número de minutos"
-                  />
-                </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <MemberAutocomplete 
+                        label="Pessoa" 
+                        value={msg.person} 
+                        onChange={(v, id) => {
+                          const updated = [...messages];
+                          updated[idx] = { ...updated[idx], person: v, personId: id };
+                          setMessages(updated);
+                        }} 
+                        members={members} 
+                        callingsMap={callingsMap}
+                        placeholder="Nome do discursante" 
+                      />
+                      <Select 
+                        label="Tipo" 
+                        value={msg.type} 
+                        onChange={e => {
+                          const updated = [...messages];
+                          updated[idx] = { ...updated[idx], type: e.target.value as any };
+                          setMessages(updated);
+                        }}
+                        options={[
+                          { value: 'mensagem', label: 'Mensagem do Evangelho' },
+                          { value: 'testemunho', label: 'Testemunho' }
+                        ]} 
+                      />
+                    </div>
+                    {msg.type !== 'testemunho' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Input 
+                          label="Tema (opcional)" 
+                          value={msg.theme || ''} 
+                          onChange={e => {
+                            const updated = [...messages];
+                            updated[idx] = { ...updated[idx], theme: e.target.value };
+                            setMessages(updated);
+                          }} 
+                          placeholder="Ex: Fé em Jesus Cristo" 
+                        />
+                        <Input 
+                          type="number"
+                          min="1"
+                          max="60"
+                          label="Tempo previsto (minutos)" 
+                          value={msg.expectedTime ? msg.expectedTime.replace(/\D/g, '') : ''} 
+                          onChange={e => {
+                            const updated = [...messages];
+                            updated[idx] = { ...updated[idx], expectedTime: e.target.value.replace(/\D/g, '') };
+                            setMessages(updated);
+                          }} 
+                          placeholder="Ex: 10" 
+                          helperText="Apenas o número de minutos"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             ))}
 
@@ -1181,17 +1239,18 @@ export default function EditarAtaPage() {
             </div>
           </div>
         )}
+        </StepTransition>
       </Card>
 
-      {/* BARRA DE AÇÃO INFERIOR FIXA (MOBILE FIRST) */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-outline-variant/30 p-3 sm:p-4 shadow-lg">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-2.5">
+      {/* BARRA DE AÇÃO INFERIOR (CARD NO MOBILE AO FINAL DO CONTEÚDO, FIXA NO DESKTOP) */}
+      <div className="w-full rounded-xl bg-surface border border-outline-variant/30 shadow-sm p-3.5 md:fixed md:bottom-0 md:left-0 md:right-0 md:z-40 md:rounded-none md:bg-surface/95 md:backdrop-blur-md md:border-x-0 md:border-b-0 md:border-t md:p-4 md:shadow-lg">
+        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
           {/* LADO ESQUERDO: CANCELAR E SALVAR LADO A LADO */}
           <div className="flex items-center gap-2">
             <SecondaryButton 
               onClick={() => router.push(`/unidade/atas/${meeting.id}`)} 
               disabled={isSubmitting} 
-              className="px-3.5 sm:px-4 text-xs font-semibold justify-center h-10"
+              className="px-3.5 sm:px-4 text-xs font-semibold justify-center min-h-[44px] md:h-10"
             >
               Cancelar
             </SecondaryButton>
@@ -1200,7 +1259,7 @@ export default function EditarAtaPage() {
               disabled={isSubmitting}
               isLoading={isSubmitting}
               iconLeft="check" 
-              className="px-4 sm:px-5 text-xs font-semibold justify-center h-10 shadow-sm"
+              className="px-4 sm:px-5 text-xs font-semibold justify-center min-h-[44px] md:h-10 shadow-sm"
             >
               Salvar ata
             </PrimaryButton>
@@ -1213,7 +1272,7 @@ export default function EditarAtaPage() {
                 onClick={goToPrevSection} 
                 disabled={isSubmitting} 
                 iconLeft="chevron_left" 
-                className="px-2.5 sm:px-3 h-10 justify-center text-xs"
+                className="px-3 min-w-[44px] min-h-[44px] md:h-10 justify-center text-xs"
               >
                 <span className="hidden sm:inline">Anterior</span>
               </SecondaryButton>
@@ -1223,7 +1282,7 @@ export default function EditarAtaPage() {
                 onClick={goToNextSection} 
                 disabled={isSubmitting} 
                 iconRight="chevron_right" 
-                className="px-2.5 sm:px-3 h-10 justify-center text-xs bg-surface-container-high"
+                className="px-3 min-w-[44px] min-h-[44px] md:h-10 justify-center text-xs bg-surface-container-high"
               >
                 <span className="hidden sm:inline">Próximo</span>
               </SecondaryButton>
@@ -1232,139 +1291,172 @@ export default function EditarAtaPage() {
         </div>
       </div>
 
-      {/* MODAL CONFIGURAÇÃO DE MODELOS DE BOAS-VINDAS (COM 2 TÓPICOS QUE EXPANDEM) */}
-      <AppDialog
+      {/* BOTTOM SHEET: MODELOS DE FRASES DE BOAS-VINDAS */}
+      <AppBottomSheet
         isOpen={showTemplatesModal}
         onClose={() => setShowTemplatesModal(false)}
         title="Modelos de Frases de Boas-Vindas"
+        subtitle="Personalize as frases lidas no púlpito"
+        bodyClassName="hide-scrollbar"
+        className="md:max-w-2xl"
+        actions={
+          <div className="flex w-full sm:w-auto items-center justify-end gap-2.5">
+            <SecondaryButton
+              onClick={() => setShowTemplatesModal(false)}
+              className="flex-1 sm:flex-none min-h-[44px]"
+            >
+              Cancelar
+            </SecondaryButton>
+            <PrimaryButton
+              onClick={handleSaveTemplates}
+              iconLeft="check"
+              className="flex-1 sm:flex-none min-h-[44px]"
+            >
+              Salvar modelos
+            </PrimaryButton>
+          </div>
+        }
       >
-        <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
-          <p className="text-xs text-on-surface-variant">
-            Personalize as frases lidas no púlpito para cada caso. Use <strong>[Nome]</strong> onde deve entrar o nome da pessoa ou família.
-          </p>
-          
-          {welcomeTemplates && (
-            <div className="space-y-3">
-              {/* TÓPICO 1: MEMBROS QUE SE MUDARAM PARA A ALA */}
-              <div className="border border-outline-variant/60 rounded-xl overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setExpandedTopicMudanca(!expandedTopicMudanca)}
-                  className="w-full flex items-center justify-between p-3.5 bg-surface-container-low hover:bg-surface-container transition-colors text-left"
-                >
-                  <div className="flex items-center gap-2">
-                    <MaterialSymbol name="move_down" size={18} className="text-primary" />
-                    <span className="text-sm font-bold text-on-surface">
-                      1. Membros que se mudaram para a ala
-                    </span>
-                  </div>
-                  <MaterialSymbol 
-                    name={expandedTopicMudanca ? "expand_less" : "expand_more"} 
-                    size={20} 
-                    className="text-on-surface-variant" 
-                  />
-                </button>
+        <div className="space-y-4">
+          {/* Seletor segmentado de categoria (elimina accordions e rolagens aninhadas) */}
+          <div
+            role="tablist"
+            aria-label="Categoria de boas-vindas"
+            className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-surface-container-low border border-outline-variant/40"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTemplateCategory === 'mudanca'}
+              onClick={() => setActiveTemplateCategory('mudanca')}
+              className={cn(
+                'flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm transition-all cursor-pointer',
+                activeTemplateCategory === 'mudanca'
+                  ? 'bg-primary text-on-primary font-bold shadow-xs'
+                  : 'text-on-surface-variant hover:text-on-surface font-medium'
+              )}
+            >
+              <MaterialSymbol name="move_down" size={18} />
+              <span className="truncate">Mudança para a Ala</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTemplateCategory === 'converso'}
+              onClick={() => setActiveTemplateCategory('converso')}
+              className={cn(
+                'flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm transition-all cursor-pointer',
+                activeTemplateCategory === 'converso'
+                  ? 'bg-primary text-on-primary font-bold shadow-xs'
+                  : 'text-on-surface-variant hover:text-on-surface font-medium'
+              )}
+            >
+              <MaterialSymbol name="person_add" size={18} />
+              <span className="truncate">Recém-Conversos</span>
+            </button>
+          </div>
 
-                {expandedTopicMudanca && (
-                  <div className="p-3.5 space-y-3 bg-surface border-t border-outline-variant/40 text-xs">
-                    <TextArea 
-                      label="Pessoa Masculina (Irmão)" 
-                      value={welcomeTemplates.maleTemplate} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, maleTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                    <TextArea 
-                      label="Pessoa Feminina (Irmã)" 
-                      value={welcomeTemplates.femaleTemplate} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, femaleTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                    <TextArea 
-                      label="Mais de uma Pessoa" 
-                      value={welcomeTemplates.pluralTemplate} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, pluralTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                    <TextArea 
-                      label="Família" 
-                      value={welcomeTemplates.familyTemplate} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, familyTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                    <TextArea 
-                      label="Frase após apresentação (pedido de apoio)" 
-                      value={welcomeTemplates.supportTemplate} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, supportTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                  </div>
-                )}
+          {/* Dica de variável */}
+          <div className="rounded-xl bg-info-container text-on-info-container px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
+            <div className="w-7 h-7 rounded-full bg-surface/80 flex items-center justify-center shrink-0">
+              <MaterialSymbol name="info" size={16} />
+            </div>
+            <p className="leading-relaxed pt-0.5">
+              Use <strong>[Nome]</strong> (ou <strong>[Nomes]</strong> no plural) onde deve entrar o nome da pessoa ou família.
+            </p>
+          </div>
+
+          {welcomeTemplates && activeTemplateCategory === 'mudanca' && (
+            <div className="space-y-3" role="tabpanel" aria-label="Mudança para a Ala">
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Pessoa Masculina (Irmão)"
+                  value={welcomeTemplates.maleTemplate}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, maleTemplate: e.target.value })}
+                />
               </div>
-
-              {/* TÓPICO 2: RECÉM-CONVERSOS (NOVOS MEMBROS) */}
-              <div className="border border-outline-variant/60 rounded-xl overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setExpandedTopicConverso(!expandedTopicConverso)}
-                  className="w-full flex items-center justify-between p-3.5 bg-surface-container-low hover:bg-surface-container transition-colors text-left"
-                >
-                  <div className="flex items-center gap-2">
-                    <MaterialSymbol name="person_add" size={18} className="text-primary" />
-                    <span className="text-sm font-bold text-on-surface">
-                      2. Recém-Conversos (Batizados recentemente)
-                    </span>
-                  </div>
-                  <MaterialSymbol 
-                    name={expandedTopicConverso ? "expand_less" : "expand_more"} 
-                    size={20} 
-                    className="text-on-surface-variant" 
-                  />
-                </button>
-
-                {expandedTopicConverso && (
-                  <div className="p-3.5 space-y-3 bg-surface border-t border-outline-variant/40 text-xs">
-                    <TextArea 
-                      label="Pessoa Masculina (Irmão batizado)" 
-                      value={welcomeTemplates.convertMaleTemplate || ''} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertMaleTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                    <TextArea 
-                      label="Pessoa Feminina (Irmã batizada)" 
-                      value={welcomeTemplates.convertFemaleTemplate || ''} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertFemaleTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                    <TextArea 
-                      label="Mais de uma Pessoa" 
-                      value={welcomeTemplates.convertPluralTemplate || ''} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertPluralTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                    <TextArea 
-                      label="Família" 
-                      value={welcomeTemplates.convertFamilyTemplate || ''} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertFamilyTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                    <TextArea 
-                      label="Frase após apresentação (pedido de apoio)" 
-                      value={welcomeTemplates.convertSupportTemplate || ''} 
-                      onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertSupportTemplate: e.target.value })} 
-                      rows={2} 
-                    />
-                  </div>
-                )}
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Pessoa Feminina (Irmã)"
+                  value={welcomeTemplates.femaleTemplate}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, femaleTemplate: e.target.value })}
+                />
+              </div>
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Mais de uma Pessoa"
+                  value={welcomeTemplates.pluralTemplate}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, pluralTemplate: e.target.value })}
+                />
+              </div>
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Família"
+                  value={welcomeTemplates.familyTemplate}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, familyTemplate: e.target.value })}
+                />
+              </div>
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Frase após apresentação (pedido de apoio)"
+                  value={welcomeTemplates.supportTemplate}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, supportTemplate: e.target.value })}
+                />
               </div>
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-outline-variant/30">
-            <SecondaryButton onClick={() => setShowTemplatesModal(false)}>Cancelar</SecondaryButton>
-            <PrimaryButton onClick={handleSaveTemplates}>Salvar modelos</PrimaryButton>
-          </div>
+          {welcomeTemplates && activeTemplateCategory === 'converso' && (
+            <div className="space-y-3" role="tabpanel" aria-label="Recém-Conversos">
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Pessoa Masculina (Irmão batizado)"
+                  value={welcomeTemplates.convertMaleTemplate || ''}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertMaleTemplate: e.target.value })}
+                />
+              </div>
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Pessoa Feminina (Irmã batizada)"
+                  value={welcomeTemplates.convertFemaleTemplate || ''}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertFemaleTemplate: e.target.value })}
+                />
+              </div>
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Mais de uma Pessoa"
+                  value={welcomeTemplates.convertPluralTemplate || ''}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertPluralTemplate: e.target.value })}
+                />
+              </div>
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Família"
+                  value={welcomeTemplates.convertFamilyTemplate || ''}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertFamilyTemplate: e.target.value })}
+                />
+              </div>
+              <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low/50 p-3.5">
+                <TextArea
+                  autoGrow
+                  label="Frase após apresentação (pedido de apoio)"
+                  value={welcomeTemplates.convertSupportTemplate || ''}
+                  onChange={e => setWelcomeTemplates({ ...welcomeTemplates, convertSupportTemplate: e.target.value })}
+                />
+              </div>
+            </div>
+          )}
         </div>
-      </AppDialog>
+      </AppBottomSheet>
     </div>
   );
 }

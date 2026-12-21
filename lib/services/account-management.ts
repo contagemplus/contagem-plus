@@ -2,13 +2,17 @@ import { db } from '../storage';
 import {
   AccessArea,
   HighCouncilDetails,
+  UnitAccessScope,
+  UnitCalling,
   UserAccount,
   UserInvite,
   PasswordResetToken,
   User,
 } from '../types';
+import { getUnitCallingOptions } from '../constants/account-management';
 import { CONTAGEM_STAKE_ID } from './stakes';
 import { getStakeLeadershipSummary } from './stake-leadership';
+import { formatBrazilianPersonName, formatCallingTitle } from '../utils/name-formatting';
 
 export interface CreateAccountInput {
   memberId: string;
@@ -22,6 +26,7 @@ export interface CreateAccountInput {
   callingTitle: string;
   stakeId?: string;
   unitId?: string;
+  unitAccessScope?: UnitAccessScope;
   highCouncilDetails?: HighCouncilDetails;
 }
 
@@ -102,11 +107,26 @@ export function isMemberAccountActive(memberId: string): boolean {
 }
 
 /**
- * Retorna as responsabilidades já atribuídas a outros líderes do Sumo Conselho,
- * mapeando o código ou nome da responsabilidade para o nome do líder designado.
+ * Localiza eventual conta inativa vinculada ao membro para permitir reativação
+ * em vez de duplicar cadastros.
  */
-export function listAssignedResponsibilities(): Record<string, { memberName: string }> {
-  const assigned: Record<string, { memberName: string }> = {};
+export function findInactiveAccountByMemberId(memberId: string): UserAccount | undefined {
+  const accounts = db.getUserAccounts();
+  return accounts.find(a => a.memberId === memberId && a.status === 'inactive');
+}
+
+export interface AssignedResponsibilityOwner {
+  memberName: string;
+  accountId?: string;
+  memberId?: string;
+}
+
+/**
+ * Retorna as responsabilidades já atribuídas a outros líderes do Sumo Conselho,
+ * mapeando o código ou nome da responsabilidade para o líder designado.
+ */
+export function listAssignedResponsibilities(): Record<string, AssignedResponsibilityOwner> {
+  const assigned: Record<string, AssignedResponsibilityOwner> = {};
 
   // 1. Consulta contas de usuários ativas/pendentes que são Sumo Conselheiros
   const accounts = db.getUserAccounts();
@@ -117,10 +137,14 @@ export function listAssignedResponsibilities(): Record<string, { memberName: str
       account.status !== 'inactive' &&
       account.highCouncilDetails?.responsibilities
     ) {
-      const leaderName = account.memberName;
+      const owner: AssignedResponsibilityOwner = {
+        memberName: account.memberName,
+        accountId: account.id,
+        memberId: account.memberId,
+      };
       for (const resp of account.highCouncilDetails.responsibilities) {
-        assigned[resp] = { memberName: leaderName };
-        assigned[resp.toUpperCase()] = { memberName: leaderName };
+        assigned[resp] = owner;
+        assigned[resp.toUpperCase()] = owner;
       }
     }
   }
@@ -130,10 +154,14 @@ export function listAssignedResponsibilities(): Record<string, { memberName: str
   for (const profile of sumoProfiles) {
     const member = db.getMember(profile.memberId);
     const leaderName = member?.fullName || 'Líder Designado';
+    const owner: AssignedResponsibilityOwner = {
+      memberName: leaderName,
+      memberId: profile.memberId,
+    };
     if (Array.isArray(profile.responsibilities)) {
       for (const r of profile.responsibilities) {
-        if (r.code) assigned[r.code.toUpperCase()] = { memberName: leaderName };
-        if (r.label) assigned[r.label] = { memberName: leaderName };
+        if (r.code) assigned[r.code.toUpperCase()] = owner;
+        if (r.label) assigned[r.label] = owner;
       }
     }
   }
@@ -230,21 +258,43 @@ export function createPendingAccount(input: CreateAccountInput): { account: User
   const accountId = 'acc_' + Math.random().toString(36).substring(2, 11);
   const inviteId = 'inv_' + Math.random().toString(36).substring(2, 11);
   const token = generateInviteToken();
+  const formattedMemberName = formatBrazilianPersonName(input.memberName);
+  const formattedCallingTitle = formatCallingTitle(input.callingTitle);
+  const unitAccessScope: UnitAccessScope | undefined =
+    input.accessArea === 'unidade'
+      ? input.unitAccessScope === 'missionary_coordination'
+        ? 'missionary_coordination'
+        : 'full'
+      : undefined;
 
   const account: UserAccount = {
     id: accountId,
     memberId: input.memberId,
-    memberName: input.memberName,
+    memberName: formattedMemberName,
     memberUnitId: input.memberUnitId,
     memberUnitName: input.memberUnitName,
     username: cleanUsername,
     phone: input.phone?.trim() || undefined,
     supportDate: input.supportDate?.trim() || undefined,
     accessArea: input.accessArea,
-    callingTitle: input.callingTitle,
+    callingTitle: formattedCallingTitle,
     stakeId: input.stakeId || CONTAGEM_STAKE_ID,
     unitId: input.accessArea === 'unidade' ? input.unitId : undefined,
-    highCouncilDetails: input.callingTitle === 'Sumo Conselheiro' ? input.highCouncilDetails : undefined,
+    highCouncilDetails: formattedCallingTitle === 'Sumo Conselheiro' ? input.highCouncilDetails : undefined,
+    ...(unitAccessScope === 'missionary_coordination'
+      ? {
+          permissions: {
+            accessMode: 'restrito' as const,
+            modules: {
+              conselho: {},
+              gestao: {},
+            },
+            unitFullAccess: false,
+            unitAccessScope: 'missionary_coordination' as const,
+            updatedAt: createdAt,
+          },
+        }
+      : {}),
     status: 'pending',
     createdAt,
     updatedAt: createdAt,
@@ -254,7 +304,7 @@ export function createPendingAccount(input: CreateAccountInput): { account: User
     id: inviteId,
     accountId,
     username: cleanUsername,
-    memberName: input.memberName,
+    memberName: formattedMemberName,
     token,
     createdAt,
     expiresAt,
@@ -306,6 +356,18 @@ export function getInviteByToken(token: string): { invite: UserInvite; account: 
   return { invite, account };
 }
 
+function toBase64Utf8(value: string): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(value, 'utf-8').toString('base64');
+  }
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
 /**
  * Hash simples e seguro para simulação local sem plaintext.
  */
@@ -317,7 +379,7 @@ export function hashPassword(password: string): string {
     hash = ((hash << 5) + hash) + salted.charCodeAt(i);
     hash |= 0;
   }
-  return 'h_' + Math.abs(hash).toString(16) + Buffer.from(password).toString('base64').substring(0, 10);
+  return 'h_' + Math.abs(hash).toString(16) + toBase64Utf8(password).substring(0, 10);
 }
 
 /**
@@ -325,6 +387,88 @@ export function hashPassword(password: string): string {
  */
 export function mapCallingToRole(accessArea: AccessArea): User['role'] {
   return accessArea === 'estaca' ? 'estaca' : 'unidade';
+}
+
+function syncAccountUnitCalling(account: UserAccount): void {
+  if (
+    account.accessArea !== 'unidade' ||
+    !account.unitId ||
+    !account.callingTitle ||
+    account.permissions?.unitAccessScope === 'missionary_coordination'
+  ) {
+    return;
+  }
+
+  try {
+    const callings = db.getUnitCallings(account.unitId);
+    const ct = account.callingTitle.toLowerCase();
+    const targetCalling = callings.find((c) => {
+      const t = c.title.toLowerCase();
+      const org = c.organization.toLowerCase();
+      const isExecutiveOrg =
+        org.includes('bispado') ||
+        org.includes('presidência do ramo') ||
+        org.includes('presidencia do ramo') ||
+        org.includes('secretár') ||
+        org.includes('secretar');
+      if (ct === 'bispo') return t === 'bispo';
+      if (ct === 'presidente do ramo') return t === 'presidente do ramo' || t === 'bispo';
+      if (!isExecutiveOrg) return false;
+      if (ct.includes('primeiro') || ct.includes('1º') || ct.includes('1o')) {
+        return (
+          t.includes('primeiro conselheiro') ||
+          t.includes('1º conselheiro') ||
+          t.includes('1o conselheiro')
+        );
+      }
+      if (ct.includes('segundo') || ct.includes('2º') || ct.includes('2o')) {
+        return (
+          t.includes('segundo conselheiro') ||
+          t.includes('2º conselheiro') ||
+          t.includes('2o conselheiro')
+        );
+      }
+      if (ct.includes('secretár') || ct.includes('secretar')) {
+        return t.includes('secretário da ala') || t.includes('secretário do ramo') || t === 'secretário';
+      }
+      return false;
+    });
+
+    if (
+      targetCalling &&
+      (targetCalling.memberId !== account.memberId || targetCalling.memberName !== account.memberName)
+    ) {
+      targetCalling.memberId = account.memberId;
+      targetCalling.memberName = account.memberName;
+      db.saveUnitCalling(targetCalling);
+    }
+  } catch {
+    // Ignora se não houver chamados inicializados na unidade
+  }
+}
+
+function clearAccountUnitCalling(account: UserAccount): void {
+  if (
+    account.accessArea !== 'unidade' ||
+    !account.unitId ||
+    !account.memberId ||
+    account.permissions?.unitAccessScope === 'missionary_coordination'
+  ) {
+    return;
+  }
+
+  try {
+    const callings = db.getUnitCallings(account.unitId);
+    for (const calling of callings) {
+      if (calling.memberId === account.memberId) {
+        calling.memberId = undefined;
+        calling.memberName = undefined;
+        db.saveUnitCalling(calling);
+      }
+    }
+  } catch {
+    // Ignora se não houver chamados inicializados na unidade
+  }
 }
 
 /**
@@ -353,13 +497,18 @@ export function activateAccount(
     throw new Error('Este convite foi cancelado.');
   }
 
-  const email = input.email.trim();
+  if (account.status === 'inactive') {
+    throw new Error('Esta conta está desativada pela liderança da Estaca.');
+  }
+
+  const email = input.email.trim().toLowerCase();
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailRegex.test(email)) {
     throw new Error('Formato de e-mail inválido.');
   }
 
-  if (!input.password || input.password.length < 6) {
+  const trimmedPassword = input.password.trim();
+  if (!trimmedPassword || trimmedPassword.length < 6) {
     throw new Error('A senha deve conter no mínimo 6 caracteres.');
   }
 
@@ -373,7 +522,7 @@ export function activateAccount(
   // 2. Atualiza conta
   account.status = 'active';
   account.email = email;
-  account.passwordHash = hashPassword(input.password);
+  account.passwordHash = hashPassword(trimmedPassword);
   account.activatedAt = nowIso;
   account.updatedAt = nowIso;
   db.saveUserAccount(account);
@@ -392,6 +541,54 @@ export function activateAccount(
     stakeId: account.stakeId,
   };
   db.saveUser(appUser);
+
+  syncAccountUnitCalling(account);
+
+  return { account, invite };
+}
+
+/**
+ * Reemite um novo convite válido por 2 horas para uma conta pendente,
+ * cancelando convites pendentes anteriores da mesma conta.
+ */
+export function regenerateAccountInvite(
+  accountId: string
+): { account: UserAccount; invite: UserInvite } {
+  const account = db.getUserAccount(accountId);
+  if (!account) {
+    throw new Error('Conta não encontrada.');
+  }
+
+  if (account.status !== 'pending') {
+    throw new Error('Somente contas pendentes podem receber um novo link de convite.');
+  }
+
+  const previousInvites = db
+    .getUserInvites()
+    .filter((i) => i.accountId === accountId && i.status === 'Pendente');
+  for (const prev of previousInvites) {
+    prev.status = 'Cancelado';
+    db.saveUserInvite(prev);
+  }
+
+  const now = new Date();
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString();
+
+  const invite: UserInvite = {
+    id: 'inv_' + Math.random().toString(36).substring(2, 11),
+    accountId: account.id,
+    username: account.username,
+    memberName: account.memberName,
+    token: generateInviteToken(),
+    createdAt,
+    expiresAt,
+    status: 'Pendente',
+  };
+
+  account.updatedAt = createdAt;
+  db.saveUserAccount(account);
+  db.saveUserInvite(invite);
 
   return { account, invite };
 }
@@ -440,7 +637,7 @@ export function verifyUserPassword(username: string, passwordAttempt: string): b
   const account = db.getUserAccountByUsername(cleanUsername);
 
   if (account) {
-    if (account.status === 'inactive') {
+    if (account.status === 'inactive' || account.status === 'pending') {
       return false;
     }
     if (account.passwordHash) {
@@ -465,49 +662,85 @@ export function updateUserAccount(
     throw new Error('Conta não encontrada.');
   }
 
+  const normalizedUpdates = { ...updates };
+  if (typeof normalizedUpdates.memberName === 'string') {
+    normalizedUpdates.memberName = formatBrazilianPersonName(normalizedUpdates.memberName);
+  }
+  if (typeof normalizedUpdates.callingTitle === 'string') {
+    normalizedUpdates.callingTitle = formatCallingTitle(normalizedUpdates.callingTitle);
+  }
+
+  const nextAccessArea = normalizedUpdates.accessArea ?? account.accessArea;
+  const areaChanged = nextAccessArea !== account.accessArea;
+
   const updated: UserAccount = {
     ...account,
-    ...updates,
+    ...normalizedUpdates,
+    accessArea: nextAccessArea,
     updatedAt: new Date().toISOString(),
   };
 
+  if (updated.accessArea === 'unidade') {
+    if (!updated.unitId || !updated.unitId.trim()) {
+      throw new Error('Selecione a unidade de atuação do líder.');
+    }
+    updated.highCouncilDetails = undefined;
+  } else {
+    updated.unitId = undefined;
+    if (updated.callingTitle !== 'Sumo Conselheiro') {
+      updated.highCouncilDetails = undefined;
+    }
+  }
+
+  if (areaChanged && normalizedUpdates.permissions === undefined) {
+    updated.permissions = undefined;
+  }
+
+  const unitOrCallingChanged =
+    account.accessArea === 'unidade' &&
+    (updated.accessArea !== 'unidade' ||
+      updated.unitId !== account.unitId ||
+      updated.callingTitle !== account.callingTitle);
+  if (unitOrCallingChanged) {
+    clearAccountUnitCalling(account);
+  }
+
   db.saveUserAccount(updated);
 
-  // Se a conta for ativa, sincroniza o papel e a unidade associada
+  if (normalizedUpdates.phone !== undefined && updated.memberId) {
+    const member = db.getMember(updated.memberId);
+    if (member) {
+      db.saveMember({
+        ...member,
+        phone: updated.phone?.trim() || undefined,
+      });
+    }
+  }
+
+  // Se a conta for ativa, sincroniza o papel e a unidade associada mantendo o mesmo login/credenciais
   if (updated.status === 'active') {
-    const existingUser = db.getUser(updated.username);
-    if (existingUser) {
-      existingUser.role = mapCallingToRole(updated.accessArea);
-      existingUser.unitId = updated.accessArea === 'unidade'
+    const mappedRole = mapCallingToRole(updated.accessArea);
+    const targetUnitId =
+      updated.accessArea === 'unidade'
         ? updated.unitId
         : updated.highCouncilDetails?.responsibleUnitId;
+
+    const existingUser = db.getUser(updated.username);
+    if (existingUser) {
+      existingUser.role = mappedRole;
+      existingUser.unitId = targetUnitId;
       db.saveUser(existingUser);
+    } else {
+      db.saveUser({
+        id: updated.id,
+        username: updated.username,
+        role: mappedRole,
+        unitId: targetUnitId,
+        stakeId: updated.stakeId,
+      });
     }
 
-    if (updated.unitId && updated.callingTitle) {
-      try {
-        const callings = db.getUnitCallings(updated.unitId);
-        const targetCalling = callings.find(c => {
-          const t = c.title.toLowerCase();
-          const ct = updated.callingTitle.toLowerCase();
-          if (ct === 'bispo') return t === 'bispo';
-          if (ct.includes('ramo')) return t === 'presidente do ramo';
-          if (ct.includes('primeiro')) return t.includes('primeiro conselheiro');
-          if (ct.includes('segundo')) return t.includes('segundo conselheiro');
-          if (ct.includes('secretár') || ct.includes('secretar')) {
-            return t.includes('secretário da ala') || t.includes('secretário do ramo') || t === 'secretário';
-          }
-          return false;
-        });
-        if (targetCalling && (targetCalling.memberId !== updated.memberId || targetCalling.memberName !== updated.memberName)) {
-          targetCalling.memberId = updated.memberId;
-          targetCalling.memberName = updated.memberName;
-          db.saveUnitCalling(targetCalling);
-        }
-      } catch {
-        // Ignora se não houver chamados inicializados
-      }
-    }
+    syncAccountUnitCalling(updated);
   }
 
   return updated;
@@ -520,9 +753,28 @@ export function deactivateUserAccount(accountId: string): boolean {
   const account = db.getUserAccount(accountId);
   if (!account) return false;
 
+  clearAccountUnitCalling(account);
+
   account.status = 'inactive';
   account.updatedAt = new Date().toISOString();
   db.saveUserAccount(account);
+
+  // Cancela convites pendentes desta conta
+  for (const invite of db.getUserInvites()) {
+    if (invite.accountId === accountId && invite.status === 'Pendente') {
+      invite.status = 'Cancelado';
+      db.saveUserInvite(invite);
+    }
+  }
+
+  // Expira tokens de redefinição pendentes desta conta
+  for (const resetToken of db.getPasswordResetTokens()) {
+    if (resetToken.accountId === accountId && resetToken.status === 'Pendente') {
+      resetToken.status = 'Expirado';
+      db.savePasswordResetToken(resetToken);
+    }
+  }
+
   return true;
 }
 
@@ -533,9 +785,47 @@ export function reactivateUserAccount(accountId: string): boolean {
   const account = db.getUserAccount(accountId);
   if (!account) return false;
 
-  account.status = 'active';
+  const hasAnotherActiveAccount = db
+    .getUserAccounts()
+    .some(
+      (a) =>
+        a.id !== account.id &&
+        a.memberId === account.memberId &&
+        (a.status === 'active' || a.status === 'pending')
+    );
+  if (hasAnotherActiveAccount) {
+    return false;
+  }
+
+  const shouldRestorePending = !account.passwordHash;
+  account.status = shouldRestorePending ? 'pending' : 'active';
   account.updatedAt = new Date().toISOString();
   db.saveUserAccount(account);
+
+  if (account.status === 'active') {
+    const mappedRole = mapCallingToRole(account.accessArea);
+    const targetUnitId =
+      account.accessArea === 'unidade'
+        ? account.unitId
+        : account.highCouncilDetails?.responsibleUnitId;
+    const existingUser = db.getUser(account.username);
+    if (existingUser) {
+      existingUser.role = mappedRole;
+      existingUser.unitId = targetUnitId;
+      existingUser.stakeId = account.stakeId;
+      db.saveUser(existingUser);
+    } else {
+      db.saveUser({
+        id: account.id,
+        username: account.username,
+        role: mappedRole,
+        unitId: targetUnitId,
+        stakeId: account.stakeId,
+      });
+    }
+    syncAccountUnitCalling(account);
+  }
+
   return true;
 }
 
@@ -667,13 +957,31 @@ export function createPasswordResetToken(
     throw new Error('Conta não encontrada.');
   }
 
+  if (account.status === 'inactive') {
+    throw new Error('Não é possível gerar recuperação para uma conta desativada. Reative a conta primeiro.');
+  }
+
+  if (account.status === 'pending') {
+    throw new Error('Esta conta ainda não foi ativada. Utilize ou reenvie o link de convite para o líder criar a senha.');
+  }
+
   const tokenId = 'rst_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
-  const rawToken = Array.from(crypto.getRandomValues(new Uint8Array(20)))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  const rawToken =
+    typeof crypto !== 'undefined' && crypto.getRandomValues
+      ? Array.from(crypto.getRandomValues(new Uint8Array(20)))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('')
+      : generateInviteToken() + generateInviteToken().slice(0, 8);
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 30 * 60 * 1000).toISOString(); // 30 minutos
+
+  for (const existingReset of db.getPasswordResetTokens()) {
+    if (existingReset.accountId === account.id && existingReset.status === 'Pendente') {
+      existingReset.status = 'Expirado';
+      db.savePasswordResetToken(existingReset);
+    }
+  }
 
   const resetToken: PasswordResetToken = {
     id: tokenId,
@@ -739,6 +1047,10 @@ export function resetAccountPassword(
     throw new Error('Este link de recuperação expirou (prazo de 30 minutos excedido). Solicite um novo link à liderança.');
   }
 
+  if (account.status === 'inactive') {
+    throw new Error('Esta conta foi desativada pela liderança da Estaca e não pode redefinir a senha.');
+  }
+
   const trimmed = newPassword.trim();
   if (!trimmed || trimmed.length < 6) {
     throw new Error('A nova senha deve conter no mínimo 6 caracteres.');
@@ -755,6 +1067,22 @@ export function resetAccountPassword(
   account.passwordHash = hashPassword(trimmed);
   account.updatedAt = nowIso;
   db.saveUserAccount(account);
+
+  // 3. Garante que exista registro correspondente em users para login
+  if (account.status === 'active' && !db.getUser(account.username)) {
+    const mappedRole = mapCallingToRole(account.accessArea);
+    const targetUnitId =
+      account.accessArea === 'unidade'
+        ? account.unitId
+        : account.highCouncilDetails?.responsibleUnitId;
+    db.saveUser({
+      id: account.id,
+      username: account.username,
+      role: mappedRole,
+      unitId: targetUnitId,
+      stakeId: account.stakeId,
+    });
+  }
 
   return { account, resetToken };
 }
@@ -889,4 +1217,281 @@ export function handleMemberAccountTransfer(
   };
   db.saveUserAccount(updated);
   return { updatedAccount: updated, status: 'unit_released' };
+}
+
+export interface ResolvedMemberCalling {
+  callingTitle: string;
+  detectedCallings: string[];
+  source: 'unit_calling' | 'member_unit_calling' | 'stake_calling';
+}
+
+const GENERIC_UNIT_CALLING_TITLES = new Set([
+  'presidente',
+  'primeiro conselheiro',
+  'primeira conselheira',
+  'segundo conselheiro',
+  'segunda conselheira',
+  'secretario',
+  'secretaria',
+  'secretario assistente',
+  'secretaria assistente',
+  'primeiro assistente',
+  'segundo assistente',
+  'consultor',
+  'consultora',
+  'especialista',
+  'professor',
+  'professora',
+]);
+
+function normalizeCallingLookup(text?: string | null): string {
+  if (!text || typeof text !== 'string') return '';
+  return text
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function formatUnitCallingTitle(calling: Pick<UnitCalling, 'title' | 'organization' | 'subtopic'>): string {
+  const rawTitle = (calling.title || '').trim();
+  if (!rawTitle) return '';
+
+  const formattedBase = formatCallingTitle(rawTitle);
+  const normTitle = normalizeCallingLookup(rawTitle);
+  if (!GENERIC_UNIT_CALLING_TITLES.has(normTitle)) {
+    return formattedBase;
+  }
+
+  const rawContext = (calling.subtopic || calling.organization || '').trim();
+  const normContext = normalizeCallingLookup(rawContext);
+  if (!rawContext || normContext === 'chamados adicionais') {
+    return formattedBase;
+  }
+
+  const contextWithoutPresidency = rawContext.replace(/^presid[eê]ncia\s+/i, '').trim();
+  const normWithoutPresidency = normalizeCallingLookup(contextWithoutPresidency);
+  const isCounselorOrAssistant =
+    normTitle.includes('conselheiro') ||
+    normTitle.includes('conselheira') ||
+    normTitle.includes('assistente');
+
+  if (normWithoutPresidency === 'sociedade de socorro') {
+    return `${formattedBase} ${isCounselorOrAssistant ? 'na' : 'da'} Sociedade de Socorro`;
+  }
+  if (normWithoutPresidency === 'primaria') {
+    return `${formattedBase} ${isCounselorOrAssistant ? 'na' : 'da'} Primária`;
+  }
+  if (normWithoutPresidency === 'escola dominical') {
+    return `${formattedBase} ${isCounselorOrAssistant ? 'na' : 'da'} Escola Dominical`;
+  }
+  if (normWithoutPresidency === 'mocas' || normWithoutPresidency === 'das mocas') {
+    return `${formattedBase} ${isCounselorOrAssistant ? 'nas' : 'das'} Moças`;
+  }
+  if (normWithoutPresidency === 'rapazes' || normWithoutPresidency === 'dos rapazes') {
+    return `${formattedBase} ${isCounselorOrAssistant ? 'nos' : 'dos'} Rapazes`;
+  }
+  if (normWithoutPresidency.includes('quorum')) {
+    const cleanQuorum = contextWithoutPresidency.replace(/^(do|dos)\s+/i, '').trim();
+    return `${formattedBase} ${isCounselorOrAssistant ? 'no' : 'do'} ${cleanQuorum}`;
+  }
+
+  if (/^d[oa]s?\s+/i.test(contextWithoutPresidency)) {
+    return `${formattedBase} ${contextWithoutPresidency}`;
+  }
+
+  return `${formattedBase} — ${rawContext}`;
+}
+
+function mapExecutiveUnitCallingOption(calling: UnitCalling, unitName?: string): string | null {
+  const unitOptions = getUnitCallingOptions(unitName);
+  const normOrg = normalizeCallingLookup(calling.organization);
+  const normTitle = normalizeCallingLookup(calling.title);
+
+  const isExecutiveOrg =
+    normOrg.includes('bispado') ||
+    normOrg.includes('presidencia do ramo') ||
+    normOrg.includes('secretari');
+
+  if (normTitle === 'bispo' || normTitle === 'presidente do ramo') {
+    return unitOptions[0];
+  }
+  if (!isExecutiveOrg) {
+    return null;
+  }
+  if (normTitle.includes('primeiro') || normTitle.includes('1o') || normTitle.includes('1º')) {
+    return 'Primeiro Conselheiro';
+  }
+  if (normTitle.includes('segundo') || normTitle.includes('2o') || normTitle.includes('2º')) {
+    return 'Segundo Conselheiro';
+  }
+  if (normTitle.includes('secretar')) {
+    return 'Secretário';
+  }
+  return null;
+}
+
+function mapStakeCallingOption(rawTitle: string): string | null {
+  const norm = normalizeCallingLookup(rawTitle);
+  if (!norm) return null;
+  if (norm.includes('sumo')) return 'Sumo Conselheiro';
+  if (norm.includes('presidente') && norm.includes('estaca') && !norm.includes('conselheiro')) {
+    return 'Presidente da Estaca';
+  }
+  if (norm.includes('conselheiro')) {
+    if (norm.includes('primeiro') || norm.includes('1o') || norm.includes('1º')) {
+      return 'Primeiro Conselheiro';
+    }
+    if (norm.includes('segundo') || norm.includes('2o') || norm.includes('2º')) {
+      return 'Segundo Conselheiro';
+    }
+  }
+  if (norm.includes('secretar')) {
+    return 'Secretário';
+  }
+  return null;
+}
+
+function deduplicateCallings(titles: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const title of titles) {
+    const clean = title.trim();
+    const key = normalizeCallingLookup(clean);
+    if (!clean || !key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+  }
+  return result;
+}
+
+/**
+ * Resolve o chamado atual cadastrado para um membro (na unidade ou na Estaca)
+ * para autopreenchimento nos formulários de Gerenciamento de Contas.
+ */
+export function resolveMemberAutoCalling(params: {
+  memberId: string;
+  memberName: string;
+  memberUnitId?: string;
+  accessArea: AccessArea;
+  targetUnitId?: string;
+  unitName?: string;
+  unitAccessScope?: UnitAccessScope;
+  stakeId?: string;
+}): ResolvedMemberCalling | null {
+  const stakeId = params.stakeId || CONTAGEM_STAKE_ID;
+
+  if (params.accessArea === 'estaca') {
+    const normMemberName = normalizeCallingLookup(params.memberName);
+    const matchedStakeTitles: string[] = [];
+
+    try {
+      const stakeCallings = db
+        .getStakeCallings(stakeId)
+        .filter((c) => c.status === 'active' && c.memberId === params.memberId);
+      for (const c of stakeCallings) {
+        const mapped = mapStakeCallingOption(c.title);
+        if (mapped) matchedStakeTitles.push(mapped);
+      }
+    } catch {
+      // Ignora em storage parcial
+    }
+
+    try {
+      const leadershipCallings = db
+        .getStakeLeadershipCallings(stakeId)
+        .filter((c) => {
+          if (c.memberId && c.memberId === params.memberId) return true;
+          return (
+            Boolean(normMemberName) &&
+            Boolean(c.memberName) &&
+            normalizeCallingLookup(c.memberName) === normMemberName
+          );
+        });
+      for (const c of leadershipCallings) {
+        const mapped = mapStakeCallingOption(c.title);
+        if (mapped) matchedStakeTitles.push(mapped);
+      }
+    } catch {
+      // Ignora em storage parcial
+    }
+
+    const detected = deduplicateCallings(matchedStakeTitles);
+    if (detected.length === 0) return null;
+
+    return {
+      callingTitle: detected[0],
+      detectedCallings: detected,
+      source: 'stake_calling',
+    };
+  }
+
+  const filterUnitCallings = (unitId?: string): UnitCalling[] => {
+    if (!unitId) return [];
+    try {
+      const raw = db
+        .getMemberCallings(unitId, params.memberId, params.memberName)
+        .filter((c) => !normalizeCallingLookup(c.organization).includes('membros do sumo'));
+      const nonBispoDup = raw.filter((c) => !c.sameAsBispo);
+      return nonBispoDup.length > 0 ? nonBispoDup : raw;
+    } catch {
+      return [];
+    }
+  };
+
+  let unitCallings = filterUnitCallings(params.targetUnitId);
+  let source: ResolvedMemberCalling['source'] = 'unit_calling';
+
+  if (
+    unitCallings.length === 0 &&
+    params.memberUnitId &&
+    params.memberUnitId !== params.targetUnitId
+  ) {
+    unitCallings = filterUnitCallings(params.memberUnitId);
+    source = 'member_unit_calling';
+  }
+
+  if (unitCallings.length === 0) {
+    return null;
+  }
+
+  if (params.unitAccessScope === 'missionary_coordination') {
+    const scored = unitCallings
+      .map((c) => {
+        const formatted = formatUnitCallingTitle(c);
+        const norm = normalizeCallingLookup(formatted);
+        const normOrg = normalizeCallingLookup(c.organization);
+        let priority = 5;
+        if (norm.includes('lider da missao') && !norm.includes('assistente')) priority = 0;
+        else if (norm.includes('assistente') && norm.includes('missao')) priority = 1;
+        else if (norm.includes('missionario') || normOrg.includes('missionario')) priority = 2;
+        else if (norm.includes('quorum de elderes') || norm.includes('sociedade de socorro')) priority = 3;
+        else if (normOrg.includes('bispado') || normOrg.includes('presidencia do ramo')) priority = 4;
+        return { formatted, priority };
+      })
+      .sort((a, b) => a.priority - b.priority);
+
+    const detected = deduplicateCallings(scored.map((item) => item.formatted));
+    if (detected.length === 0) return null;
+
+    return {
+      callingTitle: detected[0],
+      detectedCallings: detected,
+      source,
+    };
+  }
+
+  const mappedExecutive = unitCallings
+    .map((c) => mapExecutiveUnitCallingOption(c, params.unitName))
+    .filter((v): v is string => Boolean(v));
+
+  const formattedAll = unitCallings.map((c) => formatUnitCallingTitle(c));
+  const detected = deduplicateCallings([...mappedExecutive, ...formattedAll]);
+  if (detected.length === 0) return null;
+
+  return {
+    callingTitle: detected[0],
+    detectedCallings: detected,
+    source,
+  };
 }

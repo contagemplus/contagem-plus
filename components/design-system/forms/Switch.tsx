@@ -1,4 +1,6 @@
-import React, { useId } from 'react';
+'use client';
+
+import React, { useId, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 export interface SwitchProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
@@ -8,9 +10,12 @@ export interface SwitchProps extends Omit<React.InputHTMLAttributes<HTMLInputEle
 }
 
 export const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
-  ({ className, label, description, disabled, id, onCheckedChange, onChange, ...props }, ref) => {
+  ({ className, label, description, disabled, id, onCheckedChange, onChange, checked, defaultChecked, ...props }, ref) => {
     const generatedId = useId();
     const switchId = id || generatedId;
+    const [interacted, setInteracted] = useState(false);
+    const [uncontrolledOn, setUncontrolledOn] = useState(Boolean(defaultChecked));
+    const isOn = typeof checked === 'boolean' ? checked : uncontrolledOn;
 
     return (
       <div className="flex items-center justify-between w-full">
@@ -51,22 +56,36 @@ export const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
             disabled={disabled}
             id={switchId}
             ref={ref}
+            checked={checked}
+            defaultChecked={defaultChecked}
             onChange={(e) => {
+              setInteracted(true);
+              if (typeof checked !== 'boolean') {
+                setUncontrolledOn(e.target.checked);
+              }
               onChange?.(e);
               onCheckedChange?.(e.target.checked);
             }}
             {...props} 
           />
-          <div className={cn(
-            "relative w-11 h-6 bg-surface-container-highest rounded-full transition-colors",
-            "peer-checked:bg-primary",
-            "peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2",
-            "after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:h-5 after:w-5",
-            "after:bg-surface after:border after:border-outline after:rounded-full",
-            "after:transition-transform after:shadow-sm",
-            "peer-checked:after:translate-x-[20px] peer-checked:after:border-white",
-            className
-          )}></div>
+          <div
+            data-on={isOn ? 'true' : 'false'}
+            className={cn(
+              "t-toggle relative w-11 h-6 bg-surface-container-highest rounded-full",
+              interacted && "is-init",
+              "peer-checked:bg-primary",
+              "peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2",
+              className
+            )}
+          >
+            <span
+              className={cn(
+                "t-toggle-thumb absolute top-[2px] left-[2px] h-5 w-5 rounded-full bg-surface border shadow-sm transition-colors duration-150",
+                isOn ? "border-white" : "border-outline"
+              )}
+              aria-hidden="true"
+            />
+          </div>
         </label>
       </div>
     );

@@ -2,7 +2,14 @@ import { AttendanceRecord, AttendanceSession, Member, UnitGroup } from '@/lib/ty
 import { isCompleted } from '@/lib/analytics/core';
 import { calculateConsolidatedAttendanceForDate, ConsolidatedDateResult } from '@/lib/analytics/consolidated-attendance';
 import { db } from '@/lib/storage';
-import { format, parseISO, subMonths } from 'date-fns';
+import {
+  DEFAULT_ACTIVITY_MEETINGS_WINDOW,
+  getActivityMeetingsWindowForUnit,
+  sanitizeActivityMeetingsWindow,
+} from '@/lib/services/stake-system-settings';
+import { addMonths, endOfMonth, format, parseISO, subMonths } from 'date-fns';
+import { getEligibleIdsByDate } from './attendance-eligibility';
+import { parseBaptismDateForCalculations } from './member-status';
 
 export interface NewMemberRetentionPeriod {
   startDate: string; // YYYY-MM-DD
@@ -35,6 +42,7 @@ export interface NewMemberAttendanceDetail {
   // Métricas de frequência
   attendedMeetingsCount: number;
   eligibleMeetingsCount: number;
+  observedEligibleMeetingsCount?: number;
   attendancePercentage: number | null;
 
   // Última presença registrada após o batismo
@@ -51,6 +59,14 @@ export interface NewMemberAttendanceDetail {
   history: MemberMeetingHistoryItem[];
 }
 
+export interface CohortFollowUp {
+  offset: number;
+  month: string;
+  mature: boolean;
+  observedMembers: number;
+  attendees: number;
+}
+
 export interface MonthlyCohortSummary {
   cohort: string; // "2026-03"
   label: string;  // "Mar/2026"
@@ -65,6 +81,8 @@ export interface MonthlyCohortSummary {
   
   memberIds: string[];
   members: NewMemberAttendanceDetail[];
+  followUp?: CohortFollowUp[];
+  extendedFollowUp?: CohortFollowUp[];
 
   // Aliases em português
   totalBatizados: number;
@@ -96,6 +114,8 @@ export interface NewMemberRetentionResult {
   // Reuniões consideradas para o cálculo de atividade
   consideredMeetings: ConsideredMeetingsInfo;
   reunioesConsideradas: ConsideredMeetingsInfo;
+  /** Quantidade configurada de domingos/reuniões sacramentais considerada (padrão: 12) */
+  activityMeetingsWindow?: number;
 
   // Lista nominal completa de membros novos
   nominalList: NewMemberAttendanceDetail[];
@@ -154,6 +174,10 @@ export function getMemberBaptismDate(member: Member): string | null {
   if (!rawDate || typeof rawDate !== 'string') return null;
   const trimmed = rawDate.trim();
   if (!trimmed) return null;
+  const parsed = parseBaptismDateForCalculations(trimmed);
+  if (parsed) {
+    return format(parsed, 'yyyy-MM-dd');
+  }
   return trimmed.length >= 10 ? trimmed.substring(0, 10) : trimmed;
 }
 
@@ -231,8 +255,15 @@ export function calculateNewMemberRetention(
     sessions,
     records,
     groups = [],
-    activityMeetingsWindow = 12,
+    activityMeetingsWindow,
   } = params;
+
+  const resolvedActivityWindow =
+    activityMeetingsWindow !== undefined
+      ? sanitizeActivityMeetingsWindow(activityMeetingsWindow)
+      : unitId
+      ? getActivityMeetingsWindowForUnit(unitId)
+      : DEFAULT_ACTIVITY_MEETINGS_WINDOW;
 
   const period = resolveRetentionPeriod(params.period, params.referenceDate, sessions);
 
@@ -270,8 +301,8 @@ export function calculateNewMemberRetention(
     .filter((date) => date <= period.endDate)
     .sort();
 
-  // As últimas N (padrão 12) reuniões sacramentais concluídas
-  const consideredDates = allCompletedSacramentalDates.slice(-activityMeetingsWindow);
+  // As últimas N (padrão 12 ou configurado na Estaca) reuniões sacramentais concluídas
+  const consideredDates = allCompletedSacramentalDates.slice(-resolvedActivityWindow);
 
   const consideredSessions = consideredDates.flatMap(
     (d) => sessionsByDate.get(d) || []
@@ -303,7 +334,7 @@ export function calculateNewMemberRetention(
   }
 
   // Pré-aquecer consolidação para as datas consideradas
-  consideredDates.forEach((date) => getConsolidated(date));
+  const observedEligibleByDate = getEligibleIdsByDate(consideredDates.map(getConsolidated), getRecords, members);
 
   // Mapa de grupos para nome da reunião
   const groupById = new Map(groups.map((g) => [g.id, g]));
@@ -317,6 +348,7 @@ export function calculateNewMemberRetention(
     const history: MemberMeetingHistoryItem[] = [];
     let attendedMeetingsCount = 0;
     let eligibleMeetingsCount = 0;
+    let observedEligibleMeetingsCount = 0;
 
     consideredDates.forEach((date) => {
       const isBeforeBaptism = date < baptismDate;
@@ -330,6 +362,7 @@ export function calculateNewMemberRetention(
 
       if (isEligiblePostBaptism) {
         eligibleMeetingsCount += 1;
+        if (observedEligibleByDate.get(date)?.has(member.id)) observedEligibleMeetingsCount += 1;
         if (present) {
           attendedMeetingsCount += 1;
         }
@@ -397,6 +430,7 @@ export function calculateNewMemberRetention(
       ativo: isActive,
       attendedMeetingsCount,
       eligibleMeetingsCount,
+      observedEligibleMeetingsCount,
       attendancePercentage,
       lastPresenceDate,
       ultimaPresenca: lastPresenceDate,
@@ -437,6 +471,31 @@ export function calculateNewMemberRetention(
     cohortMap.set(m.cohort, list);
   });
 
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const observationEnd = period.endDate < today ? period.endDate : today;
+  const datesByMonth = new Map<string, string[]>();
+  const observationByMonth = new Map<string, { eligible: Set<string>; present: Set<string> }>();
+  for (const date of allCompletedSacramentalDates) {
+    const month = date.slice(0, 7);
+    const dates = datesByMonth.get(month) ?? [];
+    dates.push(date);
+    datesByMonth.set(month, dates);
+  }
+
+  function observeMonth(month: string) {
+    const cached = observationByMonth.get(month);
+    if (cached) return cached;
+
+    const results = (datesByMonth.get(month) ?? []).map(getConsolidated);
+    const eligibleByDate = getEligibleIdsByDate(results, getRecords, members);
+    const observation = {
+      eligible: new Set([...eligibleByDate.values()].flatMap(ids => [...ids])),
+      present: new Set(results.flatMap(result => result.uniquePresentMemberIds)),
+    };
+    observationByMonth.set(month, observation);
+    return observation;
+  }
+
   const sortedCohortKeys = Array.from(cohortMap.keys()).sort(); // cronológico crescente
 
   const monthlyCohorts: MonthlyCohortSummary[] = sortedCohortKeys.map((cohortKey) => {
@@ -446,6 +505,21 @@ export function calculateNewMemberRetention(
     const cActive = cohortMembers.filter((m) => m.isActive).length;
     const cInactive = cTotal - cActive;
     const cRate = cTotal > 0 ? Math.round((cActive / cTotal) * 100) : 0;
+
+    const buildFollowUp = (offsets: number[]): CohortFollowUp[] =>
+      offsets.map((offset) => {
+        const followUpDate = addMonths(parseISO(cohortKey + '-01'), offset);
+        const followMonth = format(followUpDate, 'yyyy-MM');
+        const mature = format(endOfMonth(followUpDate), 'yyyy-MM-dd') <= observationEnd;
+        const observation = mature ? observeMonth(followMonth) : null;
+        return {
+          offset,
+          month: followMonth,
+          mature,
+          observedMembers: observation ? cohortMembers.filter(member => observation.eligible.has(member.memberId)).length : 0,
+          attendees: observation ? cohortMembers.filter(member => observation.present.has(member.memberId)).length : 0,
+        };
+      });
 
     return {
       cohort: cohortKey,
@@ -459,6 +533,8 @@ export function calculateNewMemberRetention(
       retentionRate: cRate,
       memberIds: cohortMembers.map((m) => m.memberId),
       members: cohortMembers,
+      followUp: buildFollowUp([1, 2, 3]),
+      extendedFollowUp: buildFollowUp([1, 2, 3, 6]),
 
       totalBatizados: cTotal,
       ativos: cActive,
@@ -482,6 +558,7 @@ export function calculateNewMemberRetention(
 
     consideredMeetings,
     reunioesConsideradas: consideredMeetings,
+    activityMeetingsWindow: resolvedActivityWindow,
 
     nominalList,
     listaNominal: nominalList,
@@ -524,7 +601,8 @@ export function getUnitNewMemberRetention(
     groups,
     period: options.period,
     referenceDate: options.referenceDate,
-    activityMeetingsWindow: options.activityMeetingsWindow,
+    activityMeetingsWindow:
+      options.activityMeetingsWindow ?? getActivityMeetingsWindowForUnit(unitId),
   });
 }
 

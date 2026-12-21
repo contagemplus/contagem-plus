@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Input, MaterialSymbol } from '@/components/design-system';
+import { transitions } from '@/lib/design-system/motion';
 import { Member, Unit } from '@/lib/types';
 import { searchMembers } from '@/lib/utils/member-search';
 import { cn } from '@/lib/utils';
@@ -41,6 +43,7 @@ export function StakeMemberAutocomplete({
 }: StakeMemberAutocompleteProps) {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   const unitMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -130,38 +133,52 @@ export function StakeMemberAutocomplete({
       />
 
       {/* Sugestões flutuantes com nome e na linha de baixo a unidade referente */}
-      {hasSuggestions && (
-        <div
-          className="absolute z-50 left-0 right-0 top-full mt-1.5 bg-surface border border-outline-variant rounded-xl shadow-floating overflow-hidden max-h-64 overflow-y-auto divide-y divide-outline-variant/30"
-          role="listbox"
-        >
-          {suggestions.map((m) => {
-            const unitName = m.unitId ? unitMap.get(m.unitId) || 'Unidade não identificada' : 'Estaca';
-            return (
-              <button
-                key={m.id}
-                type="button"
-                role="option"
-                aria-selected={false}
-                className="w-full text-left px-3.5 py-2.5 hover:bg-surface-container-low transition-colors focus:bg-surface-container-low focus:outline-none cursor-pointer flex flex-col gap-0.5"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  handleSelectMember(m);
-                }}
-                onClick={() => {
-                  handleSelectMember(m);
-                }}
-              >
-                <span className="font-semibold text-sm text-on-surface">{m.fullName}</span>
-                <span className="text-xs text-on-surface-variant font-medium flex items-center gap-1">
-                  <MaterialSymbol name="apartment" size={14} className="text-primary/70 shrink-0" />
-                  <span>{unitName}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <AnimatePresence>
+        {hasSuggestions && (
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.97 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              transition: prefersReducedMotion ? { duration: 0 } : transitions.dropdownEntry,
+            }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0, transition: { duration: 0 } }
+                : { opacity: 0, scale: 0.99, transition: transitions.dropdownExit }
+            }
+            style={{ transformOrigin: 'top center' }}
+            className="absolute z-50 left-0 right-0 top-full mt-1.5 bg-surface border border-outline-variant rounded-xl shadow-floating overflow-hidden max-h-64 overflow-y-auto divide-y divide-outline-variant/30"
+            role="listbox"
+          >
+            {suggestions.map((m) => {
+              const unitName = m.unitId ? unitMap.get(m.unitId) || 'Unidade não identificada' : 'Estaca';
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  className="w-full text-left px-3.5 py-2.5 hover:bg-surface-container-low transition-colors focus:bg-surface-container-low focus:outline-none cursor-pointer flex flex-col gap-0.5"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSelectMember(m);
+                  }}
+                  onClick={() => {
+                    handleSelectMember(m);
+                  }}
+                >
+                  <span className="font-semibold text-sm text-on-surface">{m.fullName}</span>
+                  <span className="text-xs text-on-surface-variant font-medium flex items-center gap-1">
+                    <MaterialSymbol name="apartment" size={14} className="text-primary/70 shrink-0" />
+                    <span>{unitName}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Indicador quando selecionado */}
       {value && selectedUnitName && !hasSuggestions && (

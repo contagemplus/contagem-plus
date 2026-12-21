@@ -32,8 +32,11 @@ export function getLeadershipPositionTitle(title: string, unitType: UnitType): s
     if (title === 'Secretário Adjunto da Ala') return 'Secretário Adjunto do Ramo';
     if (title === 'Líder da Missão da Ala') return unitType === 'grupo' ? 'Líder da Missão do Grupo' : 'Líder da Missão do Ramo';
     if (title === 'Secretário Adjunto da Ala — Registros de Membros') return 'Secretário Adjunto do Ramo — Registros de Membros';
+    if (title === 'Secretário Adjunto da Ala – Registro de Membros') return 'Secretário Adjunto do Ramo – Registro de Membros';
     if (title === 'Secretário Adjunto da Ala — Finanças') return 'Secretário Adjunto do Ramo — Finanças';
+    if (title === 'Secretário Adjunto Financeiro da Ala') return 'Secretário Adjunto Financeiro do Ramo';
     if (title === 'Secretário Executivo da Ala') return 'Secretário Executivo do Ramo';
+    if (title === 'Secretário Executivo Assistente da Ala') return 'Secretário Executivo Assistente do Ramo';
     if (title === 'Secretário Executivo Adjunto da Ala') return 'Secretário Executivo Adjunto do Ramo';
   } else if (unitType === 'ala') {
     if (title === 'Presidente do Ramo') return 'Bispo';
@@ -41,10 +44,20 @@ export function getLeadershipPositionTitle(title: string, unitType: UnitType): s
     if (title === 'Secretário Adjunto do Ramo') return 'Secretário Adjunto da Ala';
     if (title === 'Líder da Missão do Ramo' || title === 'Líder da Missão do Grupo') return 'Líder da Missão da Ala';
     if (title === 'Secretário Adjunto do Ramo — Registros de Membros') return 'Secretário Adjunto da Ala — Registros de Membros';
+    if (title === 'Secretário Adjunto do Ramo – Registro de Membros') return 'Secretário Adjunto da Ala – Registro de Membros';
     if (title === 'Secretário Adjunto do Ramo — Finanças') return 'Secretário Adjunto da Ala — Finanças';
+    if (title === 'Secretário Adjunto Financeiro do Ramo') return 'Secretário Adjunto Financeiro da Ala';
     if (title === 'Secretário Executivo do Ramo') return 'Secretário Executivo da Ala';
+    if (title === 'Secretário Executivo Assistente do Ramo') return 'Secretário Executivo Assistente da Ala';
     if (title === 'Secretário Executivo Adjunto do Ramo') return 'Secretário Executivo Adjunto da Ala';
   }
+  return title;
+}
+
+export function getSumoRoleDisplayTitle(title: string): string {
+  const norm = title.trim().toUpperCase();
+  if (norm === 'UNIDADE') return 'Sumo Conselheiro — Unidade';
+  if (norm === 'QUÓRUM DE ÉLDERES' || norm === 'QUORUM DE ELDERES') return 'Sumo Conselheiro — Quórum de Élderes';
   return title;
 }
 
@@ -52,7 +65,7 @@ export function shouldDisplayLeadershipPosition(
   groupName: string,
   pos: { title: string; name?: string; isOpen?: boolean }
 ): boolean {
-  const isFilled = !pos.isOpen && Boolean(pos.name?.trim());
+  const isFilled = !pos.isOpen && Boolean(pos.name?.trim()) && pos.name?.trim() !== 'Chamado em Aberto';
   if (isFilled) return true;
 
   const normalizedGroup = groupName.trim().toLowerCase();

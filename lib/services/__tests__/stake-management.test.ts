@@ -638,5 +638,56 @@ describe('fundação lógica do módulo GESTÃO', () => {
       assert.equal(db.getFamilies('u1').find(f => f.id === 'fam_solo_costa'), undefined);
     });
   });
+
+  it('atualiza o dia da coordenação missionária preservando horário/local/link e mantém inalterado quando omitido', () => {
+    const unit = createUnit(CONTAGEM_STAKE_ID, {
+      name: 'Ala Coordenação Teste',
+      unitType: 'ala',
+      profile: {
+        ...profileInput,
+        missionaryCoordination: {
+          dayOfWeek: 'Quarta-feira',
+          time: '20:00',
+          location: 'Sala do Bispado',
+          onlineUrl: 'https://meet.example.com/u-coord',
+          notes: 'Pauta semanal',
+        },
+      },
+    });
+
+    // 1. Atualiza o dia e preserva os demais metadados
+    updateUnitFromAdministrativeForm(CONTAGEM_STAKE_ID, unit.id, {
+      name: 'Ala Coordenação Teste',
+      unitType: 'ala',
+      meetingTime: '09:00',
+      missionaryCoordinationDay: 'Quinta-feira',
+    });
+
+    const afterUpdate = db.getUnitProfile(unit.id);
+    assert.equal(afterUpdate?.missionaryCoordination?.dayOfWeek, 'Quinta-feira');
+    assert.equal(afterUpdate?.missionaryCoordination?.time, '20:00');
+    assert.equal(afterUpdate?.missionaryCoordination?.location, 'Sala do Bispado');
+    assert.equal(afterUpdate?.missionaryCoordination?.onlineUrl, 'https://meet.example.com/u-coord');
+    assert.equal(afterUpdate?.missionaryCoordination?.notes, 'Pauta semanal');
+
+    // 2. Quando omitido (undefined), preserva o dia configurado
+    updateUnitFromAdministrativeForm(CONTAGEM_STAKE_ID, unit.id, {
+      name: 'Ala Coordenação Teste 2',
+      unitType: 'ala',
+      meetingTime: '09:30',
+    });
+    assert.equal(db.getUnitProfile(unit.id)?.missionaryCoordination?.dayOfWeek, 'Quinta-feira');
+
+    // 3. Quando enviado como string vazia, limpa dayOfWeek preservando os demais campos
+    updateUnitFromAdministrativeForm(CONTAGEM_STAKE_ID, unit.id, {
+      name: 'Ala Coordenação Teste 2',
+      unitType: 'ala',
+      meetingTime: '09:30',
+      missionaryCoordinationDay: '',
+    });
+    const afterClear = db.getUnitProfile(unit.id);
+    assert.equal(afterClear?.missionaryCoordination?.dayOfWeek, undefined);
+    assert.equal(afterClear?.missionaryCoordination?.time, '20:00');
+  });
 });
 

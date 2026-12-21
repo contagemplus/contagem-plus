@@ -50,23 +50,25 @@ export const QUARTERLY_REPORT_RESPONSIBILITIES = [
 ] as const;
 
 export const STEWARDSHIP_ORGANIZATIONS = [
-  { code: 'Obra Missionária', label: 'Obra Missionária' },
-  { code: 'Retenção', label: 'Retenção' },
-  { code: 'Mais Missionários', label: 'Mais Missionários' },
-  { code: 'Entrevistas de Ministração', label: 'Entrevistas de Ministração' },
-  { code: 'Comunicação', label: 'Comunicação' },
-  { code: 'Música e Atividades', label: 'Música e Atividades' },
-  { code: 'Patrimônio', label: 'Patrimônio' },
-  { code: 'Autossuficiência', label: 'Autossuficiência' },
-  { code: 'Bem-Estar', label: 'Bem-Estar' },
-  { code: 'Centro do FamilySearch', label: 'Centro do FamilySearch' },
-  { code: 'Seminário', label: 'Seminário' },
-  { code: 'JAS e Instituto', label: 'JAS e Instituto' },
-  { code: 'Membros Adultos Solteiros', label: 'Membros Adultos Solteiros' },
-  { code: 'Escola Dominical', label: 'Escola Dominical' },
-  { code: 'Primária', label: 'Primária' },
-  { code: 'Rapazes e Moças', label: 'Rapazes e Moças' },
   { code: 'Sociedade de Socorro', label: 'Sociedade de Socorro' },
+  { code: 'Obra Missionária', label: 'Obra Missionária' },
+  { code: 'Mais Missionários', label: 'Mais Missionários' },
+  { code: 'Retenção', label: 'Retenção' },
+  { code: 'Reativação', label: 'Reativação' },
+  { code: 'Primária', label: 'Primária' },
+  { code: 'Seminário', label: 'Seminário' },
+  { code: 'Escola Dominical', label: 'Escola Dominical' },
+  { code: 'Centro do FamilySearch', label: 'Templo e História da Família / Centro do FamilySearch' },
+  { code: 'JAS e Instituto', label: 'Jovens Adultos Solteiros (JAS e Instituto)' },
+  { code: 'Rapazes e Moças', label: 'ORM (Rapazes e Moças)' },
+  { code: 'Aprovador de despesas da estaca', label: 'Aprovador de despesas da estaca' },
+  { code: 'Patrimônio', label: 'Patrimônio' },
+  { code: 'Comunicação', label: 'Comunicação' },
+  { code: 'Autossuficiência', label: 'Autossuficiência' },
+  { code: 'Entrevistas de Ministração', label: 'Ministração (Entrevistas de Ministração)' },
+  { code: 'Membros Adultos Solteiros', label: 'MAS (Membros Adultos Solteiros)' },
+  { code: 'Bem-Estar', label: 'Bem-Estar' },
+  { code: 'Música e Atividades', label: 'Música e Atividades' },
 ] as const;
 
 export function getUnitCallingOptions(unitNameOrType?: string): string[] {
@@ -77,5 +79,31 @@ export function getUnitCallingOptions(unitNameOrType?: string): string[] {
     'Primeiro Conselheiro',
     'Segundo Conselheiro',
     'Secretário',
+  ];
+}
+
+export const UNIT_ACCESS_SCOPE_OPTIONS = [
+  {
+    value: 'full' as const,
+    label: 'Acesso completo à unidade',
+    description: 'Acessa todos os módulos da ala ou ramo (Início, Membros, Indicadores, Frequência e Perfil).',
+  },
+  {
+    value: 'missionary_coordination' as const,
+    label: 'Somente Coordenação Missionária Guiada',
+    description: 'Acessa apenas a Coordenação Missionária Guiada da unidade, histórico individual (somente leitura) e Perfil da Unidade (somente leitura).',
+  },
+] as const;
+
+export function getMissionaryOnlyCallingOptions(unitNameOrType?: string): string[] {
+  const isRamo = unitNameOrType?.toLowerCase().includes('ramo');
+  return [
+    isRamo ? 'Líder da Missão do Ramo' : 'Líder da Missão da Ala',
+    'Missionário de Ala',
+    'Presidente do Quórum de Élderes',
+    'Conselheiro no Quórum de Élderes',
+    'Presidente da Sociedade de Socorro',
+    'Conselheira na Sociedade de Socorro',
+    'Líder Missionário Designado',
   ];
 }

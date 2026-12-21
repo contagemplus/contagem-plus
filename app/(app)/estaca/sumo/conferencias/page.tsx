@@ -12,11 +12,13 @@ import {
   IconBadge,
   Input,
   Select,
+  RouteLoadingView,
   toast,
 } from '@/components/design-system';
 import { AppDialog } from '@/components/design-system/modals/AppDialog';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
-import { useAuth } from '@/components/auth-provider';
+import { useSafeAuth } from '@/components/auth-provider';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
 import {
   getYearlyConferences,
   createConferenceWithStandardSessions,
@@ -32,7 +34,8 @@ import type { StakeConference, StakeConferenceSession } from '@/lib/types';
 export default function StakeConferencesHomePage() {
   const router = useRouter();
   const { stake } = useStakeScope();
-  const { user } = useAuth();
+  const { user } = useSafeAuth();
+  const dbTick = useDbSubscribe();
   const stakeId = stake?.id || 's1';
 
   const [mounted, setMounted] = useState(false);
@@ -64,7 +67,10 @@ export default function StakeConferencesHomePage() {
     setMounted(true);
   }, []);
 
-  const canManage = mounted ? canManageStakeConference(user) : true;
+  const canManage = useMemo(() => {
+    void dbTick;
+    return user ? canManageStakeConference(user, stakeId) : true;
+  }, [user, stakeId, dbTick]);
 
   // Carrega as conferências do ano
   const yearlyConferences = useMemo(() => {
@@ -103,6 +109,7 @@ export default function StakeConferencesHomePage() {
   const handleOpenPlanModal = (e: React.MouseEvent, month: 5 | 11) => {
     e.stopPropagation();
     e.preventDefault();
+    if (!canManage) return;
     setPlanningMonth(month);
     setPlanTheme('');
     setPlanScripture('');
@@ -113,7 +120,7 @@ export default function StakeConferencesHomePage() {
   };
 
   const handleConfirmPlanning = () => {
-    if (!stakeId) return;
+    if (!stakeId || !canManage) return;
     try {
       const monthName = planningMonth === 5 ? 'Maio' : 'Novembro';
       const input = {
@@ -314,13 +321,12 @@ export default function StakeConferencesHomePage() {
             {renderConferenceCard(yearlyConferences.november, 11, 'Novembro')}
           </>
         ) : (
-          <div className="py-12 text-center text-xs text-on-surface-variant">
-            Carregando conferências...
-          </div>
+          <RouteLoadingView title="Carregando conferências..." variant="detail" />
         )}
       </main>
 
       {/* DIÁLOGO: PLANEJAR CONFERÊNCIA */}
+      {canManage && (
       <AppDialog
         isOpen={planningModalOpen}
         onClose={() => setPlanningModalOpen(false)}
@@ -389,6 +395,7 @@ export default function StakeConferencesHomePage() {
           </div>
         </div>
       </AppDialog>
+      )}
     </div>
   );
 }

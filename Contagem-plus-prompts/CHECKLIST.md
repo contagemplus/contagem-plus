@@ -1,0 +1,51 @@
+# Checklist de acompanhamento — V3 (36 prompts)
+
+Marque somente quando os critérios estiverem validados. Se não aplicável ou bloqueado, registre a justificativa e não marque como concluído. Para migrar o progresso da V1 ou V2, consulte ATUALIZACAO-V3.md e ORDEM.json. Preserve o checklist anterior antes da substituição.
+
+## 00-Preparacao
+
+- [x] 00.01 — Instalação conjunta de skills | commit/evidência: docs/inventario-skills-e-ferramentas.md (29 skills + Gitleaks 8.30.1 + Opengrep 2.1.0 + OWASP ZAP 2.17.1 + .data/ isolado fora do workspace; Git local pendente da etapa 00.02) | pendência: Nenhuma
+- [ ] 00.02 — Regras permanentes, Git local e backup | commit/evidência: tag checkpoint-00.02-baseline; .agents/rules/governanca-e-execucao-contagem-plus.md; .gitignore; docs/guia-backup-e-restauracao-local.md; git bundle verificado fora do workspace | pendência: Usuário executar e validar backup manual do LocalStorage (contagem_plus_data_v3) em perfil isolado conforme docs/guia-backup-e-restauracao-local.md antes de marcar concluído
+
+## 01-LocalStorage
+
+- [x] 01.01 — Engenharia reversa inicial | commit/evidência: commits 900dea8, 64d20ac, 1f44f9e, 398bf40, 51b22e5 (_reversa_sdd/ completo: 27 units SDD, OpenAPI 9/9, code-spec-matrix 708 arquivos, confidence-report 96.3%, 8/8 perguntas validadas) | pendência: Nenhuma (dívidas arquiteturais mapeadas em _reversa_sdd/gaps.md para 01.x e 02.x)
+- [x] 01.02 — Testes de referência e diagnóstico | commit/evidência: docs/diagnostico-baseline-01.02.md; tests/reference/reference-baseline.test.ts (5/5 pass); tests/reference/browser-e2e-baseline.mjs (4/4 E2E pass); tsc 0 erros; build 72/72 OK; baseline lint 6 erros/10 avisos e test:logic 744/748 (4 falhas pré-existentes documentadas) | pendência: Triar 6 erros ESLint e 4 falhas pré-existentes de test:logic na etapa 01.03
+- [x] 01.03 — Bug Hunter — auditoria e correções | commit/evidência: commits 78f37cc, b03343f (tag rollback checkpoint-01.03-pre-fixes); docs/auditoria-bug-hunter-01.03.md; tests/reference/bug-hunter-regressions-01.03.test.ts; 17 grupos REAL_BUG (BH-01..BH-17) + Opengrep offline (566 arquivos) corrigidos; tsc 0 erros; lint 0 erros/10 avisos; test:logic 748/748; test:reference 12/12; build 72/72 OK; test:e2e:local 4/4 OK | pendência: MANUAL_REVIEW sobre visibilidade em tela de /estaca/dados para Sumo Conselheiro (exportações já filtram escopo delegado) e dívidas 02.x documentadas em _reversa_sdd/gaps.md
+- [x] 01.04 — Untangle-codebase — refatoração | commit/evidência: commits 0d67bd0, 709eea7, d68b220 (tag rollback checkpoint-01.04-pre-refactor); docs/refatoracao-untangle-01.04.md; SCCs 3→0; lib→UI 1→0; 12 arquivos mortos removidos; lib/storage/* isolado (StorageDriver, keys, migrations, profile-sync); missionary-guided-service (4489→10 LOC barrel + 10 submódulos); contas/atas desduplicados; tsc 0 erros; lint 0 erros/10 avisos; test:logic 748/748 (0 testes alterados); test:reference 12/12; build 72/72 OK; test:e2e:local 4/4 OK | pendência: Getters com escrita sob leitura em lib/storage.ts e chaves locais paralelas preservados de forma intencional por compatibilidade síncrona até 01.10 / 02.05
+- [x] 01.05 — Regressões após refatoração | commit/evidência: commit 1d2fb02 (tag rollback checkpoint-01.05-pre-fixes); docs/validacao-regressoes-01.05.md; _reversa_sdd/addenda/01.03-01.05-auditoria-e-refatoracao.md; tests/reference/post-refactor-regressions-01.05.test.ts; tests/reference/browser-mobile-regression-01.05.mjs; auditoria Bug Hunter sobre 90 arquivos da 01.04 (0 REAL_REGRESSION, 3 INTENTIONAL_CHANGE, 11/11 facades preservadas); tsc 0 erros; lint 0 erros/10 avisos; test:reference 18/18; test:logic 748/748; build 72/72 OK; test:e2e:local 4/4 OK; mobile real 17 rotas × 4 viewports (320/360/390/430px) + HighCouncilAccountFields interativo (0px overflow, 0 erros) | pendência: Preservar MANUAL_REVIEW sobre visibilidade em tela de /estaca/dados para Sumo Conselheiro e dívidas 01.10 / 02.x já mapeadas em _reversa_sdd/gaps.md e no adendo Reversa
+- [ ] 01.06 — UI/UX e identidade visual | commit/evidência: ______ | pendência: ______
+- [ ] 01.07 — Skeleton, spinner e estados | commit/evidência: ______ | pendência: ______
+- [ ] 01.08 — Performance do frontend e dados locais | commit/evidência: ______ | pendência: ______
+- [ ] 01.09 — Responsividade e acessibilidade | commit/evidência: ______ | pendência: ______
+- [ ] 01.10 — Integridade, privacidade e segurança local | commit/evidência: ______ | pendência: ______
+- [ ] 01.11 — PWA local e experiência offline | commit/evidência: ______ | pendência: ______
+- [ ] 01.12 — Auditoria automatizada de segurança local | commit/evidência: ______ | pendência: ______
+- [ ] 01.13 — Organização, limpeza e higienização do projeto | commit/evidência: ______ | pendência: ______
+- [ ] 01.14 — Fechamento local e preparação da migração | commit/evidência: ______ | pendência: ______
+
+## 02-Migracao
+
+- [ ] 02.01 — Plano de migração com Reversa | commit/evidência: ______ | pendência: ______
+- [ ] 02.02 — GitHub privado e integração contínua | commit/evidência: ______ | pendência: ______
+- [ ] 02.03 — Supabase — esquema, RLS e dados | commit/evidência: ______ | pendência: ______
+- [ ] 02.04 — Autenticação e autorização | commit/evidência: ______ | pendência: ______
+- [ ] 02.05 — Persistência e migração de registros | commit/evidência: ______ | pendência: ______
+- [ ] 02.06 — Sincronização offline e concorrência | commit/evidência: ______ | pendência: ______
+- [ ] 02.07 — Integridade transacional, concorrência e idempotência | commit/evidência: ______ | pendência: ______
+- [ ] 02.08 — Vercel Preview e configuração segura | commit/evidência: ______ | pendência: ______
+
+## 03-Pos-deploy
+
+- [ ] 03.01 — Reversa e regressões da arquitetura integrada | commit/evidência: ______ | pendência: ______
+- [ ] 03.02 — Auditoria de segurança — banco, API e sessão | commit/evidência: ______ | pendência: ______
+- [ ] 03.03 — Uploads, limites e prevenção de abuso | commit/evidência: ______ | pendência: ______
+- [ ] 03.04 — Performance de API e banco — N+1 | commit/evidência: ______ | pendência: ______
+- [ ] 03.05 — Performance integrada e experiência de carregamento | commit/evidência: ______ | pendência: ______
+- [ ] 03.06 — Infraestrutura, backup e monitoramento | commit/evidência: ______ | pendência: ______
+- [ ] 03.07 — PWA, design e validação mobile após integração | commit/evidência: ______ | pendência: ______
+- [ ] 03.08 — Teste de carga com k6 | commit/evidência: ______ | pendência: ______
+- [ ] 03.09 — Auditoria independente, privacidade e LGPD | commit/evidência: ______ | pendência: ______
+- [ ] 03.10 — Auditoria automatizada de segurança integrada | commit/evidência: ______ | pendência: ______
+- [ ] 03.11 — Segurança dos agentes, skills e provedores de IA | commit/evidência: ______ | pendência: ______
+- [ ] 03.12 — Revisão final e liberação controlada | commit/evidência: ______ | pendência: ______

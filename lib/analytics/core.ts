@@ -1,42 +1,24 @@
 import { AttendanceSession, AttendanceRecord } from '@/lib/types';
 import { differenceInDays, parseISO } from 'date-fns';
+import {
+  isStakeConferenceSession,
+  isNoMeeting,
+  isCompleted,
+  getCompletedSessions,
+  getNumericOnlyPhysicalFallback,
+  getPhysicalPresentCount,
+  getTotalParticipationCount,
+} from './session-helpers';
 
-export function isNoMeeting(session: AttendanceSession): boolean {
-  return session.status === 'no_meeting' || session.noSacrament === true;
-}
-
-export function isCompleted(session: AttendanceSession): boolean {
-  if (isNoMeeting(session) || session.status === 'not_recorded') {
-    return false;
-  }
-  return !session.status || session.status === 'completed';
-}
-
-export function getCompletedSessions(sessions: AttendanceSession[]): AttendanceSession[] {
-  return sessions.filter(isCompleted);
-}
-
-export function getPhysicalPresentCount(session: AttendanceSession, sessionRecords: AttendanceRecord[], members?: import('../types').Member[]): number {
-  if (!isCompleted(session)) return 0;
-  const nominalPresent = sessionRecords.filter(r => {
-    if (!r.present) return false;
-    if (members) {
-      const m = members.find(m => m.id === r.memberId);
-      if (m && m.isFriendOfChurch === true) return false;
-    }
-    return true;
-  }).length;
-  // Se não há lista nominal registrada mas há contagem numérica (ex: Conferência da Estaca)
-  if (nominalPresent === 0 && sessionRecords.length === 0 && (session.numericCount || 0) > 0) {
-    return session.numericCount || 0;
-  }
-  return nominalPresent + (session.visitorsCount || 0);
-}
-
-export function getTotalParticipationCount(session: AttendanceSession, sessionRecords: AttendanceRecord[], members?: import('../types').Member[]): number {
-  if (!isCompleted(session)) return 0;
-  return getPhysicalPresentCount(session, sessionRecords, members) + (session.onlineCount || 0);
-}
+export {
+  isStakeConferenceSession,
+  isNoMeeting,
+  isCompleted,
+  getCompletedSessions,
+  getNumericOnlyPhysicalFallback,
+  getPhysicalPresentCount,
+  getTotalParticipationCount,
+};
 
 export function calculateAverageParticipation(sessions: AttendanceSession[], records: AttendanceRecord[], members?: import('../types').Member[]): number {
   const completed = getCompletedSessions(sessions);
@@ -58,6 +40,7 @@ export function calculateAverageParticipation(sessions: AttendanceSession[], rec
     }
     
     const dateMemberIds = new Set<string>();
+    let dateNumericFallback = 0;
     let dateVisitors = 0;
     let dateOnline = 0;
 
@@ -66,18 +49,21 @@ export function calculateAverageParticipation(sessions: AttendanceSession[], rec
       dateOnline += (session.onlineCount || 0);
 
       const sessionRecords = records.filter(r => r.sessionId === session.id);
+      let sessionNominal = 0;
       for (const r of sessionRecords) {
         if (r.present) {
           if (members) {
             const m = members.find(m => m.id === r.memberId);
             if (m && m.isFriendOfChurch === true) continue;
           }
+          sessionNominal++;
           dateMemberIds.add(r.memberId);
         }
       }
+      dateNumericFallback += getNumericOnlyPhysicalFallback(session, sessionRecords, sessionNominal, members);
     }
 
-    totalParticipation += dateMemberIds.size + dateVisitors + dateOnline;
+    totalParticipation += dateMemberIds.size + dateNumericFallback + dateVisitors + dateOnline;
   }
 
   const denominator = uniqueDatesCount > 0 ? uniqueDatesCount : completed.length;
@@ -105,24 +91,28 @@ export function calculateAveragePresence(sessions: AttendanceSession[], records:
     }
     
     const dateMemberIds = new Set<string>();
+    let dateNumericFallback = 0;
     let dateVisitors = 0;
 
     for (const session of dateSessions) {
       dateVisitors += (session.visitorsCount || 0);
 
       const sessionRecords = records.filter(r => r.sessionId === session.id);
+      let sessionNominal = 0;
       for (const r of sessionRecords) {
         if (r.present) {
           if (members) {
             const m = members.find(m => m.id === r.memberId);
             if (m && m.isFriendOfChurch === true) continue;
           }
+          sessionNominal++;
           dateMemberIds.add(r.memberId);
         }
       }
+      dateNumericFallback += getNumericOnlyPhysicalFallback(session, sessionRecords, sessionNominal, members);
     }
 
-    totalPresence += dateMemberIds.size + dateVisitors;
+    totalPresence += dateMemberIds.size + dateNumericFallback + dateVisitors;
   }
 
   const denominator = uniqueDatesCount > 0 ? uniqueDatesCount : completed.length;
@@ -147,6 +137,14 @@ export function isMemberEligibleForSession(memberId: string, session: Attendance
 
 export type ParticipationClassification = 'Frequente' | 'Intermitente' | 'Ocasional' | 'Sem presença' | 'Sem base';
 
+export function classifyParticipation(presentCount: number, eligibleCount: number): ParticipationClassification {
+  if (eligibleCount === 0) return 'Sem base';
+  const rate = presentCount / eligibleCount;
+  if (rate >= 0.75) return 'Frequente';
+  if (rate >= 0.4) return 'Intermitente';
+  return rate > 0 ? 'Ocasional' : 'Sem presença';
+}
+
 export function calculateMemberParticipation(
   memberId: string, 
   sessions: AttendanceSession[], 
@@ -168,23 +166,12 @@ export function calculateMemberParticipation(
     }
   }
 
-  if (eligibleCount === 0) {
-    return { rate: 0, classification: 'Sem base', eligibleCount: 0, presentCount: 0 };
-  }
-
-  const rate = presentCount / eligibleCount;
-  const ratePercentage = rate * 100;
-
-  let classification: ParticipationClassification = 'Sem presença';
-  if (ratePercentage >= 75) {
-    classification = 'Frequente';
-  } else if (ratePercentage >= 40) {
-    classification = 'Intermitente';
-  } else if (ratePercentage > 0) {
-    classification = 'Ocasional';
-  }
-
-  return { rate: ratePercentage, classification, eligibleCount, presentCount };
+  return {
+    rate: eligibleCount > 0 ? (presentCount / eligibleCount) * 100 : 0,
+    classification: classifyParticipation(presentCount, eligibleCount),
+    eligibleCount,
+    presentCount,
+  };
 }
 
 /**
@@ -269,6 +256,7 @@ export interface OrgAverage {
   hasBase: boolean;
   sessionsCount: number;
   totalPresent: number;
+  opportunityCount: number;
   avg: number | null;
   fill: string;
   memberIds: string[];
@@ -278,20 +266,27 @@ export function calculateOrgAverages(
   sessions: AttendanceSession[],
   records: AttendanceRecord[],
   resolveGroup: (r: AttendanceRecord) => string
-): { orgAverages: OrgAverage[], naoDefinidoCount: number } {
+): { orgAverages: OrgAverage[], naoDefinidoCount: number, classifiedPresent: number } {
   const ALL_GROUPS = ['Primária', 'Moças', 'Quóruns do Sacerdócio Aarônico', 'Sociedade de Socorro', 'Quórum de élderes'];
-  const orgDataMap: Record<string, { presentSum: number; sessionsCount: number; members: Set<string> }> = {};
+  const orgDataMap: Record<string, { presentSum: number; opportunityCount: number; sessionsCount: number; members: Set<string> }> = {};
   
   ALL_GROUPS.forEach(org => {
-    orgDataMap[org] = { presentSum: 0, sessionsCount: 0, members: new Set() };
+    orgDataMap[org] = { presentSum: 0, opportunityCount: 0, sessionsCount: 0, members: new Set() };
   });
   
   let naoDefinidoCount = 0;
 
   const completed = getCompletedSessions(sessions);
 
+  const recordsBySession = new Map<string, AttendanceRecord[]>();
+  for (const record of records) {
+    const sessionRecords = recordsBySession.get(record.sessionId) ?? [];
+    sessionRecords.push(record);
+    recordsBySession.set(record.sessionId, sessionRecords);
+  }
+
   completed.forEach(s => {
-    const sessRecords = records.filter(r => r.sessionId === s.id);
+    const sessRecords = recordsBySession.get(s.id) ?? [];
     
     if (sessRecords.length > 0) {
       const groupRecords: Record<string, AttendanceRecord[]> = {};
@@ -307,7 +302,8 @@ export function calculateOrgAverages(
         if (orgRecs.length > 0) {
           orgDataMap[org].sessionsCount += 1;
           const presentRecs = orgRecs.filter(r => r.present);
-          orgDataMap[org].presentSum += presentRecs.length;
+          orgDataMap[org].opportunityCount += new Set(orgRecs.map(record => record.memberId)).size;
+          orgDataMap[org].presentSum += new Set(presentRecs.map(record => record.memberId)).size;
           orgRecs.forEach(r => orgDataMap[org].members.add(r.memberId));
         }
       });
@@ -329,6 +325,7 @@ export function calculateOrgAverages(
       hasBase,
       sessionsCount,
       totalPresent: orgDataMap[org].presentSum,
+      opportunityCount: orgDataMap[org].opportunityCount,
       avg,
       fill: '#0ea5e9',
       memberIds: Array.from(orgDataMap[org].members)
@@ -340,7 +337,7 @@ export function calculateOrgAverages(
     return (b.avg as number) - (a.avg as number);
   });
 
-  return { orgAverages: orgAvgs, naoDefinidoCount };
+  return { orgAverages: orgAvgs, naoDefinidoCount, classifiedPresent: orgAvgs.reduce((sum, org) => sum + org.totalPresent, 0) };
 }
 
 export * from './consolidated-attendance';

@@ -2,7 +2,87 @@ import { db } from '../storage';
 import { RetroactivePermission, Unit } from '../types';
 import { format, subDays, startOfDay, isSunday } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { formatLocalDate, parseLocalDate } from '../attendance-utils';
+import { formatLocalDate, parseLocalDate } from '../utils/local-date';
+
+export const RETROACTIVE_EXPIRATION_HOURS = 48;
+export const RETROACTIVE_EXPIRATION_MS = RETROACTIVE_EXPIRATION_HOURS * 60 * 60 * 1000;
+
+export type RetroactiveValidationReason =
+  | 'missing_token'
+  | 'not_found'
+  | 'used'
+  | 'expired'
+  | 'unit_mismatch'
+  | 'date_mismatch';
+
+export interface RetroactiveValidationResult {
+  valid: boolean;
+  reason?: RetroactiveValidationReason;
+  permission?: RetroactivePermission;
+}
+
+/**
+ * Verifica se uma permissão retroativa expirou (status 'expired' ou >= 48h desde createdAt).
+ */
+export function isRetroactivePermissionExpired(
+  permission: Pick<RetroactivePermission, 'status' | 'createdAt'>,
+  nowMs = Date.now()
+): boolean {
+  if (permission.status === 'expired') return true;
+  if (permission.status === 'used') return false;
+  const createdMs = Date.parse(permission.createdAt);
+  if (!Number.isFinite(createdMs)) return true;
+  return nowMs - createdMs >= RETROACTIVE_EXPIRATION_MS;
+}
+
+/**
+ * Valida token de permissão retroativa (48h de validade, uso único 'used', unidade e domingo).
+ * Quando uma permissão ativa ultrapassa 48h, persiste automaticamente status = 'expired'.
+ */
+export function validateRetroactivePermission(
+  token: string | null | undefined,
+  options?: {
+    unitId?: string;
+    targetSunday?: string;
+    nowMs?: number;
+  }
+): RetroactiveValidationResult {
+  const cleanToken = token?.trim();
+  if (!cleanToken) {
+    return { valid: false, reason: 'missing_token' };
+  }
+
+  const permission = db.getRetroactivePermissionByToken(cleanToken);
+  if (!permission) {
+    return { valid: false, reason: 'not_found' };
+  }
+
+  if (permission.status === 'used') {
+    return { valid: false, reason: 'used', permission };
+  }
+
+  const nowMs = options?.nowMs ?? Date.now();
+  if (isRetroactivePermissionExpired(permission, nowMs)) {
+    const expiredPermission: RetroactivePermission =
+      permission.status === 'expired'
+        ? permission
+        : { ...permission, status: 'expired' };
+    if (permission.status !== 'expired') {
+      db.saveRetroactivePermission(expiredPermission);
+    }
+    return { valid: false, reason: 'expired', permission: expiredPermission };
+  }
+
+  if (options?.unitId && permission.unitId !== options.unitId) {
+    return { valid: false, reason: 'unit_mismatch', permission };
+  }
+
+  if (options?.targetSunday && permission.targetSunday !== options.targetSunday) {
+    return { valid: false, reason: 'date_mismatch', permission };
+  }
+
+  return { valid: true, permission };
+}
 
 export interface PendingSundayOption {
   date: string; // YYYY-MM-DD
@@ -142,23 +222,33 @@ export interface RetroactivePermissionItem extends RetroactivePermission {
   targetSundayDisplay: string;
   createdAtDisplay: string;
   isCompleted: boolean;
+  isExpired: boolean;
 }
 
 /**
- * Lista as liberações retroativas com detalhes de status de preenchimento.
+ * Lista as liberações retroativas com detalhes de status de preenchimento e expiração (48h).
  */
 export function listRetroactivePermissions(stakeId: string): RetroactivePermissionItem[] {
   const permissions = db.getRetroactivePermissions().filter(p => p.stakeId === stakeId);
+  const nowMs = Date.now();
 
   return permissions
     .map(p => {
       const unit = db.getUnit(p.unitId);
       const sundayDate = parseLocalDate(p.targetSunday);
       const existingSession = db.getSessionByDate(p.unitId, p.targetSunday);
-      const isCompleted = Boolean(
+      const isSessionCompleted = Boolean(
         existingSession &&
         (existingSession.status === 'completed' || existingSession.status === 'no_meeting')
       );
+      const isCompleted = isSessionCompleted || p.status === 'used';
+      const expired = !isCompleted && isRetroactivePermissionExpired(p, nowMs);
+      let effectiveStatus = p.status;
+
+      if (expired && p.status === 'active') {
+        effectiveStatus = 'expired';
+        db.saveRetroactivePermission({ ...p, status: 'expired' });
+      }
 
       let createdAtDisplay = '';
       try {
@@ -169,10 +259,12 @@ export function listRetroactivePermissions(stakeId: string): RetroactivePermissi
 
       return {
         ...p,
+        status: effectiveStatus,
         unitName: unit?.name || p.unitId,
         targetSundayDisplay: format(sundayDate, 'dd/MM/yyyy'),
         createdAtDisplay,
-        isCompleted: isCompleted || p.status === 'used',
+        isCompleted,
+        isExpired: effectiveStatus === 'expired',
       };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));

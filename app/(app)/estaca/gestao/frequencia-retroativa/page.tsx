@@ -10,9 +10,13 @@ import {
   Input,
   Select,
   BackButton,
+  StatusChip,
   toast,
 } from "@/components/design-system";
 import { useStakeScope } from "@/components/stake/management/stake-scope-provider";
+import { GestaoModuleGuard } from "@/components/stake/management/gestao-module-guard";
+import { useSafeAuth } from "@/components/auth-provider";
+import { canEditStakeModuleCard } from "@/lib/services/account-permissions";
 import { db } from "@/lib/storage";
 import { copyToClipboard } from "@/lib/utils";
 import {
@@ -25,8 +29,10 @@ import {
 } from "@/lib/services/retroactive-attendance";
 
 export default function FrequenciaRetroativaPage() {
+  const { user } = useSafeAuth();
   const { stake, units } = useStakeScope();
   const stakeId = stake?.id || "s1";
+  const canEdit = !user || canEditStakeModuleCard(user, "gestao", "frequencia_retroativa", stakeId);
 
   const stakeUnits = useMemo(() => {
     const list = units && units.length > 0 ? units : db.getUnitsByStake(stakeId);
@@ -75,6 +81,10 @@ export default function FrequenciaRetroativaPage() {
 
   const handleGenerateLink = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit) {
+      toast.error("Você possui apenas permissão de visualização nesta área.");
+      return;
+    }
 
     if (!selectedUnitId) {
       toast.error("Selecione uma unidade.");
@@ -140,7 +150,12 @@ export default function FrequenciaRetroativaPage() {
   };
 
   return (
-    <div className="space-y-5 max-w-2xl mx-auto pb-10">
+    <GestaoModuleGuard
+      cardId="frequencia_retroativa"
+      requiredLevel="view"
+      backHref="/estaca/gestao"
+    >
+      <div className="space-y-5 max-w-2xl mx-auto pb-10">
       {/* Navegação e Cabeçalho */}
       <div className="space-y-3 pt-1">
         <BackButton href="/estaca/gestao" />
@@ -153,6 +168,7 @@ export default function FrequenciaRetroativaPage() {
       </div>
 
       {/* Formulário */}
+      {canEdit && (
       <Card className="p-5 sm:p-6 border border-outline-variant/30 rounded-2xl shadow-sm">
         <form onSubmit={handleGenerateLink} className="space-y-4">
           {/* Unidade */}
@@ -230,6 +246,7 @@ export default function FrequenciaRetroativaPage() {
           </div>
         </form>
       </Card>
+      )}
 
       {/* Link Gerado com Visual Melhorado */}
       {generatedResult && (
@@ -296,41 +313,53 @@ export default function FrequenciaRetroativaPage() {
               const origin = typeof window !== "undefined" ? window.location.origin : "";
               const directPath = `/unidade/frequencia/nova?date=${item.targetSunday}&retroativo=true&unitId=${encodeURIComponent(item.unitId)}&token=${item.token}`;
               const directUrl = origin ? `${origin}${directPath}` : directPath;
+              const isInactiveLink = item.isCompleted || item.status === "used" || item.status === "expired" || item.isExpired;
 
               return (
                 <div
                   key={item.id}
                   className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-base font-semibold text-on-surface leading-snug">
-                      {item.unitName} · {item.targetSundayDisplay}
-                    </p>
-                    <p className="text-sm text-on-surface-variant mt-0.5 leading-normal">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-base font-semibold text-on-surface leading-snug">
+                        {item.unitName} · {item.targetSundayDisplay}
+                      </p>
+                      {item.isCompleted || item.status === "used" ? (
+                        <StatusChip size="sm" variant="success" label="Utilizado" />
+                      ) : item.status === "expired" || item.isExpired ? (
+                        <StatusChip size="sm" variant="error" label="Expirado" />
+                      ) : (
+                        <StatusChip size="sm" variant="info" label="Ativo (48h)" />
+                      )}
+                    </div>
+                    <p className="text-sm text-on-surface-variant leading-normal">
                       {item.reason}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyLink(directUrl)}
-                      className="p-2.5 rounded-xl hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
-                      title="Copiar link"
-                      aria-label="Copiar link"
-                    >
-                      <MaterialSymbol name="content_copy" size={20} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenWhatsapp(directUrl, item.unitName, item.targetSundayDisplay)}
-                      className="p-2.5 rounded-xl hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
-                      title="Partilhar no WhatsApp"
-                      aria-label="Partilhar no WhatsApp"
-                    >
-                      <MaterialSymbol name="share" size={20} />
-                    </button>
-                  </div>
+                  {!isInactiveLink && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyLink(directUrl)}
+                        className="p-2.5 rounded-xl hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+                        title="Copiar link"
+                        aria-label="Copiar link"
+                      >
+                        <MaterialSymbol name="content_copy" size={20} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenWhatsapp(directUrl, item.unitName, item.targetSundayDisplay)}
+                        className="p-2.5 rounded-xl hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+                        title="Partilhar no WhatsApp"
+                        aria-label="Partilhar no WhatsApp"
+                      >
+                        <MaterialSymbol name="share" size={20} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -338,5 +367,6 @@ export default function FrequenciaRetroativaPage() {
         </Card>
       )}
     </div>
+    </GestaoModuleGuard>
   );
 }

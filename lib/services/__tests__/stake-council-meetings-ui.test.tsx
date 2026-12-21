@@ -2,6 +2,8 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import fs from 'node:fs';
+import path from 'node:path';
 import { db } from '../../storage';
 import type { Stake } from '../../types';
 import { CouncilMeetingList } from '@/components/stake/council/council-meeting-list';
@@ -16,6 +18,7 @@ import {
   DEFAULT_COUNCIL_REGULAR_SCHEDULE,
   getCouncilPotentialAttendees,
   getDayOfWeekName,
+  getMemberCurrentCallingsForRelease,
   getStakeCouncilMeeting,
   getStakeCouncilMeetingOverview,
   getStakeCouncilRegularSchedule,
@@ -611,6 +614,126 @@ describe('SUMO - módulo Reuniões do Sumo Conselho', () => {
     assert.match(html, /Copiar somente desobrigações/);
     assert.match(html, /Copiar somente apoios/);
     assert.match(html, /content_copy/);
+  });
+
+  it('REQUISITO: getMemberCurrentCallingsForRelease puxa primeiro chamado atual (ou lista múltipla) e ata exibe edição inline de presença', () => {
+    const member = db.getMembers('u1')[0];
+    assert.ok(member, 'Deve existir membro em u1 no seed');
+
+    const orgs = db.getStakeOrganizations(CONTAGEM_STAKE_ID);
+    const sumoOrg = orgs.find((o) => o.type === 'sumo_conselho') || orgs[0];
+
+    // Membro com 2 chamados ativos: 1 na Estaca e 1 na Unidade
+    createStakeCalling(CONTAGEM_STAKE_ID, {
+      memberId: member.id,
+      organizationId: sumoOrg.id,
+      title: 'Coordenador de THF da Estaca',
+    });
+
+    db.saveUnitCalling({
+      id: 'cal_rel_auto_u1',
+      unitId: 'u1',
+      organization: 'Escola Dominical',
+      title: 'Presidente da Escola Dominical',
+      memberId: member.id,
+      memberName: member.fullName,
+      createdAt: '',
+      updatedAt: '',
+    });
+
+    const currentCallings = getMemberCurrentCallingsForRelease(CONTAGEM_STAKE_ID, {
+      memberId: member.id,
+      personName: member.fullName,
+      unitId: member.unitId,
+    });
+
+    assert.ok(currentCallings.length >= 2);
+    assert.equal(currentCallings[0], 'Coordenador de THF da Estaca');
+    assert.ok(currentCallings.includes('Presidente da Escola Dominical'));
+
+    // Verifica integração no formulário de nova ata / edição
+    const formSource = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'stake', 'council', 'council-meeting-form.tsx'),
+      'utf8'
+    );
+    assert.match(formSource, /getMemberCurrentCallingsForRelease/);
+    assert.match(formSource, /callingName: autoCallings\[0\] \|\| ''/);
+    assert.match(formSource, /priorityCallings=/);
+
+    // Verifica botão Editar presença na visualização da ata apenas quando canManage === true
+    const meeting = createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
+      date: '2026-11-29',
+      time: '06:30',
+      attendeeMemberIds: [member.id],
+    });
+
+    const htmlCanManage = renderToStaticMarkup(
+      <CouncilMeetingInteractiveMinute
+        meeting={meeting}
+        units={db.getUnitsByStake(CONTAGEM_STAKE_ID)}
+        stakeId={CONTAGEM_STAKE_ID}
+        onEdit={noop}
+        canManage={true}
+      />
+    );
+    assert.match(htmlCanManage, /Presença de Líderes/);
+    assert.match(htmlCanManage, /id="btn-editar-presenca-lideres"/);
+    assert.match(htmlCanManage, /Editar presença/);
+
+    const htmlReadOnly = renderToStaticMarkup(
+      <CouncilMeetingInteractiveMinute
+        meeting={meeting}
+        units={db.getUnitsByStake(CONTAGEM_STAKE_ID)}
+        stakeId={CONTAGEM_STAKE_ID}
+        onEdit={noop}
+        canManage={false}
+      />
+    );
+    assert.doesNotMatch(htmlReadOnly, /btn-editar-presenca-lideres/);
+
+    // Atualização inline altera somente attendeeMemberIds mantendo os demais campos intactos
+    const updated = updateStakeCouncilMeeting(CONTAGEM_STAKE_ID, meeting.id, {
+      attendeeMemberIds: [member.id, 'outro_lider'],
+    });
+    assert.deepEqual(updated.attendeeMemberIds, [member.id, 'outro_lider']);
+    assert.equal(updated.date, '2026-11-29');
+    assert.equal(updated.time, '06:30');
+  });
+
+  it('AUDITORIA UI: histórico exibe canceladas e renderiza texto formatado sem marcações cruas', () => {
+    const completedFormatted = completeStakeCouncilMeeting(
+      CONTAGEM_STAKE_ID,
+      createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
+        date: '2026-08-10',
+        time: '06:30',
+        spiritualMessageSpeaker: 'Élder Silva',
+        spiritualMessage: 'Estudo sobre **fé** e <u>serviço</u>.',
+        minuteTopics: [
+          { title: 'Meta da Estaca', discussion: '1. Ponto **principal** discutido.' },
+        ],
+      }).id
+    );
+
+    const canceledItem = cancelStakeCouncilMeeting(
+      CONTAGEM_STAKE_ID,
+      createStakeCouncilMeeting(CONTAGEM_STAKE_ID, {
+        date: '2026-08-17',
+        time: '06:30',
+      }).id
+    );
+
+    const html = renderToStaticMarkup(
+      <CouncilMeetingList
+        title="Histórico de Reuniões"
+        hideHeader
+        meetings={[completedFormatted, canceledItem]}
+      />
+    );
+
+    assert.match(html, /Cancelada/);
+    assert.match(html, /17\/08\/2026/);
+    assert.doesNotMatch(html, /\*\*fé\*\*/);
+    assert.doesNotMatch(html, /&lt;u&gt;serviço&lt;\/u&gt;/);
   });
 });
 

@@ -14,12 +14,14 @@ import { MemberAutocomplete } from '@/components/unit/member-autocomplete';
 import { CallingAutocomplete } from '@/components/unit/calling-autocomplete';
 import { Member, UnitCalling } from '@/lib/types';
 import { generateId } from '@/lib/utils/id';
+import { formatBrazilianPersonName, formatCallingTitle } from '@/lib/utils/name-formatting';
 import { 
   getOrganizationIcon,
   getAvailableTopics,
   getAvailableSubtopicsForTopic,
   adjustCallingTitleGender,
-  formatCallingTextForUnit
+  formatCallingTextForUnit,
+  isSumoCallingTopic,
 } from '@/lib/services/callings';
 
 interface CallingEditSheetProps {
@@ -62,13 +64,17 @@ export function CallingEditSheet({
   const [error, setError] = useState<string | null>(null);
 
   const availableTopics = useMemo(() => {
-    return getAvailableTopics(allCallings);
+    return getAvailableTopics(allCallings, { excludeSumo: true });
+  }, [allCallings]);
+
+  const editableCallings = useMemo(() => {
+    return allCallings.filter((c) => !isSumoCallingTopic(c.organization));
   }, [allCallings]);
 
   const availableSubtopics = useMemo(() => {
     const activeTopic = topic === '__novo__' ? customTopicName : topic;
-    return getAvailableSubtopicsForTopic(activeTopic, allCallings);
-  }, [topic, customTopicName, allCallings]);
+    return getAvailableSubtopicsForTopic(activeTopic, editableCallings);
+  }, [topic, customTopicName, editableCallings]);
 
   useEffect(() => {
     if (isOpen) {
@@ -122,8 +128,8 @@ export function CallingEditSheet({
     setSubtopic(existing.subtopic || '');
   };
 
-  const finalTopic = topic === '__novo__' ? customTopicName.trim() : topic.trim();
-  const finalSubtopic = subtopic === '__novo__' ? customSubtopicName.trim() : subtopic.trim();
+  const finalTopic = formatCallingTitle(topic === '__novo__' ? customTopicName : topic);
+  const finalSubtopic = formatCallingTitle(subtopic === '__novo__' ? customSubtopicName : subtopic);
 
   // Título ajustado com gênero para visualização em tempo real
   const genderAdjustedTitle = useMemo(() => {
@@ -137,7 +143,12 @@ export function CallingEditSheet({
       return;
     }
 
-    const finalTitle = title.trim();
+    if (isSumoCallingTopic(finalTopic)) {
+      setError('Os membros do Sumo são sincronizados com a área da Estaca e não podem ser adicionados ou alterados nesta tela.');
+      return;
+    }
+
+    const finalTitle = formatCallingTitle(title);
     if (!finalTitle) {
       setError('Por favor, informe o nome do chamado.');
       return;
@@ -145,7 +156,17 @@ export function CallingEditSheet({
 
     setIsSubmitting(true);
     const now = new Date().toISOString();
-    const trimmedMemberName = memberName.trim();
+    const formattedMemberName = formatBrazilianPersonName(memberName);
+
+    const isSameMember =
+      mode === 'edit' &&
+      Boolean(formattedMemberName) &&
+      Boolean(
+        (memberId && calling?.memberId === memberId) ||
+          (!memberId &&
+            calling?.memberName &&
+            calling.memberName.trim().toLowerCase() === formattedMemberName.toLowerCase())
+      );
 
     const savedCalling: UnitCalling = {
       id: calling?.id || `calling_${unitId}_${generateId()}`,
@@ -153,9 +174,10 @@ export function CallingEditSheet({
       organization: finalTopic,
       subtopic: finalSubtopic || undefined,
       title: finalTitle,
-      memberId: trimmedMemberName ? memberId : undefined,
-      memberName: trimmedMemberName ? trimmedMemberName : undefined,
-      dateAssigned: dateAssigned ? dateAssigned : undefined,
+      memberId: formattedMemberName ? memberId : undefined,
+      memberName: formattedMemberName ? formattedMemberName : undefined,
+      designation: isSameMember ? calling?.designation : undefined,
+      dateAssigned: formattedMemberName && dateAssigned ? dateAssigned : undefined,
       order: calling?.order,
       // Se for create, é customizado (líder pode excluir). Se for edit, preserva isCustom.
       isCustom: mode === 'create' ? true : (calling?.isCustom ?? true),
@@ -271,6 +293,11 @@ export function CallingEditSheet({
               placeholder="Ex: Jovens, Dança, etc."
               value={customTopicName}
               onChange={(e) => setCustomTopicName(e.target.value)}
+              onBlur={() => {
+                if (customTopicName.trim()) {
+                  setCustomTopicName(formatCallingTitle(customTopicName));
+                }
+              }}
               className="mt-1"
             />
           )}
@@ -301,6 +328,11 @@ export function CallingEditSheet({
               placeholder="Ex: Comitê de Música, Professores..."
               value={customSubtopicName}
               onChange={(e) => setCustomSubtopicName(e.target.value)}
+              onBlur={() => {
+                if (customSubtopicName.trim()) {
+                  setCustomSubtopicName(formatCallingTitle(customSubtopicName));
+                }
+              }}
               className="mt-1"
             />
           )}
@@ -316,12 +348,18 @@ export function CallingEditSheet({
               setInsertBelowCalling(null);
             }}
             onSelectExisting={handleSelectExistingCalling}
-            callings={allCallings}
+            callings={editableCallings}
+            excludeSumoTopics={true}
             isRamo={isRamo}
             selectedTopic={finalTopic}
             selectedSubtopic={finalSubtopic}
             placeholder="Ex: Secretário da Ala, Professor..."
             disabled={isCallingLocked}
+            onBlur={() => {
+              if (title.trim()) {
+                setTitle(formatCallingTitle(title));
+              }
+            }}
           />
 
           {/* Feedback de ordenação inteligente */}
@@ -400,7 +438,7 @@ export function CallingEditSheet({
         )}
 
         {calling?.isCustom && mode === 'edit' && (
-          <div className="p-2.5 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-xl text-xs flex items-center gap-1.5">
+          <div className="p-2.5 bg-warning-container text-on-warning-container border border-warning-border/70 rounded-xl text-xs flex items-center gap-1.5">
             <MaterialSymbol name="star" size={16} className="shrink-0" />
             <span>Chamado Personalizado: pode ser excluído pelo líder quando necessário.</span>
           </div>

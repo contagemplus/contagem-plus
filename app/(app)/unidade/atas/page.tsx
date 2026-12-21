@@ -4,13 +4,13 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
-import { SacramentalMinutesService } from '@/lib/services/sacramental-minutes';
+import { SacramentalMinutesService, formatAtaDate } from '@/lib/services/sacramental-minutes';
 import { SacramentalMeetingRecord, Member } from '@/lib/types';
-import { 
-  PageHeader, 
-  Card, 
+import {
+  Card,
   PrimaryButton, 
   StatusChip, 
+  FilterChip,
   MaterialSymbol, 
   SecondaryButton, 
   EmptyState, 
@@ -23,10 +23,18 @@ import {
 import { format, isSunday, startOfDay, nextSunday, parseISO, isAfter, isBefore, getYear, getMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
+import { matchesNormalizedSearch } from '@/lib/utils/member-search';
 import dynamic from 'next/dynamic';
 
 const AtaLaunchDialog = dynamic(
   () => import('@/components/unit/AtaLaunchDialog').then(m => m.AtaLaunchDialog),
+  { ssr: false }
+);
+const ExportSacramentalReportsSheet = dynamic(
+  () =>
+    import('@/components/unit/ExportSacramentalReportsSheet').then(
+      (m) => m.ExportSacramentalReportsSheet
+    ),
   { ssr: false }
 );
 import { OFFICIAL_HYMNS } from '@/lib/data/hymns';
@@ -34,15 +42,10 @@ import {
   calculateParticipationAnalytics,
   calculateHymnsAnalytics,
 } from '@/lib/analytics/sacramental-indicators';
-
-function formatAtaDate(dateStr: string, formatStr: string = "dd 'de' MMMM 'de' yyyy") {
-  try {
-    const safeStr = dateStr.includes('T') ? dateStr : `${dateStr}T12:00:00`;
-    return format(parseISO(safeStr), formatStr, { locale: ptBR });
-  } catch {
-    return dateStr;
-  }
-}
+import {
+  getUnitConferenceForDate,
+  getUnitConferenceLabel,
+} from '@/lib/services/unit-conferences';
 
 export default function AtasPage() {
   const { user } = useAuth();
@@ -53,6 +56,7 @@ export default function AtasPage() {
   const [allMembers, setAllMembers] = useState<Member[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [isAtaLaunchOpen, setIsAtaLaunchOpen] = useState(false);
+  const [isExportSheetOpen, setIsExportSheetOpen] = useState(false);
   
   const [filterYear, setFilterYear] = useState<number>(getYear(new Date()));
   const [filterMonth, setFilterMonth] = useState<number>(-1); // -1 for all months
@@ -86,16 +90,23 @@ export default function AtasPage() {
 
   useEffect(() => {
     if (user?.unitId) {
+      const members = db.getMembers(user.unitId);
+      SacramentalMinutesService.ensureDemoMinutesForUnit(user.unitId, members);
       setAtas(SacramentalMinutesService.getAll(user.unitId));
       setUnitProfile(db.getUnitProfile(user.unitId));
-      setAllMembers(db.getMembers(user.unitId));
+      setAllMembers(members);
     }
   }, [user]);
 
+  const userUnitId = user?.unitId;
+
   const availableGroups = useMemo(() => {
-    if (!user?.unitId) return [];
-    return db.getActiveGroupsForUnit(user.unitId);
-  }, [user]);
+    if (!userUnitId) return [];
+    const groupsWithAtas = new Set(atas.map((a) => a.groupId).filter(Boolean));
+    return db
+      .getGroupsForUnit(userUnitId, true)
+      .filter((g) => g.status === 'active' || groupsWithAtas.has(g.id));
+  }, [userUnitId, atas]);
 
   const unit = useMemo(() => {
     if (!user?.unitId) return null;
@@ -106,6 +117,22 @@ export default function AtasPage() {
     if (!selectedGroupId) return null;
     return db.getGroup(selectedGroupId);
   }, [selectedGroupId]);
+
+  const reportUnitName = selectedGroup
+    ? selectedGroup.name
+    : unit?.name || unitProfile?.name || 'Unidade';
+
+  const periodLabel = useMemo(() => {
+    if (filterMonth === -1) return `Todos os meses de ${filterYear}`;
+    const monthName = format(new Date(filterYear, filterMonth, 1), 'MMMM', { locale: ptBR });
+    const capitalizedMonth = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+    return `${capitalizedMonth} de ${filterYear}`;
+  }, [filterYear, filterMonth]);
+
+  const periodSlug =
+    filterMonth === -1
+      ? String(filterYear)
+      : `${filterYear}-${String(filterMonth + 1).padStart(2, '0')}`;
 
   const nextSundayDate = useMemo(() => {
     const now = new Date();
@@ -119,6 +146,11 @@ export default function AtasPage() {
       (selectedGroupId === null ? !a.groupId : a.groupId === selectedGroupId)
     );
   }, [atas, nextSundayStr, selectedGroupId]);
+
+  const nextSundayUnitConference = useMemo(() => {
+    if (!userUnitId || selectedGroupId !== null || !nextSundayStr) return null;
+    return getUnitConferenceForDate(userUnitId, nextSundayStr);
+  }, [userUnitId, selectedGroupId, nextSundayStr]);
   
   const filteredAtas = useMemo(() => {
     return atas.filter(a => {
@@ -133,11 +165,16 @@ export default function AtasPage() {
       if (filterMonth !== -1 && getMonth(date) !== filterMonth) return false;
       
       if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
-        const matchesDate = formatAtaDate(a.date).toLowerCase().includes(query);
-        const matchesPresided = a.presidedBy?.toLowerCase().includes(query);
-        const matchesConducted = a.conductedBy?.toLowerCase().includes(query);
-        const matchesMessages = a.messages?.some(m => m.person?.toLowerCase().includes(query) || m.theme?.toLowerCase().includes(query));
+        const matchesDate = matchesNormalizedSearch(formatAtaDate(a.date), searchQuery);
+        const matchesPresided = Boolean(a.presidedBy && matchesNormalizedSearch(a.presidedBy, searchQuery));
+        const matchesConducted = Boolean(a.conductedBy && matchesNormalizedSearch(a.conductedBy, searchQuery));
+        const matchesMessages = Boolean(
+          a.messages?.some(
+            m =>
+              (m.person && matchesNormalizedSearch(m.person, searchQuery)) ||
+              (m.theme && matchesNormalizedSearch(m.theme, searchQuery))
+          )
+        );
         return matchesDate || matchesPresided || matchesConducted || matchesMessages;
       }
       return true;
@@ -223,10 +260,9 @@ export default function AtasPage() {
     }
 
     if (participationSearch.trim()) {
-      const q = participationSearch.toLowerCase().trim();
-      list = list.filter(p => 
-        p.name.toLowerCase().includes(q) || 
-        (p.organization && p.organization.toLowerCase().includes(q))
+      list = list.filter(p =>
+        matchesNormalizedSearch(p.name, participationSearch) ||
+        Boolean(p.organization && matchesNormalizedSearch(p.organization, participationSearch))
       );
     }
     return list;
@@ -238,10 +274,9 @@ export default function AtasPage() {
       list = list.filter(s => s.type === speakerSubFilter);
     }
     if (participationSearch.trim()) {
-      const q = participationSearch.toLowerCase().trim();
-      list = list.filter(s => 
-        s.person.toLowerCase().includes(q) || 
-        (s.theme && s.theme.toLowerCase().includes(q))
+      list = list.filter(s =>
+        matchesNormalizedSearch(s.person, participationSearch) ||
+        Boolean(s.theme && matchesNormalizedSearch(s.theme, participationSearch))
       );
     }
     return list;
@@ -253,10 +288,9 @@ export default function AtasPage() {
       list = list.filter(p => p.slot === prayerSubFilter);
     }
     if (participationSearch.trim()) {
-      const q = participationSearch.toLowerCase().trim();
-      list = list.filter(p => 
-        p.person.toLowerCase().includes(q) || 
-        p.slot.toLowerCase().includes(q)
+      list = list.filter(p =>
+        matchesNormalizedSearch(p.person, participationSearch) ||
+        matchesNormalizedSearch(p.slot, participationSearch)
       );
     }
     return list;
@@ -271,10 +305,9 @@ export default function AtasPage() {
       list = list.filter(s => s.organization === suggestedOrgFilter);
     }
     if (participationSearch.trim()) {
-      const q = participationSearch.toLowerCase().trim();
-      list = list.filter(s => 
-        s.member.fullName.toLowerCase().includes(q) || 
-        s.organization.toLowerCase().includes(q)
+      list = list.filter(s =>
+        matchesNormalizedSearch(s.member.fullName, participationSearch) ||
+        matchesNormalizedSearch(s.organization, participationSearch)
       );
     }
     return list;
@@ -309,10 +342,10 @@ export default function AtasPage() {
     }
     if (hymnsSearch.trim()) {
       const q = hymnsSearch.toLowerCase().trim();
-      list = list.filter(h => 
-        String(h.number).includes(q) || 
-        h.title.toLowerCase().includes(q) || 
-        (h.category && h.category.toLowerCase().includes(q))
+      list = list.filter(h =>
+        String(h.number).includes(q) ||
+        matchesNormalizedSearch(h.title, hymnsSearch) ||
+        Boolean(h.category && matchesNormalizedSearch(h.category, hymnsSearch))
       );
     }
     return list;
@@ -328,10 +361,10 @@ export default function AtasPage() {
 
     if (hymnsSearch.trim()) {
       const q = hymnsSearch.toLowerCase().trim();
-      list = list.filter(h => 
-        (h.hymnNumber && String(h.hymnNumber).includes(q)) || 
-        h.hymnTitle.toLowerCase().includes(q) || 
-        (h.category && h.category.toLowerCase().includes(q))
+      list = list.filter(h =>
+        (h.hymnNumber && String(h.hymnNumber).includes(q)) ||
+        matchesNormalizedSearch(h.hymnTitle, hymnsSearch) ||
+        Boolean(h.category && matchesNormalizedSearch(h.category, hymnsSearch))
       );
     }
     return list;
@@ -348,11 +381,11 @@ export default function AtasPage() {
     if (hymnsSearch.trim()) {
       const q = hymnsSearch.toLowerCase().trim();
       list = list.filter(m => {
-        const matchesDate = formatAtaDate(m.date).toLowerCase().includes(q);
-        const matchesOpening = m.opening?.hymnTitle.toLowerCase().includes(q) || String(m.opening?.hymnNumber || '').includes(q);
-        const matchesSacrament = m.sacrament?.hymnTitle.toLowerCase().includes(q) || String(m.sacrament?.hymnNumber || '').includes(q);
-        const matchesInter = m.intermediate?.hymnTitle.toLowerCase().includes(q) || String(m.intermediate?.hymnNumber || '').includes(q);
-        const matchesClosing = m.closing?.hymnTitle.toLowerCase().includes(q) || String(m.closing?.hymnNumber || '').includes(q);
+        const matchesDate = matchesNormalizedSearch(formatAtaDate(m.date), hymnsSearch);
+        const matchesOpening = Boolean(m.opening && (matchesNormalizedSearch(m.opening.hymnTitle, hymnsSearch) || String(m.opening.hymnNumber || '').includes(q)));
+        const matchesSacrament = Boolean(m.sacrament && (matchesNormalizedSearch(m.sacrament.hymnTitle, hymnsSearch) || String(m.sacrament.hymnNumber || '').includes(q)));
+        const matchesInter = Boolean(m.intermediate && (matchesNormalizedSearch(m.intermediate.hymnTitle, hymnsSearch) || String(m.intermediate.hymnNumber || '').includes(q)));
+        const matchesClosing = Boolean(m.closing && (matchesNormalizedSearch(m.closing.hymnTitle, hymnsSearch) || String(m.closing.hymnNumber || '').includes(q)));
         return matchesDate || matchesOpening || matchesSacrament || matchesInter || matchesClosing;
       });
     }
@@ -382,7 +415,7 @@ export default function AtasPage() {
   return (
     <div className="flex flex-col pb-8 gap-3.5 max-w-5xl mx-auto w-full min-w-0">
       {/* Top Header App-First */}
-      <div className="flex items-center justify-between gap-3 pt-1">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">
             Atas da Reunião Sacramental
@@ -391,13 +424,13 @@ export default function AtasPage() {
             Planeje, registre e consulte as atas sacramentais da sua unidade.
           </p>
         </div>
-        <div className="shrink-0">
-          <PrimaryButton 
-            iconLeft="add" 
+        <div className="shrink-0 w-full sm:w-auto">
+          <PrimaryButton
+            iconLeft="add"
             onClick={handleOpenLaunchModal}
+            className="w-full sm:w-auto justify-center"
           >
-            <span className="hidden sm:inline">Registrar nova ata</span>
-            <span className="sm:hidden">Nova ata</span>
+            Registrar nova ata
           </PrimaryButton>
         </div>
       </div>
@@ -408,9 +441,10 @@ export default function AtasPage() {
           <button
             type="button"
             id="btn-ata-main-meeting"
+            aria-pressed={selectedGroupId === null}
             onClick={() => setSelectedGroupId(null)}
             className={cn(
-              "px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
+              "min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               selectedGroupId === null
                 ? "bg-primary text-on-primary border-primary shadow-xs"
                 : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
@@ -430,9 +464,10 @@ export default function AtasPage() {
                 key={group.id}
                 type="button"
                 id={`btn-ata-group-${group.id}`}
+                aria-pressed={isSelected}
                 onClick={() => setSelectedGroupId(group.id)}
                 className={cn(
-                  "px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border",
+                  "min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                   isSelected
                     ? "bg-primary text-on-primary border-primary shadow-xs"
                     : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
@@ -484,11 +519,19 @@ export default function AtasPage() {
 
       {/* HERO CARD: PRÓXIMO DOMINGO */}
       <div className="space-y-2 mt-0.5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="typography-title text-on-surface text-base flex items-center gap-2">
             <MaterialSymbol name="event" size={20} className="text-primary" />
             Próxima Reunião Sacramental
           </h3>
+          {nextSundayUnitConference && (
+            <StatusChip
+              size="sm"
+              variant="info"
+              icon="event_available"
+              label={getUnitConferenceLabel(unit?.name)}
+            />
+          )}
         </div>
 
         <Card className="overflow-hidden border border-outline-variant/30 shadow-card rounded-2xl">
@@ -502,10 +545,10 @@ export default function AtasPage() {
                   {nextSundayAta ? (
                     <StatusChip label="Ata Registrada" variant="success" />
                   ) : (
-                    <StatusChip label="Ata Pendente" variant="attention" />
+                    <StatusChip label="Ata Pendente" variant="warning" />
                   )}
                   {nextSundayAta?.isFastAndTestimony && (
-                    <StatusChip label="Jejum e Testemunho" variant="attention" />
+                    <StatusChip label="Jejum e Testemunho" variant="info" icon="auto_awesome" />
                   )}
                 </div>
                 <p className="text-xs text-on-surface-variant">
@@ -516,11 +559,11 @@ export default function AtasPage() {
               </div>
 
               {nextSundayAta && (
-                <div className="flex items-center gap-2 shrink-0">
-                  <SecondaryButton onClick={() => router.push(`/unidade/atas/${nextSundayAta.id}/editar`)} iconLeft="edit" className="text-xs">
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0 w-full sm:w-auto">
+                  <SecondaryButton onClick={() => router.push(`/unidade/atas/${nextSundayAta.id}/editar`)} iconLeft="edit" className="w-full sm:w-auto justify-center text-xs">
                     Editar
                   </SecondaryButton>
-                  <PrimaryButton onClick={() => router.push(`/unidade/atas/${nextSundayAta.id}`)} iconLeft="visibility" className="text-xs">
+                  <PrimaryButton onClick={() => router.push(`/unidade/atas/${nextSundayAta.id}`)} iconLeft="visibility" className="w-full sm:w-auto justify-center text-xs">
                     Ver ata
                   </PrimaryButton>
                 </div>
@@ -540,21 +583,21 @@ export default function AtasPage() {
             {nextSundayAta && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-4 border-t border-outline-variant/30 text-xs">
                 <div className="bg-surface-container-low p-2.5 rounded-xl">
-                  <span className="text-[10px] font-bold uppercase text-on-surface-variant block">Presidida por</span>
+                  <span className="text-[11px] font-semibold text-on-surface-variant block">Presidida por</span>
                   <span className="font-semibold text-on-surface truncate block">{nextSundayAta.presidedBy || 'A definir'}</span>
                 </div>
                 <div className="bg-surface-container-low p-2.5 rounded-xl">
-                  <span className="text-[10px] font-bold uppercase text-on-surface-variant block">Dirigida por</span>
+                  <span className="text-[11px] font-semibold text-on-surface-variant block">Dirigida por</span>
                   <span className="font-semibold text-on-surface truncate block">{nextSundayAta.conductedBy || 'A definir'}</span>
                 </div>
                 <div className="bg-surface-container-low p-2.5 rounded-xl">
-                  <span className="text-[10px] font-bold uppercase text-on-surface-variant block">Hino de Abertura</span>
+                  <span className="text-[11px] font-semibold text-on-surface-variant block">Hino de abertura</span>
                   <span className="font-semibold text-on-surface truncate block">
                     {nextSundayAta.openingHymn ? (nextSundayAta.openingHymnNumber ? `Nº ${nextSundayAta.openingHymnNumber}` : nextSundayAta.openingHymn) : 'A definir'}
                   </span>
                 </div>
                 <div className="bg-surface-container-low p-2.5 rounded-xl">
-                  <span className="text-[10px] font-bold uppercase text-on-surface-variant block">Mensagens</span>
+                  <span className="text-[11px] font-semibold text-on-surface-variant block">Mensagens</span>
                   <span className="font-semibold text-on-surface truncate block">
                     {nextSundayAta.isFastAndTestimony ? 'Testemunhos' : `${nextSundayAta.messages?.length || 0} discursos`}
                   </span>
@@ -566,19 +609,23 @@ export default function AtasPage() {
       </div>
 
       {/* FILTROS E BUSCA (PADRONIZADO) */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 mt-2">
-        <div className="relative flex-1">
-          <Input 
-            type="text"
+      <search aria-label="Filtrar atas sacramentais" className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 mt-1">
+        <div className="relative flex-1 min-w-0">
+          <Input
+            type="search"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="search"
             placeholder="Pesquisar por discursante, data ou dirigente..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             iconLeft={<MaterialSymbol name="search" size={20} />}
             iconRight={searchQuery ? (
-              <button 
-                type="button" 
+              <button
+                type="button"
                 onClick={() => setSearchQuery('')}
-                className="p-1 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                className="w-9 h-9 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 aria-label="Limpar busca"
               >
                 <MaterialSymbol name="close" size={18} />
@@ -588,9 +635,9 @@ export default function AtasPage() {
           />
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <select 
-            className="h-[44px] min-h-[44px] bg-surface border border-outline-variant/60 rounded-xl px-3 text-xs sm:text-sm font-semibold text-on-surface outline-none focus:border-primary cursor-pointer hover:bg-surface-container-low transition-colors shadow-2xs"
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:flex items-center gap-2 shrink-0 w-full sm:w-auto">
+          <select
+            className="h-[44px] min-h-[44px] bg-surface border border-outline-variant/60 rounded-xl px-2.5 sm:px-3 text-base sm:text-sm font-semibold text-on-surface outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer hover:bg-surface-container-low transition-colors shadow-2xs"
             value={filterYear}
             onChange={(e) => setFilterYear(Number(e.target.value))}
             aria-label="Filtrar por ano"
@@ -599,9 +646,9 @@ export default function AtasPage() {
               <option key={y} value={y}>{y}</option>
             ))}
           </select>
-          
-          <select 
-            className="h-[44px] min-h-[44px] bg-surface border border-outline-variant/60 rounded-xl px-3 text-xs sm:text-sm font-semibold text-on-surface outline-none focus:border-primary cursor-pointer hover:bg-surface-container-low transition-colors shadow-2xs"
+
+          <select
+            className="h-[44px] min-h-[44px] bg-surface border border-outline-variant/60 rounded-xl px-2.5 sm:px-3 text-base sm:text-sm font-semibold text-on-surface outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer hover:bg-surface-container-low transition-colors shadow-2xs min-w-0 w-full sm:w-auto"
             value={filterMonth}
             onChange={(e) => setFilterMonth(Number(e.target.value))}
             aria-label="Filtrar por mês"
@@ -613,15 +660,37 @@ export default function AtasPage() {
               </option>
             ))}
           </select>
-        </div>
-      </div>
 
-      {/* CARDS INDICADORES DAS REUNIÕES SACRAMENTAIS (MESMO MODELO DA PÁGINA INDICADORES) */}
+          <button
+            type="button"
+            id="btn-export-atas-pdf"
+            onClick={() => setIsExportSheetOpen(true)}
+            aria-label="Imprimir relação de participação e hinos em PDF"
+            className="h-[44px] min-h-[44px] px-3 sm:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-surface border border-outline-variant/60 text-on-surface hover:border-primary/50 hover:bg-primary/5 hover:text-primary active:scale-[0.98] font-semibold text-sm shadow-2xs transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+          >
+            <MaterialSymbol name="picture_as_pdf" size={18} className="text-error shrink-0" />
+            <span>PDF</span>
+          </button>
+        </div>
+      </search>
+
+      {/* CARDS INDICADORES DAS REUNIÕES SACRAMENTAIS */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
         {/* Card 1: Participação nas Reuniões (Discursos e Orações) */}
         <div
           id="sacramental-participation-card"
-          className="bg-surface border border-surface-container shadow-sm rounded-xl p-4 sm:p-5 cursor-pointer hover:border-primary/40 hover:bg-surface-container-lowest transition-all group"
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setParticipationTab('all');
+              setParticipationSubFilter('all');
+              setParticipationSearch('');
+              setIsParticipationSheetOpen(true);
+            }
+          }}
+          className="bg-surface border border-surface-container shadow-sm rounded-xl p-4 sm:p-5 cursor-pointer hover:border-primary/40 hover:bg-surface-container-lowest transition-all group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           onClick={() => {
             setParticipationTab('all');
             setParticipationSubFilter('all');
@@ -634,11 +703,6 @@ export default function AtasPage() {
               <h3 className="text-base font-bold text-on-surface group-hover:text-primary transition-colors truncate">
                 Participação nas Reuniões
               </h3>
-              <MaterialSymbol
-                name="open_in_new"
-                size={16}
-                className="text-on-surface-variant opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-              />
             </div>
 
             <div
@@ -664,7 +728,7 @@ export default function AtasPage() {
           <div className="space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
               <div className="flex items-baseline gap-2">
-                <span className="text-xl font-bold text-on-surface tracking-tight">
+                <span className="text-xl font-bold text-on-surface tracking-tight tabular-nums">
                   {participationAnalytics.uniqueParticipantsCount}
                 </span>
                 <span className="text-xs sm:text-sm text-on-surface-variant font-medium">
@@ -672,7 +736,7 @@ export default function AtasPage() {
                 </span>
               </div>
 
-              <p className="text-xs sm:text-sm font-semibold text-on-surface">
+              <p className="text-xs sm:text-sm font-semibold text-on-surface tabular-nums">
                 {participationAnalytics.totalMeetings > 0
                   ? `${participationAnalytics.totalParticipationsCount} ${participationAnalytics.totalParticipationsCount === 1 ? "oportunidade" : "oportunidades"} em ${participationAnalytics.totalMeetings} ${participationAnalytics.totalMeetings === 1 ? "reunião" : "reuniões"}`
                   : "Nenhuma ata no período"}
@@ -699,66 +763,71 @@ export default function AtasPage() {
             </div>
 
             {/* Submétricas detalhadas */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-outline-variant/20 mt-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2.5 border-t border-outline-variant/20 mt-3">
               <div>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
+                <span className="text-xs font-medium text-on-surface-variant block">
                   Discursantes
                 </span>
-                <span className="text-base font-bold text-on-surface">
+                <span className="text-base font-bold text-on-surface tabular-nums">
                   {participationAnalytics.uniqueSpeakersCount}
                   <span className="text-xs font-normal text-on-surface-variant ml-1">
                     {participationAnalytics.uniqueSpeakersCount === 1 ? "membro" : "membros"}
                   </span>
                 </span>
-                <span className="text-[11px] text-on-surface-variant block mt-0.5">
+                <span className="text-xs text-on-surface-variant block mt-0.5 tabular-nums">
                   {participationAnalytics.totalSpeechesCount} {participationAnalytics.totalSpeechesCount === 1 ? "discurso" : "discursos"}
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
+                <span className="text-xs font-medium text-on-surface-variant block">
                   Orações
                 </span>
-                <span className="text-base font-bold text-on-surface">
+                <span className="text-base font-bold text-on-surface tabular-nums">
                   {participationAnalytics.uniquePrayersCount}
                   <span className="text-xs font-normal text-on-surface-variant ml-1">
                     {participationAnalytics.uniquePrayersCount === 1 ? "membro" : "membros"}
                   </span>
                 </span>
-                <span className="text-[11px] text-on-surface-variant block mt-0.5">
+                <span className="text-xs text-on-surface-variant block mt-0.5 tabular-nums">
                   {participationAnalytics.totalPrayersCount} {participationAnalytics.totalPrayersCount === 1 ? "oração" : "orações"}
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
-                  Jovens e Novos
+                <span className="text-xs font-medium text-on-surface-variant block">
+                  Jovens e novos
                 </span>
-                <span className="text-base font-bold text-on-surface">
+                <span className="text-base font-bold text-on-surface tabular-nums">
                   {participationAnalytics.youthAndConvertsCount}
                   <span className="text-xs font-normal text-on-surface-variant ml-1">
                     {participationAnalytics.youthAndConvertsCount === 1 ? "incluído" : "incluídos"}
                   </span>
                 </span>
-                <span className="text-[11px] text-success block mt-0.5 font-medium">
+                <span className="text-xs text-success-deep block mt-0.5 font-medium">
                   {participationAnalytics.youthAndConvertsCount > 0 ? "Participando" : "Aguardando"}
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
-                  Sem Convite
+                <span className="text-xs font-medium text-on-surface-variant block">
+                  Sem convite
                 </span>
-                <span className="text-base font-bold text-on-surface">
+                <span className="text-base font-bold text-on-surface tabular-nums">
                   {participationAnalytics.suggestedMembersCount}
                   <span className="text-xs font-normal text-on-surface-variant ml-1">
                     {participationAnalytics.suggestedMembersCount === 1 ? "membro" : "membros"}
                   </span>
                 </span>
-                <span className="text-[11px] text-primary block mt-0.5 font-medium">
+                <span className="text-xs text-primary block mt-0.5 font-semibold">
                   Ver sugestões
                 </span>
               </div>
+            </div>
+
+            <div className="mt-3 pt-2.5 border-t border-outline-variant/20 flex items-center justify-between text-xs font-semibold text-primary">
+              <span>Explorar participação e convites</span>
+              <MaterialSymbol name="chevron_right" size={18} className="group-hover:translate-x-1 transition-transform" />
             </div>
           </div>
         </div>
@@ -766,7 +835,19 @@ export default function AtasPage() {
         {/* Card 2: Hinos nas Reuniões Sacramentais */}
         <div
           id="sacramental-hymns-card"
-          className="bg-surface border border-surface-container shadow-sm rounded-xl p-4 sm:p-5 cursor-pointer hover:border-primary/40 hover:bg-surface-container-lowest transition-all group"
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setHymnsTab('ranking');
+              setHymnSlotFilter('all');
+              setHymnsSearch('');
+              setHymnsCategoryFilter('todos');
+              setIsHymnsSheetOpen(true);
+            }
+          }}
+          className="bg-surface border border-surface-container shadow-sm rounded-xl p-4 sm:p-5 cursor-pointer hover:border-primary/40 hover:bg-surface-container-lowest transition-all group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           onClick={() => {
             setHymnsTab('ranking');
             setHymnSlotFilter('all');
@@ -780,11 +861,6 @@ export default function AtasPage() {
               <h3 className="text-base font-bold text-on-surface group-hover:text-primary transition-colors truncate">
                 Hinos nas Reuniões
               </h3>
-              <MaterialSymbol
-                name="open_in_new"
-                size={16}
-                className="text-on-surface-variant opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-              />
             </div>
 
             <div
@@ -810,7 +886,7 @@ export default function AtasPage() {
           <div className="space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
               <div className="flex items-baseline gap-2">
-                <span className="text-xl font-bold text-on-surface tracking-tight">
+                <span className="text-xl font-bold text-on-surface tracking-tight tabular-nums">
                   {hymnsAnalytics.varietyRate}%
                 </span>
                 <span className="text-xs sm:text-sm text-on-surface-variant font-medium">
@@ -818,7 +894,7 @@ export default function AtasPage() {
                 </span>
               </div>
 
-              <p className="text-xs sm:text-sm font-semibold text-on-surface">
+              <p className="text-xs sm:text-sm font-semibold text-on-surface tabular-nums">
                 {hymnsAnalytics.totalExecutions > 0
                   ? `${hymnsAnalytics.uniqueHymnsCount} ${hymnsAnalytics.uniqueHymnsCount === 1 ? "hino diferente" : "hinos diferentes"} em ${hymnsAnalytics.totalExecutions} execuções`
                   : "Nenhum hino registrado no período"}
@@ -845,33 +921,33 @@ export default function AtasPage() {
             </div>
 
             {/* Submétricas detalhadas */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-outline-variant/20 mt-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2.5 border-t border-outline-variant/20 mt-3">
               <div>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
-                  Total Cantados
+                <span className="text-xs font-medium text-on-surface-variant block">
+                  Total cantados
                 </span>
-                <span className="text-base font-bold text-on-surface">
+                <span className="text-base font-bold text-on-surface tabular-nums">
                   {hymnsAnalytics.totalExecutions}
                   <span className="text-xs font-normal text-on-surface-variant ml-1">
                     {hymnsAnalytics.totalExecutions === 1 ? "hino" : "hinos"}
                   </span>
                 </span>
-                <span className="text-[11px] text-on-surface-variant block mt-0.5">
+                <span className="text-xs text-on-surface-variant block mt-0.5 tabular-nums">
                   {hymnsAnalytics.sacramentExecutionsCount} do sacramento
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
-                  Hinos Únicos
+                <span className="text-xs font-medium text-on-surface-variant block">
+                  Hinos únicos
                 </span>
-                <span className="text-base font-bold text-on-surface">
+                <span className="text-base font-bold text-on-surface tabular-nums">
                   {hymnsAnalytics.uniqueHymnsCount}
                   <span className="text-xs font-normal text-on-surface-variant ml-1">
                     {hymnsAnalytics.uniqueHymnsCount === 1 ? "título" : "títulos"}
                   </span>
                 </span>
-                <span className="text-[11px] text-success block mt-0.5 font-medium">
+                <span className="text-xs text-success-deep block mt-0.5 font-medium tabular-nums">
                   {hymnsAnalytics.totalExecutions > hymnsAnalytics.uniqueHymnsCount
                     ? `${hymnsAnalytics.totalExecutions - hymnsAnalytics.uniqueHymnsCount} repetições`
                     : "Sem repetições"}
@@ -879,35 +955,40 @@ export default function AtasPage() {
               </div>
 
               <div>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
-                  Mais Cantado
+                <span className="text-xs font-medium text-on-surface-variant block">
+                  Mais cantado
                 </span>
-                <span className="text-base font-bold text-on-surface truncate block" title={hymnsAnalytics.topHymn ? `${hymnsAnalytics.topHymn.hymnTitle} (${hymnsAnalytics.topHymn.count}x)` : "Nenhum"}>
+                <span className="text-base font-bold text-on-surface truncate block tabular-nums" title={hymnsAnalytics.topHymn ? `${hymnsAnalytics.topHymn.hymnTitle} (${hymnsAnalytics.topHymn.count}x)` : "Nenhum"}>
                   {hymnsAnalytics.topHymn
                     ? hymnsAnalytics.topHymn.hymnNumber
                       ? `Nº ${hymnsAnalytics.topHymn.hymnNumber} (${hymnsAnalytics.topHymn.count}x)`
                       : `${hymnsAnalytics.topHymn.count}x cantado`
                     : "Nenhum"}
                 </span>
-                <span className="text-[11px] text-on-surface-variant block mt-0.5 truncate">
+                <span className="text-xs text-on-surface-variant block mt-0.5 truncate">
                   {hymnsAnalytics.topHymn ? hymnsAnalytics.topHymn.hymnTitle : "Sem repetições"}
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant block">
-                  Para Variar
+                <span className="text-xs font-medium text-on-surface-variant block">
+                  Para variar
                 </span>
-                <span className="text-base font-bold text-on-surface">
+                <span className="text-base font-bold text-on-surface tabular-nums">
                   {hymnsAnalytics.unsungHymnsCount}
                   <span className="text-xs font-normal text-on-surface-variant ml-1">
                     opções
                   </span>
                 </span>
-                <span className="text-[11px] text-primary block mt-0.5 font-medium">
+                <span className="text-xs text-primary block mt-0.5 font-semibold">
                   Ver sugestões
                 </span>
               </div>
+            </div>
+
+            <div className="mt-3 pt-2.5 border-t border-outline-variant/20 flex items-center justify-between text-xs font-semibold text-primary">
+              <span>Explorar hinos e sugestões</span>
+              <MaterialSymbol name="chevron_right" size={18} className="group-hover:translate-x-1 transition-transform" />
             </div>
           </div>
         </div>
@@ -969,340 +1050,282 @@ export default function AtasPage() {
       {/* BOTTOM SHEET: PARTICIPAÇÃO NAS REUNIÕES SACRAMENTAIS */}
       <AppBottomSheet
         title="Participação nas Reuniões"
+        subtitle={`${participationAnalytics.uniqueParticipantsCount} membros únicos · ${participationAnalytics.totalSpeechesCount} discursos · ${participationAnalytics.totalPrayersCount} orações`}
         isOpen={isParticipationSheetOpen}
         onClose={() => setIsParticipationSheetOpen(false)}
       >
-        <div className="flex flex-col h-full max-h-[85vh]">
-          {/* Cabeçalho do modal */}
-          <div className="mb-3 shrink-0 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-                {participationAnalytics.uniqueParticipantsCount} membros únicos &middot; {participationAnalytics.totalSpeechesCount} discursos &middot; {participationAnalytics.totalPrayersCount} orações
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setInfoModalData({
-                    title: "Participação nas Reuniões Sacramentais",
-                    description:
-                      "Acompanha a participação dos membros nas reuniões sacramentais por meio de discursos e orações no período selecionado.\n\n• Oportunidades concedidas: Quantidade de discursos e orações proferidas.\n• Discursantes e Orações: Total de membros distintos que participaram, auxiliando a evitar repetições excessivas.\n• Jovens e Novos Conversos: Registra a inclusão ativa das moças, rapazes e recém-batizados nas oportunidades de falar e orar.\n• Membros sem participação: Lista membros da unidade que ainda não discursaram nem oraram no período, facilitando novos convites da liderança com atalho de contato via WhatsApp.\n\nReferência: Manual Geral: Servir em A Igreja de Jesus Cristo dos Santos dos Últimos Dias, Seções 29.2.1 e 29.2.2.",
-                  })
-                }
-                className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
-              >
-                <MaterialSymbol name="info" size={15} />
-                Orientações
-              </button>
-            </div>
+        <div className="space-y-3 pb-2">
+          {/* SELETOR DE ABAS PRINCIPAIS */}
+          <div
+            role="tablist"
+            aria-label="Visualizações de participação nas reuniões"
+            className="flex items-center gap-2 overflow-x-auto hide-scrollbar snap-x snap-proximity py-1 -mx-1 px-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={participationTab === 'all'}
+              onClick={(e) => {
+                setParticipationTab('all');
+                setParticipationSubFilter('all');
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }}
+              className={cn(
+                "min-h-[44px] px-3.5 rounded-xl snap-start font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                participationTab === 'all'
+                  ? "bg-primary text-on-primary border-primary shadow-xs"
+                  : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+              )}
+            >
+              <MaterialSymbol name="groups" size={16} className={participationTab === 'all' ? "text-on-primary" : "text-primary"} />
+              <span>Todos</span>
+              <span className={cn(
+                "text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums",
+                participationTab === 'all' ? "bg-white/20 text-on-primary" : "bg-neutral-container text-on-neutral-container"
+              )}>
+                {participationAnalytics.participantsSummary.length}
+              </span>
+            </button>
 
-            {/* SELETOR DE ABAS PRINCIPAIS (SEGMENTED TABS) - RESPONSIVO E SEM QUEBRA DE LINHAS */}
-            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-1 -mx-1 px-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => { setParticipationTab('all'); setParticipationSubFilter('all'); }}
-                className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 border select-none cursor-pointer",
-                  participationTab === 'all'
-                    ? "bg-primary text-on-primary border-primary shadow-xs"
-                    : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-                )}
-              >
-                <MaterialSymbol name="groups" size={16} className={participationTab === 'all' ? "text-on-primary" : "text-primary"} />
-                <span>Todos</span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  participationTab === 'all' ? "bg-white/20 text-on-primary" : "bg-surface-container-high text-on-surface-variant"
-                )}>
-                  {participationAnalytics.participantsSummary.length}
-                </span>
-              </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={participationTab === 'speakers'}
+              onClick={(e) => {
+                setParticipationTab('speakers');
+                setSpeakerSubFilter('all');
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }}
+              className={cn(
+                "min-h-[44px] px-3.5 rounded-xl snap-start font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                participationTab === 'speakers'
+                  ? "bg-primary text-on-primary border-primary shadow-xs"
+                  : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+              )}
+            >
+              <MaterialSymbol name="record_voice_over" size={16} className={participationTab === 'speakers' ? "text-on-primary" : "text-primary"} />
+              <span>Discursos</span>
+              <span className={cn(
+                "text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums",
+                participationTab === 'speakers' ? "bg-white/20 text-on-primary" : "bg-neutral-container text-on-neutral-container"
+              )}>
+                {participationAnalytics.speakersList.length}
+              </span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => { setParticipationTab('speakers'); setSpeakerSubFilter('all'); }}
-                className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 border select-none cursor-pointer",
-                  participationTab === 'speakers'
-                    ? "bg-primary text-on-primary border-primary shadow-xs"
-                    : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-                )}
-              >
-                <MaterialSymbol name="record_voice_over" size={16} className={participationTab === 'speakers' ? "text-on-primary" : "text-primary"} />
-                <span>Discursos</span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  participationTab === 'speakers' ? "bg-white/20 text-on-primary" : "bg-surface-container-high text-on-surface-variant"
-                )}>
-                  {participationAnalytics.speakersList.length}
-                </span>
-              </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={participationTab === 'prayers'}
+              onClick={(e) => {
+                setParticipationTab('prayers');
+                setPrayerSubFilter('all');
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }}
+              className={cn(
+                "min-h-[44px] px-3.5 rounded-xl snap-start font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                participationTab === 'prayers'
+                  ? "bg-primary text-on-primary border-primary shadow-xs"
+                  : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+              )}
+            >
+              <MaterialSymbol name="volunteer_activism" size={16} className={participationTab === 'prayers' ? "text-on-primary" : "text-primary"} />
+              <span>Orações</span>
+              <span className={cn(
+                "text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums",
+                participationTab === 'prayers' ? "bg-white/20 text-on-primary" : "bg-neutral-container text-on-neutral-container"
+              )}>
+                {participationAnalytics.prayersList.length}
+              </span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => { setParticipationTab('prayers'); setPrayerSubFilter('all'); }}
-                className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 border select-none cursor-pointer",
-                  participationTab === 'prayers'
-                    ? "bg-primary text-on-primary border-primary shadow-xs"
-                    : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-                )}
-              >
-                <MaterialSymbol name="volunteer_activism" size={16} className={participationTab === 'prayers' ? "text-on-primary" : "text-primary"} />
-                <span>Orações</span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  participationTab === 'prayers' ? "bg-white/20 text-on-primary" : "bg-surface-container-high text-on-surface-variant"
-                )}>
-                  {participationAnalytics.prayersList.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setParticipationTab('suggested'); setSuggestedOrgFilter('all'); setSuggestedOnlyWithPhone(false); }}
-                className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 border select-none cursor-pointer",
-                  participationTab === 'suggested'
-                    ? "bg-primary text-on-primary border-primary shadow-xs"
-                    : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-                )}
-              >
-                <MaterialSymbol name="person_add_alt_1" size={16} className={participationTab === 'suggested' ? "text-on-primary" : "text-primary"} />
-                <span>Sugeridos para Convite</span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  participationTab === 'suggested' ? "bg-white/20 text-on-primary" : "bg-surface-container-high text-on-surface-variant"
-                )}>
-                  {participationAnalytics.suggestedMembers.length}
-                </span>
-              </button>
-            </div>
-
-            {/* SUBFILTROS CONTEXTUAIS DA ABA ATIVA */}
-            {participationTab === 'all' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setParticipationSubFilter('all')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    participationSubFilter === 'all'
-                      ? "bg-primary/10 text-primary border-primary/30 font-semibold"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Todos ({participationAnalytics.participantsSummary.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setParticipationSubFilter('youth')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    participationSubFilter === 'youth'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Jovens ({participationCounts.youth})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setParticipationSubFilter('converts')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    participationSubFilter === 'converts'
-                      ? "bg-success text-on-primary border-success font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Novos Conversos ({participationCounts.converts})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setParticipationSubFilter('multiple')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    participationSubFilter === 'multiple'
-                      ? "bg-amber-500 text-white border-amber-600 font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Mais de 1 vez ({participationCounts.multiple})
-                </button>
-              </div>
-            )}
-
-            {participationTab === 'speakers' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setSpeakerSubFilter('all')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    speakerSubFilter === 'all'
-                      ? "bg-primary/10 text-primary border-primary/30 font-semibold"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Todos ({participationAnalytics.speakersList.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSpeakerSubFilter('mensagem')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    speakerSubFilter === 'mensagem'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Discursos ({participationCounts.messages})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSpeakerSubFilter('testemunho')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    speakerSubFilter === 'testemunho'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Testemunhos ({participationCounts.testimonies})
-                </button>
-              </div>
-            )}
-
-            {participationTab === 'prayers' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setPrayerSubFilter('all')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    prayerSubFilter === 'all'
-                      ? "bg-primary/10 text-primary border-primary/30 font-semibold"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Todas ({participationAnalytics.prayersList.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrayerSubFilter('Abertura')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    prayerSubFilter === 'Abertura'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Abertura ({participationCounts.openingPrayers})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrayerSubFilter('Encerramento')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    prayerSubFilter === 'Encerramento'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Encerramento ({participationCounts.closingPrayers})
-                </button>
-              </div>
-            )}
-
-            {participationTab === 'suggested' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => { setSuggestedOrgFilter('all'); setSuggestedOnlyWithPhone(false); }}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    suggestedOrgFilter === 'all' && !suggestedOnlyWithPhone
-                      ? "bg-primary/10 text-primary border-primary/30 font-semibold"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Todos ({participationAnalytics.suggestedMembers.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSuggestedOnlyWithPhone(!suggestedOnlyWithPhone)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border flex items-center gap-1",
-                    suggestedOnlyWithPhone
-                      ? "bg-success text-on-primary border-success font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  <span>Com WhatsApp ({participationCounts.suggestedWithPhone})</span>
-                </button>
-                {suggestedOrganizations.map((org) => (
-                  <button
-                    key={org}
-                    type="button"
-                    onClick={() => setSuggestedOrgFilter(suggestedOrgFilter === org ? 'all' : org)}
-                    className={cn(
-                      "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                      suggestedOrgFilter === org
-                        ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                        : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                    )}
-                  >
-                    {org}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Campo de busca rápida */}
-            <div className="pt-0.5">
-              <Input
-                type="text"
-                placeholder={
-                  participationTab === 'suggested'
-                    ? "Buscar por nome ou organização..."
-                    : participationTab === 'speakers'
-                    ? "Buscar por discursante ou tema..."
-                    : "Buscar por nome do membro..."
-                }
-                value={participationSearch}
-                onChange={(e) => setParticipationSearch(e.target.value)}
-                iconLeft={<MaterialSymbol name="search" size={18} />}
-                iconRight={participationSearch ? (
-                  <button
-                    type="button"
-                    onClick={() => setParticipationSearch('')}
-                    className="p-1 rounded-full text-on-surface-variant hover:text-on-surface transition-colors"
-                  >
-                    <MaterialSymbol name="close" size={16} />
-                  </button>
-                ) : undefined}
-                className="w-full bg-surface text-xs"
-              />
-            </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={participationTab === 'suggested'}
+              onClick={(e) => {
+                setParticipationTab('suggested');
+                setSuggestedOrgFilter('all');
+                setSuggestedOnlyWithPhone(false);
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }}
+              className={cn(
+                "min-h-[44px] px-3.5 rounded-xl snap-start font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                participationTab === 'suggested'
+                  ? "bg-primary text-on-primary border-primary shadow-xs"
+                  : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+              )}
+            >
+              <MaterialSymbol name="person_add" size={16} className={participationTab === 'suggested' ? "text-on-primary" : "text-primary"} />
+              <span>Para convidar</span>
+              <span className={cn(
+                "text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums",
+                participationTab === 'suggested' ? "bg-white/20 text-on-primary" : "bg-neutral-container text-on-neutral-container"
+              )}>
+                {participationAnalytics.suggestedMembers.length}
+              </span>
+            </button>
           </div>
 
-          {/* Conteúdo rolável */}
-          <div className="flex-1 overflow-y-auto pr-1 pb-6 space-y-3">
+          {/* SUBFILTROS CONTEXTUAIS DA ABA ATIVA */}
+          {participationTab === 'all' && (
+            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1">
+              <FilterChip
+                label={`Todos (${participationAnalytics.participantsSummary.length})`}
+                isSelected={participationSubFilter === 'all'}
+                onClick={() => setParticipationSubFilter('all')}
+              />
+              <FilterChip
+                label={`Jovens (${participationCounts.youth})`}
+                isSelected={participationSubFilter === 'youth'}
+                onClick={() => setParticipationSubFilter('youth')}
+              />
+              <FilterChip
+                label={`Novos Conversos (${participationCounts.converts})`}
+                isSelected={participationSubFilter === 'converts'}
+                onClick={() => setParticipationSubFilter('converts')}
+              />
+              <FilterChip
+                label={`Mais de 1 vez (${participationCounts.multiple})`}
+                isSelected={participationSubFilter === 'multiple'}
+                onClick={() => setParticipationSubFilter('multiple')}
+              />
+            </div>
+          )}
+
+          {participationTab === 'speakers' && (
+            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1">
+              <FilterChip
+                label={`Todos (${participationAnalytics.speakersList.length})`}
+                isSelected={speakerSubFilter === 'all'}
+                onClick={() => setSpeakerSubFilter('all')}
+              />
+              <FilterChip
+                label={`Discursos (${participationCounts.messages})`}
+                isSelected={speakerSubFilter === 'mensagem'}
+                onClick={() => setSpeakerSubFilter('mensagem')}
+              />
+              <FilterChip
+                label={`Testemunhos (${participationCounts.testimonies})`}
+                isSelected={speakerSubFilter === 'testemunho'}
+                onClick={() => setSpeakerSubFilter('testemunho')}
+              />
+            </div>
+          )}
+
+          {participationTab === 'prayers' && (
+            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1">
+              <FilterChip
+                label={`Todas (${participationAnalytics.prayersList.length})`}
+                isSelected={prayerSubFilter === 'all'}
+                onClick={() => setPrayerSubFilter('all')}
+              />
+              <FilterChip
+                label={`Abertura (${participationCounts.openingPrayers})`}
+                isSelected={prayerSubFilter === 'Abertura'}
+                onClick={() => setPrayerSubFilter('Abertura')}
+              />
+              <FilterChip
+                label={`Encerramento (${participationCounts.closingPrayers})`}
+                isSelected={prayerSubFilter === 'Encerramento'}
+                onClick={() => setPrayerSubFilter('Encerramento')}
+              />
+            </div>
+          )}
+
+          {participationTab === 'suggested' && (
+            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1">
+              <FilterChip
+                label={`Todos (${participationAnalytics.suggestedMembers.length})`}
+                isSelected={suggestedOrgFilter === 'all' && !suggestedOnlyWithPhone}
+                onClick={() => { setSuggestedOrgFilter('all'); setSuggestedOnlyWithPhone(false); }}
+              />
+              <FilterChip
+                label={`Com WhatsApp (${participationCounts.suggestedWithPhone})`}
+                isSelected={suggestedOnlyWithPhone}
+                onClick={() => setSuggestedOnlyWithPhone(!suggestedOnlyWithPhone)}
+              />
+              {suggestedOrganizations.map((org) => (
+                <FilterChip
+                  key={org}
+                  label={org}
+                  isSelected={suggestedOrgFilter === org}
+                  onClick={() => setSuggestedOrgFilter(suggestedOrgFilter === org ? 'all' : org)}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Campo de busca rápida */}
+          <search aria-label="Buscar em participação">
+            <Input
+              type="search"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="search"
+              placeholder={
+                participationTab === 'suggested'
+                  ? "Buscar por nome ou organização..."
+                  : participationTab === 'speakers'
+                  ? "Buscar por discursante ou tema..."
+                  : "Buscar por nome do membro..."
+              }
+              value={participationSearch}
+              onChange={(e) => setParticipationSearch(e.target.value)}
+              iconLeft={<MaterialSymbol name="search" size={18} />}
+              iconRight={participationSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setParticipationSearch('')}
+                  aria-label="Limpar busca"
+                  className="w-9 h-9 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <MaterialSymbol name="close" size={16} />
+                </button>
+              ) : undefined}
+              className="w-full bg-surface"
+            />
+          </search>
+
+          {/* Painel da aba ativa */}
+          <div role="tabpanel" className="pt-1">
             {/* Aba 1: Todos os participantes no período */}
             {participationTab === 'all' && (
               filteredParticipantsSummary.length === 0 ? (
-                <p className="text-sm text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
-                  Nenhum participante encontrado com os filtros selecionados.
-                </p>
+                <EmptyState
+                  icon="groups"
+                  title="Nenhum participante encontrado"
+                  description="Nenhum participante corresponde aos filtros selecionados."
+                  action={
+                    (participationSearch || participationSubFilter !== 'all') ? (
+                      <SecondaryButton onClick={() => { setParticipationSearch(''); setParticipationSubFilter('all'); }}>
+                        Limpar filtros
+                      </SecondaryButton>
+                    ) : undefined
+                  }
+                />
               ) : (
-                <div className="divide-y divide-surface-border">
+                <div className="bg-surface rounded-2xl border border-outline-variant/30 divide-y divide-outline-variant/20 overflow-hidden">
                   {filteredParticipantsSummary.map((item, idx) => (
                     <div
                       key={item.personId || `${item.name}-${idx}`}
-                      className="flex items-center justify-between py-3 px-2 rounded-xl hover:bg-surface-container-low transition-colors"
+                      className="flex items-center justify-between py-3 px-3.5 hover:bg-surface-container-low/70 transition-colors gap-2"
                     >
                       <div
-                        className="flex-1 min-w-0 pr-3 cursor-pointer"
+                        role={item.personId ? "button" : undefined}
+                        tabIndex={item.personId ? 0 : undefined}
+                        onKeyDown={(e) => {
+                          if (item.personId && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            setIsParticipationSheetOpen(false);
+                            router.push(`/unidade/membros/${item.personId}/historico`);
+                          }
+                        }}
+                        className={cn(
+                          "flex-1 min-w-0 pr-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                          item.personId && "cursor-pointer"
+                        )}
                         onClick={() => {
                           if (item.personId) {
                             setIsParticipationSheetOpen(false);
@@ -1315,23 +1338,17 @@ export default function AtasPage() {
                             {item.name}
                           </p>
                           {item.isYouth && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30 uppercase">
-                              Jovem
-                            </span>
+                            <StatusChip size="sm" variant="primary" label="Jovem" />
                           )}
                           {item.isNewConvert && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 uppercase">
-                              Novo Converso
-                            </span>
+                            <StatusChip size="sm" variant="success" label="Novo Converso" />
                           )}
                           {item.organization && !item.isYouth && (
-                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant">
-                              {item.organization}
-                            </span>
+                            <StatusChip size="sm" variant="neutral" label={item.organization} />
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-on-surface-variant">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-on-surface-variant tabular-nums">
                           <span>
                             {item.speechesCount} {item.speechesCount === 1 ? 'discurso' : 'discursos'}
                           </span>
@@ -1348,7 +1365,7 @@ export default function AtasPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
                         {item.member?.phone && (
                           <ContactActionButton
                             phone={item.member.phone}
@@ -1362,7 +1379,8 @@ export default function AtasPage() {
                               setIsParticipationSheetOpen(false);
                               router.push(`/unidade/membros/${item.personId}/historico`);
                             }}
-                            className="text-on-surface-variant hover:text-primary p-1"
+                            aria-label={`Ver histórico de ${item.name}`}
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             title="Ver histórico do membro"
                           >
                             <MaterialSymbol name="chevron_right" size={20} />
@@ -1378,18 +1396,39 @@ export default function AtasPage() {
             {/* Aba 2: Lista de Discursos */}
             {participationTab === 'speakers' && (
               filteredSpeakersList.length === 0 ? (
-                <p className="text-sm text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
-                  Nenhum discurso encontrado com os filtros selecionados.
-                </p>
+                <EmptyState
+                  icon="record_voice_over"
+                  title="Nenhum discurso encontrado"
+                  description="Nenhum discurso ou testemunho corresponde aos filtros selecionados."
+                  action={
+                    (participationSearch || speakerSubFilter !== 'all') ? (
+                      <SecondaryButton onClick={() => { setParticipationSearch(''); setSpeakerSubFilter('all'); }}>
+                        Limpar filtros
+                      </SecondaryButton>
+                    ) : undefined
+                  }
+                />
               ) : (
-                <div className="divide-y divide-surface-border">
+                <div className="bg-surface rounded-2xl border border-outline-variant/30 divide-y divide-outline-variant/20 overflow-hidden">
                   {filteredSpeakersList.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between py-3 px-2 rounded-xl hover:bg-surface-container-low transition-colors"
+                      className="flex items-center justify-between py-3 px-3.5 hover:bg-surface-container-low/70 transition-colors gap-2"
                     >
                       <div
-                        className="flex-1 min-w-0 pr-3 cursor-pointer"
+                        role={item.personId ? "button" : undefined}
+                        tabIndex={item.personId ? 0 : undefined}
+                        onKeyDown={(e) => {
+                          if (item.personId && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            setIsParticipationSheetOpen(false);
+                            router.push(`/unidade/membros/${item.personId}/historico`);
+                          }
+                        }}
+                        className={cn(
+                          "flex-1 min-w-0 pr-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                          item.personId && "cursor-pointer"
+                        )}
                         onClick={() => {
                           if (item.personId) {
                             setIsParticipationSheetOpen(false);
@@ -1397,13 +1436,15 @@ export default function AtasPage() {
                           }
                         }}
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-semibold text-on-surface text-sm truncate">
                             {item.person}
                           </p>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
-                            {item.type === 'testemunho' ? 'Testemunho' : 'Discurso'}
-                          </span>
+                          <StatusChip
+                            size="sm"
+                            variant={item.type === 'testemunho' ? 'info' : 'primary'}
+                            label={item.type === 'testemunho' ? 'Testemunho' : 'Discurso'}
+                          />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-on-surface-variant">
@@ -1417,7 +1458,7 @@ export default function AtasPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {item.member?.phone && (
                           <ContactActionButton
                             phone={item.member.phone}
@@ -1430,7 +1471,7 @@ export default function AtasPage() {
                             setIsParticipationSheetOpen(false);
                             router.push(`/unidade/atas/${item.ataId}`);
                           }}
-                          className="text-primary hover:underline text-xs flex items-center gap-0.5 font-medium ml-1"
+                          className="min-h-[40px] px-3 rounded-xl bg-primary-container/50 text-on-primary-container hover:bg-primary-container font-semibold text-xs inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           Ver ata
                         </button>
@@ -1444,18 +1485,39 @@ export default function AtasPage() {
             {/* Aba 3: Lista de Orações */}
             {participationTab === 'prayers' && (
               filteredPrayersList.length === 0 ? (
-                <p className="text-sm text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
-                  Nenhuma oração encontrada com os filtros selecionados.
-                </p>
+                <EmptyState
+                  icon="volunteer_activism"
+                  title="Nenhuma oração encontrada"
+                  description="Nenhuma oração corresponde aos filtros selecionados."
+                  action={
+                    (participationSearch || prayerSubFilter !== 'all') ? (
+                      <SecondaryButton onClick={() => { setParticipationSearch(''); setPrayerSubFilter('all'); }}>
+                        Limpar filtros
+                      </SecondaryButton>
+                    ) : undefined
+                  }
+                />
               ) : (
-                <div className="divide-y divide-surface-border">
+                <div className="bg-surface rounded-2xl border border-outline-variant/30 divide-y divide-outline-variant/20 overflow-hidden">
                   {filteredPrayersList.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between py-3 px-2 rounded-xl hover:bg-surface-container-low transition-colors"
+                      className="flex items-center justify-between py-3 px-3.5 hover:bg-surface-container-low/70 transition-colors gap-2"
                     >
                       <div
-                        className="flex-1 min-w-0 pr-3 cursor-pointer"
+                        role={item.personId ? "button" : undefined}
+                        tabIndex={item.personId ? 0 : undefined}
+                        onKeyDown={(e) => {
+                          if (item.personId && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            setIsParticipationSheetOpen(false);
+                            router.push(`/unidade/membros/${item.personId}/historico`);
+                          }
+                        }}
+                        className={cn(
+                          "flex-1 min-w-0 pr-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                          item.personId && "cursor-pointer"
+                        )}
                         onClick={() => {
                           if (item.personId) {
                             setIsParticipationSheetOpen(false);
@@ -1463,18 +1525,15 @@ export default function AtasPage() {
                           }
                         }}
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-semibold text-on-surface text-sm truncate">
                             {item.person}
                           </p>
-                          <span className={cn(
-                            "text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0",
-                            item.slot === 'Abertura'
-                              ? "bg-amber-500/10 text-amber-900 border-amber-500/20"
-                              : "bg-primary/10 text-primary border-primary/20"
-                          )}>
-                            {item.slot === 'Abertura' ? 'Oração de Abertura' : 'Oração de Encerramento'}
-                          </span>
+                          <StatusChip
+                            size="sm"
+                            variant={item.slot === 'Abertura' ? 'warning' : 'primary'}
+                            label={item.slot === 'Abertura' ? 'Oração de Abertura' : 'Oração de Encerramento'}
+                          />
                         </div>
 
                         <p className="text-xs text-on-surface-variant mt-1">
@@ -1482,7 +1541,7 @@ export default function AtasPage() {
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {item.member?.phone && (
                           <ContactActionButton
                             phone={item.member.phone}
@@ -1495,7 +1554,7 @@ export default function AtasPage() {
                             setIsParticipationSheetOpen(false);
                             router.push(`/unidade/atas/${item.ataId}`);
                           }}
-                          className="text-primary hover:underline text-xs flex items-center gap-0.5 font-medium ml-1"
+                          className="min-h-[40px] px-3 rounded-xl bg-primary-container/50 text-on-primary-container hover:bg-primary-container font-semibold text-xs inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           Ver ata
                         </button>
@@ -1509,38 +1568,54 @@ export default function AtasPage() {
             {/* Aba 4: Sugeridos para Convite (Sem participação no período) */}
             {participationTab === 'suggested' && (
               <div className="space-y-3">
-                <div className="bg-primary/10 border border-primary/20 p-3 rounded-xl flex items-start gap-2.5">
-                  <MaterialSymbol name="lightbulb" size={20} className="text-primary shrink-0 mt-0.5" />
-                  <p className="text-xs text-on-surface leading-relaxed">
+                <div className="bg-info-container text-on-info-container border border-info-border/60 p-3 rounded-xl flex items-start gap-2.5">
+                  <MaterialSymbol name="lightbulb" size={20} className="shrink-0 mt-0.5" />
+                  <p className="text-xs leading-relaxed">
                     Membros da unidade sem discursos ou orações registrados no período selecionado. Excelente oportunidade para estender novos convites e fortalecer a congregação.
                   </p>
                 </div>
 
                 {filteredSuggestedMembers.length === 0 ? (
-                  <p className="text-sm text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
-                    Nenhum membro encontrado com os critérios de busca.
-                  </p>
+                  <EmptyState
+                    icon="person_add"
+                    title="Nenhum membro encontrado"
+                    description="Nenhum membro sem participação corresponde aos filtros selecionados."
+                    action={
+                      (participationSearch || suggestedOrgFilter !== 'all' || suggestedOnlyWithPhone) ? (
+                        <SecondaryButton onClick={() => { setParticipationSearch(''); setSuggestedOrgFilter('all'); setSuggestedOnlyWithPhone(false); }}>
+                          Limpar filtros
+                        </SecondaryButton>
+                      ) : undefined
+                    }
+                  />
                 ) : (
-                  <div className="divide-y divide-surface-border">
+                  <div className="bg-surface rounded-2xl border border-outline-variant/30 divide-y divide-outline-variant/20 overflow-hidden">
                     {filteredSuggestedMembers.map((item) => (
                       <div
                         key={item.member.id}
-                        className="flex items-center justify-between py-3 px-2 rounded-xl hover:bg-surface-container-low transition-colors"
+                        className="flex items-center justify-between py-3 px-3.5 hover:bg-surface-container-low/70 transition-colors gap-2"
                       >
                         <div
-                          className="flex-1 min-w-0 pr-3 cursor-pointer"
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setIsParticipationSheetOpen(false);
+                              router.push(`/unidade/membros/${item.member.id}/historico`);
+                            }
+                          }}
+                          className="flex-1 min-w-0 pr-2 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           onClick={() => {
                             setIsParticipationSheetOpen(false);
                             router.push(`/unidade/membros/${item.member.id}/historico`);
                           }}
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <p className="font-semibold text-on-surface text-sm truncate">
                               {item.member.fullName}
                             </p>
-                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant truncate shrink-0">
-                              {item.organization}
-                            </span>
+                            <StatusChip size="sm" variant="neutral" label={item.organization} />
                           </div>
 
                           <p className="text-xs text-on-surface-variant mt-1">
@@ -1548,7 +1623,7 @@ export default function AtasPage() {
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
                           {item.member.phone && (
                             <ContactActionButton
                               phone={item.member.phone}
@@ -1561,7 +1636,8 @@ export default function AtasPage() {
                               setIsParticipationSheetOpen(false);
                               router.push(`/unidade/membros/${item.member.id}/historico`);
                             }}
-                            className="text-on-surface-variant hover:text-primary p-1"
+                            aria-label={`Ver histórico de ${item.member.fullName}`}
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             title="Ver histórico do membro"
                           >
                             <MaterialSymbol name="chevron_right" size={20} />
@@ -1580,320 +1656,260 @@ export default function AtasPage() {
       {/* BOTTOM SHEET: HINOS NAS REUNIÕES SACRAMENTAIS */}
       <AppBottomSheet
         title="Hinos nas Reuniões"
+        subtitle={`${hymnsAnalytics.uniqueHymnsCount} hinos diferentes em ${hymnsAnalytics.totalExecutions} execuções · ${hymnsAnalytics.varietyRate}% variedade`}
         isOpen={isHymnsSheetOpen}
         onClose={() => setIsHymnsSheetOpen(false)}
       >
-        <div className="flex flex-col h-full max-h-[85vh]">
-          {/* Cabeçalho do modal */}
-          <div className="mb-3 shrink-0 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-                {hymnsAnalytics.uniqueHymnsCount} hinos diferentes em {hymnsAnalytics.totalExecutions} execuções &middot; {hymnsAnalytics.varietyRate}% variedade
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setInfoModalData({
-                    title: "Hinos nas Reuniões Sacramentais",
-                    description:
-                      "Apresenta os hinos executados na unidade durante o período, histórico detalhado domingo a domingo e catálogo de sugestões para enriquecer e variar as escolhas musicais.\n\n• Taxa de Variedade: Percentual de hinos distintos cantados em relação ao total de execuções.\n• Mais Cantados: Identifica os hinos repetidos para apoiar diretores de música e bispados no equilíbrio das escolhas.\n• Por Reunião: Histórico cronológico completo com hinos de abertura, sacramento, intermediário e encerramento.\n• Sugestões para Variar: Catálogo de hinos oficiais da Igreja que ainda NÃO foram cantados no período, permitindo filtrar e planejar novas opções de louvor.\n\nReferência: Manual Geral: Servir em A Igreja de Jesus Cristo dos Santos dos Últimos Dias, Seção 19.3.1.",
-                  })
-                }
-                className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
-              >
-                <MaterialSymbol name="info" size={15} />
-                Orientações
-              </button>
-            </div>
+        <div className="space-y-3 pb-2">
+          {/* SELETOR DE ABAS PRINCIPAIS */}
+          <div
+            role="tablist"
+            aria-label="Visualizações de hinos nas reuniões"
+            className="flex items-center gap-2 overflow-x-auto hide-scrollbar snap-x snap-proximity py-1 -mx-1 px-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={hymnsTab === 'ranking'}
+              onClick={(e) => {
+                setHymnsTab('ranking');
+                setHymnSlotFilter('all');
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }}
+              className={cn(
+                "min-h-[44px] px-3.5 rounded-xl snap-start font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                hymnsTab === 'ranking'
+                  ? "bg-primary text-on-primary border-primary shadow-xs"
+                  : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+              )}
+            >
+              <MaterialSymbol name="leaderboard" size={16} className={hymnsTab === 'ranking' ? "text-on-primary" : "text-primary"} />
+              <span>Mais Cantados</span>
+              <span className={cn(
+                "text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums",
+                hymnsTab === 'ranking' ? "bg-white/20 text-on-primary" : "bg-neutral-container text-on-neutral-container"
+              )}>
+                {hymnsAnalytics.ranking.length}
+              </span>
+            </button>
 
-            {/* SELETOR DE ABAS PRINCIPAIS (SEGMENTED TABS) - RESPONSIVO E SEM QUEBRA DE LINHAS */}
-            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-1 -mx-1 px-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => { setHymnsTab('ranking'); setHymnSlotFilter('all'); }}
-                className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 border select-none cursor-pointer",
-                  hymnsTab === 'ranking'
-                    ? "bg-primary text-on-primary border-primary shadow-xs"
-                    : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-                )}
-              >
-                <MaterialSymbol name="leaderboard" size={16} className={hymnsTab === 'ranking' ? "text-on-primary" : "text-primary"} />
-                <span>Mais Cantados</span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  hymnsTab === 'ranking' ? "bg-white/20 text-on-primary" : "bg-surface-container-high text-on-surface-variant"
-                )}>
-                  {hymnsAnalytics.ranking.length}
-                </span>
-              </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={hymnsTab === 'meetings'}
+              onClick={(e) => {
+                setHymnsTab('meetings');
+                setHymnMeetingFilter('all');
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }}
+              className={cn(
+                "min-h-[44px] px-3.5 rounded-xl snap-start font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                hymnsTab === 'meetings'
+                  ? "bg-primary text-on-primary border-primary shadow-xs"
+                  : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+              )}
+            >
+              <MaterialSymbol name="calendar_month" size={16} className={hymnsTab === 'meetings' ? "text-on-primary" : "text-primary"} />
+              <span>Por Reunião</span>
+              <span className={cn(
+                "text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums",
+                hymnsTab === 'meetings' ? "bg-white/20 text-on-primary" : "bg-neutral-container text-on-neutral-container"
+              )}>
+                {hymnsAnalytics.meetingHistory.length}
+              </span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => { setHymnsTab('meetings'); setHymnMeetingFilter('all'); }}
-                className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 border select-none cursor-pointer",
-                  hymnsTab === 'meetings'
-                    ? "bg-primary text-on-primary border-primary shadow-xs"
-                    : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-                )}
-              >
-                <MaterialSymbol name="calendar_month" size={16} className={hymnsTab === 'meetings' ? "text-on-primary" : "text-primary"} />
-                <span>Por Reunião</span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  hymnsTab === 'meetings' ? "bg-white/20 text-on-primary" : "bg-surface-container-high text-on-surface-variant"
-                )}>
-                  {hymnsAnalytics.meetingHistory.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setHymnsTab('unsung'); setHymnsCategoryFilter('todos'); }}
-                className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 border select-none cursor-pointer",
-                  hymnsTab === 'unsung'
-                    ? "bg-primary text-on-primary border-primary shadow-xs"
-                    : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low hover:text-on-surface"
-                )}
-              >
-                <MaterialSymbol name="auto_awesome" size={16} className={hymnsTab === 'unsung' ? "text-on-primary" : "text-primary"} />
-                <span>Sugestões para Variar</span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  hymnsTab === 'unsung' ? "bg-white/20 text-on-primary" : "bg-surface-container-high text-on-surface-variant"
-                )}>
-                  {hymnsAnalytics.unsungHymnsCount}
-                </span>
-              </button>
-            </div>
-
-            {/* SUBFILTROS CONTEXTUAIS DE HINOS */}
-            {hymnsTab === 'ranking' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setHymnSlotFilter('all')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    hymnSlotFilter === 'all'
-                      ? "bg-primary/10 text-primary border-primary/30 font-semibold"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Todos ({hymnsAnalytics.ranking.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHymnSlotFilter('Sacramento')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    hymnSlotFilter === 'Sacramento'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Sacramento ({hymnCounts.sacrament})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHymnSlotFilter('Abertura')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    hymnSlotFilter === 'Abertura'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Abertura ({hymnCounts.opening})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHymnSlotFilter('Intermediário')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    hymnSlotFilter === 'Intermediário'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Intermediário ({hymnCounts.intermediate})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHymnSlotFilter('Encerramento')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    hymnSlotFilter === 'Encerramento'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Encerramento ({hymnCounts.closing})
-                </button>
-                {hymnCounts.repeated > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setHymnSlotFilter(hymnSlotFilter === 'repeated' ? 'all' : 'repeated')}
-                    className={cn(
-                      "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                      hymnSlotFilter === 'repeated'
-                        ? "bg-amber-500 text-white border-amber-600 font-semibold shadow-xs"
-                        : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                    )}
-                  >
-                    Repetidos &gt;1x ({hymnCounts.repeated})
-                  </button>
-                )}
-              </div>
-            )}
-
-            {hymnsTab === 'meetings' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setHymnMeetingFilter('all')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    hymnMeetingFilter === 'all'
-                      ? "bg-primary/10 text-primary border-primary/30 font-semibold"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Todas ({hymnsAnalytics.meetingHistory.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHymnMeetingFilter('normal')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    hymnMeetingFilter === 'normal'
-                      ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Reuniões Normais ({hymnCounts.normalMeetings})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHymnMeetingFilter('fast')}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                    hymnMeetingFilter === 'fast'
-                      ? "bg-amber-500 text-white border-amber-600 font-semibold shadow-xs"
-                      : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                  )}
-                >
-                  Jejum e Testemunho ({hymnCounts.fastMeetings})
-                </button>
-              </div>
-            )}
-
-            {/* Categorias para Sugestões para Variar */}
-            {hymnsTab === 'unsung' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1 shrink-0">
-                {unsungCategories.map(cat => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setHymnsCategoryFilter(cat)}
-                    className={cn(
-                      "px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors border",
-                      hymnsCategoryFilter === cat
-                        ? "bg-primary text-on-primary border-primary font-semibold shadow-xs"
-                        : "bg-surface text-on-surface-variant border-surface-border hover:bg-surface-container-low"
-                    )}
-                  >
-                    {cat === 'todos' ? 'Todas as Categorias' : cat}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Campo de busca interativa */}
-            <div className="pt-0.5">
-              <Input
-                type="text"
-                placeholder={
-                  hymnsTab === 'unsung'
-                    ? "Buscar no hinário por número ou título do hino..."
-                    : hymnsTab === 'meetings'
-                    ? "Buscar ata por data ou título de hino..."
-                    : "Buscar por número ou título do hino..."
-                }
-                value={hymnsSearch}
-                onChange={(e) => setHymnsSearch(e.target.value)}
-                iconLeft={<MaterialSymbol name="search" size={18} />}
-                iconRight={hymnsSearch ? (
-                  <button
-                    type="button"
-                    onClick={() => setHymnsSearch('')}
-                    className="p-1 rounded-full text-on-surface-variant hover:text-on-surface transition-colors"
-                  >
-                    <MaterialSymbol name="close" size={16} />
-                  </button>
-                ) : undefined}
-                className="w-full bg-surface text-xs"
-              />
-            </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={hymnsTab === 'unsung'}
+              onClick={(e) => {
+                setHymnsTab('unsung');
+                setHymnsCategoryFilter('todos');
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }}
+              className={cn(
+                "min-h-[44px] px-3.5 rounded-xl snap-start font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                hymnsTab === 'unsung'
+                  ? "bg-primary text-on-primary border-primary shadow-xs"
+                  : "bg-surface text-on-surface-variant border-outline-variant/60 hover:bg-surface-container-low hover:text-on-surface"
+              )}
+            >
+              <MaterialSymbol name="auto_awesome" size={16} className={hymnsTab === 'unsung' ? "text-on-primary" : "text-primary"} />
+              <span>Para variar</span>
+              <span className={cn(
+                "text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums",
+                hymnsTab === 'unsung' ? "bg-white/20 text-on-primary" : "bg-neutral-container text-on-neutral-container"
+              )}>
+                {hymnsAnalytics.unsungHymnsCount}
+              </span>
+            </button>
           </div>
 
-          {/* Conteúdo rolável */}
-          <div className="flex-1 overflow-y-auto pr-1 pb-6 space-y-3">
+          {/* SUBFILTROS CONTEXTUAIS DE HINOS */}
+          {hymnsTab === 'ranking' && (
+            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1">
+              <FilterChip
+                label={`Todos (${hymnsAnalytics.ranking.length})`}
+                isSelected={hymnSlotFilter === 'all'}
+                onClick={() => setHymnSlotFilter('all')}
+              />
+              <FilterChip
+                label={`Sacramento (${hymnCounts.sacrament})`}
+                isSelected={hymnSlotFilter === 'Sacramento'}
+                onClick={() => setHymnSlotFilter('Sacramento')}
+              />
+              <FilterChip
+                label={`Abertura (${hymnCounts.opening})`}
+                isSelected={hymnSlotFilter === 'Abertura'}
+                onClick={() => setHymnSlotFilter('Abertura')}
+              />
+              <FilterChip
+                label={`Intermediário (${hymnCounts.intermediate})`}
+                isSelected={hymnSlotFilter === 'Intermediário'}
+                onClick={() => setHymnSlotFilter('Intermediário')}
+              />
+              <FilterChip
+                label={`Encerramento (${hymnCounts.closing})`}
+                isSelected={hymnSlotFilter === 'Encerramento'}
+                onClick={() => setHymnSlotFilter('Encerramento')}
+              />
+              {hymnCounts.repeated > 0 && (
+                <FilterChip
+                  label={`Repetidos >1x (${hymnCounts.repeated})`}
+                  isSelected={hymnSlotFilter === 'repeated'}
+                  onClick={() => setHymnSlotFilter(hymnSlotFilter === 'repeated' ? 'all' : 'repeated')}
+                />
+              )}
+            </div>
+          )}
+
+          {hymnsTab === 'meetings' && (
+            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1">
+              <FilterChip
+                label={`Todas (${hymnsAnalytics.meetingHistory.length})`}
+                isSelected={hymnMeetingFilter === 'all'}
+                onClick={() => setHymnMeetingFilter('all')}
+              />
+              <FilterChip
+                label={`Reuniões Normais (${hymnCounts.normalMeetings})`}
+                isSelected={hymnMeetingFilter === 'normal'}
+                onClick={() => setHymnMeetingFilter('normal')}
+              />
+              <FilterChip
+                label={`Jejum e Testemunho (${hymnCounts.fastMeetings})`}
+                isSelected={hymnMeetingFilter === 'fast'}
+                onClick={() => setHymnMeetingFilter('fast')}
+              />
+            </div>
+          )}
+
+          {hymnsTab === 'unsung' && (
+            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar py-0.5 -mx-1 px-1">
+              {unsungCategories.map(cat => (
+                <FilterChip
+                  key={cat}
+                  label={cat === 'todos' ? 'Todas as Categorias' : cat}
+                  isSelected={hymnsCategoryFilter === cat}
+                  onClick={() => setHymnsCategoryFilter(cat)}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Campo de busca interativa */}
+          <search aria-label="Buscar hinos">
+            <Input
+              type="search"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="search"
+              placeholder={
+                hymnsTab === 'unsung'
+                  ? "Buscar no hinário por número ou título do hino..."
+                  : hymnsTab === 'meetings'
+                  ? "Buscar ata por data ou título de hino..."
+                  : "Buscar por número ou título do hino..."
+              }
+              value={hymnsSearch}
+              onChange={(e) => setHymnsSearch(e.target.value)}
+              iconLeft={<MaterialSymbol name="search" size={18} />}
+              iconRight={hymnsSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setHymnsSearch('')}
+                  aria-label="Limpar busca"
+                  className="w-9 h-9 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <MaterialSymbol name="close" size={16} />
+                </button>
+              ) : undefined}
+              className="w-full bg-surface"
+            />
+          </search>
+
+          {/* Painel da aba ativa */}
+          <div role="tabpanel" className="pt-1">
             {/* Aba 1: Ranking dos Mais Cantados */}
             {hymnsTab === 'ranking' && (
               filteredHymnsRanking.length === 0 ? (
-                <p className="text-sm text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
-                  Nenhum hino encontrado com os filtros selecionados.
-                </p>
+                <EmptyState
+                  icon="leaderboard"
+                  title="Nenhum hino encontrado"
+                  description="Nenhum hino executado corresponde aos filtros selecionados."
+                  action={
+                    (hymnsSearch || hymnSlotFilter !== 'all') ? (
+                      <SecondaryButton onClick={() => { setHymnsSearch(''); setHymnSlotFilter('all'); }}>
+                        Limpar filtros
+                      </SecondaryButton>
+                    ) : undefined
+                  }
+                />
               ) : (
-                <div className="divide-y divide-surface-border">
+                <div className="bg-surface rounded-2xl border border-outline-variant/30 divide-y divide-outline-variant/20 overflow-hidden">
                   {filteredHymnsRanking.map((item) => (
                     <div
                       key={item.key}
-                      className="py-3 px-2 rounded-xl hover:bg-surface-container-low transition-colors"
+                      className="py-3 px-3.5 hover:bg-surface-container-low/70 transition-colors"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-3 min-w-0">
                           {item.hymnNumber ? (
-                            <span className="w-9 h-9 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center font-bold text-xs shrink-0">
+                            <span className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center font-bold text-xs shrink-0 tabular-nums">
                               {item.hymnNumber}
                             </span>
                           ) : (
-                            <div className="w-9 h-9 rounded-xl bg-surface-container-high flex items-center justify-center shrink-0">
-                              <MaterialSymbol name="music_note" size={18} className="text-primary" />
+                            <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+                              <MaterialSymbol name="music_note" size={18} />
                             </div>
                           )}
 
                           <div className="min-w-0">
-                            <p className="font-semibold text-on-surface text-sm truncate">
+                            <p className="font-semibold text-on-surface text-sm leading-snug">
                               {item.hymnTitle}
                             </p>
                             {item.category && (
-                              <p className="text-[11px] text-on-surface-variant truncate">
+                              <p className="text-xs text-on-surface-variant truncate">
                                 {item.category}
                               </p>
                             )}
                           </div>
                         </div>
 
-                        <span className={cn(
-                          "text-xs font-bold px-2.5 py-1 rounded-full border shrink-0",
-                          item.count > 1
-                            ? "bg-amber-500/10 text-amber-900 border-amber-500/20"
-                            : "bg-surface-container-high text-on-surface-variant border-surface-border"
-                        )}>
-                          {item.count} {item.count === 1 ? 'execução' : 'execuções'}
-                        </span>
+                        <StatusChip
+                          size="sm"
+                          variant={item.count > 1 ? 'warning' : 'neutral'}
+                          label={`${item.count} ${item.count === 1 ? 'vez' : 'vezes'}`}
+                        />
                       </div>
 
                       {/* Momentos em que foi cantado */}
-                      <div className="flex flex-wrap items-center gap-1.5 mt-2 pl-11">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2 pl-[52px]">
                         {item.executions.map((exec, eIdx) => (
                           <span
                             key={eIdx}
-                            className="text-[10px] font-medium bg-surface-container px-2 py-0.5 rounded-md text-on-surface-variant"
+                            className="text-xs font-medium bg-neutral-container text-on-neutral-container px-2 py-0.5 rounded-md tabular-nums"
                           >
                             {formatAtaDate(exec.date, "dd/MM")} &bull; {exec.slot}
                           </span>
@@ -1908,26 +1924,33 @@ export default function AtasPage() {
             {/* Aba 2: Histórico por Reunião */}
             {hymnsTab === 'meetings' && (
               filteredMeetingHistory.length === 0 ? (
-                <p className="text-sm text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
-                  Nenhuma ata encontrada com os filtros selecionados.
-                </p>
+                <EmptyState
+                  icon="calendar_month"
+                  title="Nenhuma ata encontrada"
+                  description="Nenhuma reunião corresponde aos filtros selecionados."
+                  action={
+                    (hymnsSearch || hymnMeetingFilter !== 'all') ? (
+                      <SecondaryButton onClick={() => { setHymnsSearch(''); setHymnMeetingFilter('all'); }}>
+                        Limpar filtros
+                      </SecondaryButton>
+                    ) : undefined
+                  }
+                />
               ) : (
                 <div className="space-y-3">
                   {filteredMeetingHistory.map((meeting) => (
                     <div
                       key={meeting.ataId}
-                      className="bg-surface border border-surface-container rounded-xl p-3.5 space-y-2.5"
+                      className="bg-surface border border-outline-variant/30 rounded-2xl p-3.5 space-y-2.5 shadow-card"
                     >
-                      <div className="flex items-center justify-between border-b border-surface-container pb-2">
-                        <div className="flex items-center gap-2">
-                          <MaterialSymbol name="event" size={16} className="text-primary" />
-                          <span className="font-bold text-sm text-on-surface">
-                            {formatAtaDate(meeting.date, "EEEE, dd 'de' MMMM",)}
+                      <div className="flex items-center justify-between gap-2 border-b border-outline-variant/20 pb-2.5">
+                        <div className="flex items-center gap-2 flex-wrap min-w-0">
+                          <MaterialSymbol name="event" size={18} className="text-primary shrink-0" />
+                          <span className="font-bold text-sm text-on-surface capitalize">
+                            {formatAtaDate(meeting.date, "EEEE, dd 'de' MMMM")}
                           </span>
                           {meeting.isFastAndTestimony && (
-                            <span className="text-[10px] font-extrabold uppercase bg-amber-500/10 text-amber-900 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                              Jejum
-                            </span>
+                            <StatusChip size="sm" variant="warning" label="Jejum" />
                           )}
                         </div>
                         <button
@@ -1936,42 +1959,42 @@ export default function AtasPage() {
                             setIsHymnsSheetOpen(false);
                             router.push(`/unidade/atas/${meeting.ataId}`);
                           }}
-                          className="text-primary hover:underline text-xs font-medium flex items-center gap-0.5"
+                          className="min-h-[40px] px-2.5 rounded-xl bg-primary-container/50 text-on-primary-container hover:bg-primary-container text-xs font-semibold inline-flex items-center gap-0.5 shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
-                          Ver ata
+                          <span>Ver ata</span>
                           <MaterialSymbol name="chevron_right" size={16} />
                         </button>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                         {/* Abertura */}
-                        <div className="bg-surface-container-low p-2 rounded-lg flex items-center gap-2">
-                          <span className="text-[10px] font-bold text-on-surface-variant w-16 shrink-0 uppercase">Abertura:</span>
-                          <span className="font-semibold text-on-surface truncate">
+                        <div className="bg-surface-container-low px-3 py-2 rounded-xl flex flex-col gap-0.5">
+                          <span className="text-xs font-semibold text-on-surface-variant">Abertura</span>
+                          <span className="font-semibold text-on-surface leading-snug">
                             {meeting.opening ? (meeting.opening.hymnNumber ? `Nº ${meeting.opening.hymnNumber} - ${meeting.opening.hymnTitle}` : meeting.opening.hymnTitle) : 'Não informado'}
                           </span>
                         </div>
 
                         {/* Sacramento */}
-                        <div className="bg-surface-container-low p-2 rounded-lg flex items-center gap-2">
-                          <span className="text-[10px] font-bold text-on-surface-variant w-16 shrink-0 uppercase">Sacramento:</span>
-                          <span className="font-semibold text-on-surface truncate">
+                        <div className="bg-surface-container-low px-3 py-2 rounded-xl flex flex-col gap-0.5">
+                          <span className="text-xs font-semibold text-on-surface-variant">Sacramento</span>
+                          <span className="font-semibold text-on-surface leading-snug">
                             {meeting.sacrament ? (meeting.sacrament.hymnNumber ? `Nº ${meeting.sacrament.hymnNumber} - ${meeting.sacrament.hymnTitle}` : meeting.sacrament.hymnTitle) : 'Não informado'}
                           </span>
                         </div>
 
                         {/* Intermediário */}
-                        <div className="bg-surface-container-low p-2 rounded-lg flex items-center gap-2">
-                          <span className="text-[10px] font-bold text-on-surface-variant w-16 shrink-0 uppercase">Especial:</span>
-                          <span className="font-semibold text-on-surface truncate">
+                        <div className="bg-surface-container-low px-3 py-2 rounded-xl flex flex-col gap-0.5">
+                          <span className="text-xs font-semibold text-on-surface-variant">Especial / Intermediário</span>
+                          <span className="font-semibold text-on-surface leading-snug">
                             {meeting.intermediate ? (meeting.intermediate.hymnNumber ? `Nº ${meeting.intermediate.hymnNumber} - ${meeting.intermediate.hymnTitle}` : meeting.intermediate.hymnTitle) : 'Não houve'}
                           </span>
                         </div>
 
                         {/* Encerramento */}
-                        <div className="bg-surface-container-low p-2 rounded-lg flex items-center gap-2">
-                          <span className="text-[10px] font-bold text-on-surface-variant w-16 shrink-0 uppercase">Encerram.:</span>
-                          <span className="font-semibold text-on-surface truncate">
+                        <div className="bg-surface-container-low px-3 py-2 rounded-xl flex flex-col gap-0.5">
+                          <span className="text-xs font-semibold text-on-surface-variant">Encerramento</span>
+                          <span className="font-semibold text-on-surface leading-snug">
                             {meeting.closing ? (meeting.closing.hymnNumber ? `Nº ${meeting.closing.hymnNumber} - ${meeting.closing.hymnTitle}` : meeting.closing.hymnTitle) : 'Não informado'}
                           </span>
                         </div>
@@ -1985,41 +2008,48 @@ export default function AtasPage() {
             {/* Aba 3: Sugestões para Variar (Hinos Oficiais Não Cantados) */}
             {hymnsTab === 'unsung' && (
               <div className="space-y-3">
-                <div className="bg-success/10 border border-success/20 p-3 rounded-xl flex items-start gap-2.5">
-                  <MaterialSymbol name="auto_awesome" size={20} className="text-success shrink-0 mt-0.5" />
-                  <p className="text-xs text-on-surface leading-relaxed">
+                <div className="bg-success-container text-on-success-container border border-success-border/70 p-3 rounded-xl flex items-start gap-2.5">
+                  <MaterialSymbol name="auto_awesome" size={20} className="shrink-0 mt-0.5" />
+                  <p className="text-xs leading-relaxed">
                     Hinos do hinário oficial da Igreja que ainda NÃO foram executados no período selecionado. Escolha entre essas opções para diversificar a experiência musical da congregação.
                   </p>
                 </div>
 
                 {filteredUnsungHymns.length === 0 ? (
-                  <p className="text-sm text-on-surface-variant text-center py-8 bg-surface rounded-xl border border-surface-container">
-                    Nenhum hino encontrado com os termos pesquisados.
-                  </p>
+                  <EmptyState
+                    icon="music_note"
+                    title="Nenhum hino encontrado"
+                    description="Nenhum hino não cantado corresponde aos filtros selecionados."
+                    action={
+                      (hymnsSearch || hymnsCategoryFilter !== 'todos') ? (
+                        <SecondaryButton onClick={() => { setHymnsSearch(''); setHymnsCategoryFilter('todos'); }}>
+                          Limpar filtros
+                        </SecondaryButton>
+                      ) : undefined
+                    }
+                  />
                 ) : (
-                  <div className="divide-y divide-surface-border">
+                  <div className="bg-surface rounded-2xl border border-outline-variant/30 divide-y divide-outline-variant/20 overflow-hidden">
                     {filteredUnsungHymns.map((hymn) => (
                       <div
                         key={hymn.id}
-                        className="flex items-center justify-between py-2.5 px-2 rounded-xl hover:bg-surface-container-low transition-colors"
+                        className="flex items-center justify-between py-2.5 px-3.5 hover:bg-surface-container-low/70 transition-colors gap-2"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-9 h-9 rounded-xl bg-surface-container-high text-on-surface font-bold text-xs flex items-center justify-center shrink-0 border border-surface-border">
+                          <span className="w-10 h-10 rounded-full bg-neutral-container text-on-neutral-container font-bold text-xs flex items-center justify-center shrink-0 tabular-nums">
                             {hymn.number}
                           </span>
                           <div className="min-w-0">
-                            <p className="font-semibold text-on-surface text-sm truncate">
+                            <p className="font-semibold text-on-surface text-sm leading-snug">
                               {hymn.title}
                             </p>
-                            <p className="text-[11px] text-on-surface-variant truncate">
+                            <p className="text-xs text-on-surface-variant truncate">
                               {hymn.category}
                             </p>
                           </div>
                         </div>
 
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/10 text-success border border-success/20 shrink-0">
-                          Disponível
-                        </span>
+                        <StatusChip size="sm" variant="success" label="Disponível" />
                       </div>
                     ))}
                   </div>
@@ -2057,6 +2087,16 @@ export default function AtasPage() {
           </a>
         )}
       </AppBottomSheet>
+
+      <ExportSacramentalReportsSheet
+        isOpen={isExportSheetOpen}
+        onClose={() => setIsExportSheetOpen(false)}
+        unitName={reportUnitName}
+        periodLabel={periodLabel}
+        periodSlug={periodSlug}
+        participationAnalytics={participationAnalytics}
+        hymnsAnalytics={hymnsAnalytics}
+      />
     </div>
   );
 }
@@ -2082,7 +2122,7 @@ function AtaListItem({
       )}
     >
       <div className="flex items-center gap-3.5 min-w-0">
-        <div className="w-10 h-10 rounded-xl bg-primary-container/20 text-primary flex items-center justify-center shrink-0 border border-primary/20">
+        <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
           <MaterialSymbol name="menu_book" size={20} />
         </div>
         <div className="min-w-0">
@@ -2091,14 +2131,10 @@ function AtaListItem({
               {formatAtaDate(ata.date)}
             </span>
             {ata.groupName && (
-              <span className="text-[10px] font-bold bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 rounded-full">
-                {ata.groupName}
-              </span>
+              <StatusChip size="sm" variant="primary" label={ata.groupName} />
             )}
             {ata.isFastAndTestimony && (
-              <span className="text-[10px] font-extrabold uppercase bg-amber-500/10 text-amber-900 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                Jejum e Testemunho
-              </span>
+              <StatusChip size="sm" variant="warning" label="Jejum e Testemunho" />
             )}
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant">

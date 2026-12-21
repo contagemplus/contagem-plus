@@ -54,8 +54,19 @@ describe('SUMO - Painel Executivo Oficial da Liderança (getStakeSumoHomeOvervie
     const reunioesCard = overview.navigationCards.find(c => c.id === 'reunioes');
     assert.equal(reunioesCard, undefined);
 
-    const mordomiasCard = overview.navigationCards.find(c => c.id === 'mordomias');
+    const guiaCard = overview.navigationCards[1];
+    assert.ok(guiaCard);
+    assert.equal(guiaCard.id, 'guia');
+    assert.equal(guiaCard.title, 'Guia de Atuação');
+    assert.equal(guiaCard.href, '/estaca/sumo/guia-atuacao');
+    assert.equal(guiaCard.available, true);
+    assert.equal(guiaCard.statusBadge, 'Acessar');
+
+    const mordomiasCard = overview.navigationCards[2];
     assert.ok(mordomiasCard);
+    assert.equal(mordomiasCard.id, 'mordomias');
+    assert.equal(mordomiasCard.title, 'Mordomia e Designações');
+    assert.equal(mordomiasCard.href, '/estaca/sumo/mordomias');
     assert.equal(mordomiasCard.available, true);
     assert.equal(mordomiasCard.statusBadge, 'Acessar');
 
@@ -321,6 +332,32 @@ describe('SUMO - Painel Executivo Oficial da Liderança (getStakeSumoHomeOvervie
     assert.ok(!msg.includes('Ingressar'));
     assert.ok(msg.includes('Local da reunião:\nCapela Sede da Estaca - Sala do Sumo Conselho'));
     assert.ok(msg.includes('Assunto da Reunião:\n\n1. Apoios de Desobrigações'));
+  });
+
+  it('10. buildCouncilMeetingInviteMessage: adapta saudação para Hoje/futuro e não rotula Google Meet como Zoom', () => {
+    const mockHojeMeet: StakeSumoSmartNextMeeting = {
+      id: 'm-hoje-meet',
+      date: '2026-09-27',
+      displayDate: '27/09/2026',
+      relativeDays: 'Hoje',
+      status: 'scheduled',
+      statusLabel: 'Agendada',
+      time: '06:30',
+      format: 'online',
+      onlineUrl: 'https://meet.google.com/abc-defg-hij',
+      agendaTopics: ['Alinhamento'],
+    };
+
+    const msgHoje = buildCouncilMeetingInviteMessage(mockHojeMeet, 6);
+    assert.ok(msgHoje.startsWith('Bom dia amigos, segue abaixo as informações da nossa reunião de hoje!'));
+    assert.ok(msgHoje.includes('Link da reunião:\nhttps://meet.google.com/abc-defg-hij'));
+    assert.ok(!msgHoje.includes('Zoom'));
+
+    const msgFuturo = buildCouncilMeetingInviteMessage(
+      { ...mockHojeMeet, relativeDays: 'Em 5 dias' },
+      14
+    );
+    assert.ok(msgFuturo.startsWith('Boa tarde amigos, segue abaixo as informações da nossa próxima reunião!'));
   });
 });
 

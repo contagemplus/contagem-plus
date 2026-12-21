@@ -6,16 +6,25 @@ import {
   UnitFamily,
   UnitReorganization,
   UnitConference,
+  StakeIndicatorSettings,
+  ConferenceConfirmationForm,
+  ConferenceConfirmationResponse,
 } from './types';
 import { seedDemoData } from './demo-data';
+import {
+  formatBrazilianPersonName,
+  formatBrazilianFamilyName,
+  formatCallingTitle,
+} from './utils/name-formatting';
 import { 
   seedDefaultCallingsForUnit, 
   ensureMembrosDoSumoGroup, 
   syncCallingToLeadership, 
-  syncLeadershipToCallings 
+  syncLeadershipToCallings,
+  SyncLeadershipToCallingsOptions,
 } from './services/callings';
-import { seedDefaultStakeCallings } from './services/stake-leadership-callings';
-import { migrateLegacyUnitsToContagem, CONTAGEM_STAKE_ID } from './services/stakes';
+import { seedDefaultStakeCallings } from './services/stake-leadership-callings-seed';
+import { CONTAGEM_STAKE_ID } from './services/stakes';
 import {
   activateGroup as activateGroupEntity,
   createOrReactivateUnitGroup,
@@ -47,9 +56,12 @@ import {
   AttendanceOverlapNotice,
 } from './analytics/consolidated-attendance';
 import { calculateMemberStatus } from './analytics/member-status';
-import { getMembersForUnitAtDate as filterMembersForUnitAtDate } from './services/unit-history';
+import { getMembersForUnitAtDate as filterMembersForUnitAtDate, getMemberUnitAtDate } from './services/unit-history';
+import { DB_KEY, readStorageItem, removeStorageItem, writeStorageItem } from './storage/keys';
+import { migrateDbData } from './storage/migrations';
+import { hydrateUnitProfileLeadership, prepareUnitProfileForSave } from './storage/profile-sync';
 
-const DB_KEY = 'contagem_plus_data_v3';
+export { DB_KEY };
 
 export interface DbData {
   users: User[];
@@ -88,6 +100,9 @@ export interface DbData {
   families?: UnitFamily[];
   unitReorganizations?: UnitReorganization[];
   unitConferences?: UnitConference[];
+  stakeIndicatorSettings?: StakeIndicatorSettings[];
+  conferenceConfirmationForms?: ConferenceConfirmationForm[];
+  conferenceConfirmationResponses?: ConferenceConfirmationResponse[];
   _version?: number;
 }
 
@@ -149,138 +164,41 @@ class LocalStorageDB {
       return this.memoryData;
     }
 
-    const raw = localStorage.getItem(DB_KEY);
+    const raw = readStorageItem(DB_KEY);
     if (!raw) {
       const initial = seedDemoData();
-      localStorage.setItem(DB_KEY, JSON.stringify(initial));
+      writeStorageItem(DB_KEY, JSON.stringify(initial));
       this.memoryData = initial;
       this.isBrowserCached = true;
       return initial as DbData;
     }
     const parsed = JSON.parse(raw);
-    
-    let migrated = false;
-    const needsSeededCollections = !parsed.unitProfiles || !Array.isArray(parsed.groups);
-    const demoData = needsSeededCollections ? seedDemoData() : undefined;
-
-    // Migration safe: Add collections introduced after the original format.
-    if (!parsed.unitProfiles) {
-      parsed.unitProfiles = demoData?.unitProfiles ?? [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.groups)) {
-      parsed.groups = demoData?.groups ?? [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.stakeOrganizations)) {
-      parsed.stakeOrganizations = demoData?.stakeOrganizations ?? [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.stakeCallings)) {
-      parsed.stakeCallings = demoData?.stakeCallings ?? [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.stakeAssignments)) {
-      parsed.stakeAssignments = demoData?.stakeAssignments ?? [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.stakeCouncilMeetings)) {
-      parsed.stakeCouncilMeetings = demoData?.stakeCouncilMeetings ?? [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.stakeCouncilSchedules)) {
-      parsed.stakeCouncilSchedules = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.missionaryCoordinationMeetings)) {
-      parsed.missionaryCoordinationMeetings = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.missionaryCoordinationStatuses)) {
-      parsed.missionaryCoordinationStatuses = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.missionaryActions)) {
-      parsed.missionaryActions = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.unitCallings)) {
-      parsed.unitCallings = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.stakeLeadershipCallings)) {
-      parsed.stakeLeadershipCallings = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.userAccounts)) {
-      parsed.userAccounts = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.userInvites)) {
-      parsed.userInvites = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.passwordResetTokens)) {
-      parsed.passwordResetTokens = [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.families)) {
-      parsed.families = demoData?.families ?? [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.unitConferences)) {
-      parsed.unitConferences = demoData?.unitConferences ?? [];
-      migrated = true;
-    }
-    if (!Array.isArray(parsed.users) || parsed.users.length === 0) {
-      parsed.users = demoData?.users ?? seedDemoData().users;
-      migrated = true;
-    } else {
-      const hasBarreiro = (parsed.users as User[]).some(u => u.username === 'barreiro');
-      const hasEstaca = (parsed.users as User[]).some(u => u.username === 'estaca');
-      if (!hasBarreiro || !hasEstaca) {
-        const defaultUsers = seedDemoData().users;
-        for (const du of defaultUsers) {
-          if (!(parsed.users as User[]).some(u => u.username === du.username)) {
-            (parsed.users as User[]).push(du);
-          }
-        }
-        migrated = true;
-      }
-    }
-    if (migrateLegacyUnitsToContagem(parsed)) {
-      migrated = true;
-    }
-    // Sanity migration: fix convert members with impossible age (e.g. convert baptized recently with birth date 2025/2026)
-    if (Array.isArray(parsed.members)) {
-      for (const m of parsed.members) {
-        if (m.baptismDate && m.birthDate) {
-          const birthYear = parseInt(m.birthDate.split('-')[0], 10);
-          const baptismYear = parseInt(m.baptismDate.split('-')[0], 10);
-          if (!isNaN(birthYear) && !isNaN(baptismYear) && (baptismYear - birthYear < 8)) {
-            const parts = m.birthDate.split('-');
-            const newYear = baptismYear - 24;
-            m.birthDate = `${newYear}-${parts[1] || '05'}-${parts[2] || '15'}`;
-            m.birthYear = newYear;
-            migrated = true;
-          }
-        }
-      }
-    }
+    const { data: migratedData, migrated } = migrateDbData(parsed);
     if (migrated) {
-      localStorage.setItem(DB_KEY, JSON.stringify(parsed));
+      writeStorageItem(DB_KEY, JSON.stringify(migratedData));
     }
-    
-    this.memoryData = parsed;
+
+    this.memoryData = migratedData;
     this.isBrowserCached = true;
-    return parsed;
+    return migratedData;
   }
 
-  private set data(newData: DbData) {
+  private set data(newData: DbData | undefined) {
     if (this.inTransaction) {
-      this.transactionData = newData;
+      this.transactionData = newData ?? null;
       return;
     }
+
+    if (!newData) {
+      this.memoryData = null;
+      this.isBrowserCached = false;
+      this.notifyListeners();
+      return;
+    }
+
+    const prevMemory = this.memoryData;
+    const prevVersion = prevMemory?._version ?? newData._version ?? 0;
+    newData._version = prevVersion + 1;
 
     this.memoryData = newData;
     if (typeof window === 'undefined') {
@@ -291,6 +209,8 @@ class LocalStorageDB {
       localStorage.setItem(DB_KEY, JSON.stringify(newData));
       this.isBrowserCached = true;
     } catch (e) {
+      this.memoryData = null;
+      this.isBrowserCached = false;
       console.error('Falha ao salvar no localStorage em data setter:', e);
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(new CustomEvent('contagem_storage_error', { 
@@ -299,6 +219,24 @@ class LocalStorageDB {
       }
     }
     this.notifyListeners();
+  }
+
+  private persistSilently(newData: DbData): void {
+    if (this.inTransaction) {
+      this.transactionData = newData;
+      return;
+    }
+
+    this.memoryData = newData;
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      localStorage.setItem(DB_KEY, JSON.stringify(newData));
+      this.isBrowserCached = true;
+    } catch (e) {
+      console.error('Falha ao salvar no localStorage em persistSilently:', e);
+    }
   }
 
   // --- Controle de Transação Atômica ---
@@ -336,7 +274,8 @@ class LocalStorageDB {
         if (e instanceof Error && e.message.includes('CONCURRENCY_CONFLICT')) {
           throw e; // Repassar erro de concorrência
         }
-        
+
+        this.rollbackTransaction();
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
           window.dispatchEvent(new CustomEvent('contagem_storage_error', { 
             detail: { error: e, message: 'A transação não pôde ser gravada (armazenamento cheio).' } 
@@ -355,7 +294,7 @@ class LocalStorageDB {
 
   public rollbackTransaction(): void {
     if (!this.inTransaction) {
-      throw new Error('Nenhuma transação ativa para reverter.');
+      return;
     }
     this.inTransaction = false;
     this.transactionData = null;
@@ -380,6 +319,8 @@ class LocalStorageDB {
         localStorage.setItem(DB_KEY, JSON.stringify(this.memoryData));
         this.isBrowserCached = true;
       } catch (e) {
+        this.memoryData = null;
+        this.isBrowserCached = false;
         console.error('Falha ao salvar no localStorage:', e);
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
           window.dispatchEvent(new CustomEvent('contagem_storage_error', { 
@@ -391,25 +332,6 @@ class LocalStorageDB {
       this.data = this.data; // trigger setter
     }
     this.notifyListeners();
-  }
-
-  private emptyData(): DbData {
-    return {
-      users: [],
-      stakes: [],
-      units: [],
-      groups: [],
-      members: [],
-      sessions: [],
-      records: [],
-      unitProfiles: [],
-      stakeOrganizations: [],
-      stakeCallings: [],
-      stakeAssignments: [],
-      stakeCouncilMeetings: [],
-      unitCallings: [],
-      families: [],
-    };
   }
 
   // Stakes
@@ -670,40 +592,18 @@ class LocalStorageDB {
 
   // Unit Profiles
   getUnitProfile(unitId: string): UnitProfile | undefined {
-    const p = this.data.unitProfiles?.find(p => p.unitId === unitId);
-    if (p && p.leadership) {
-      p.leadership = ensureMembrosDoSumoGroup(p.leadership, unitId);
-      p.leadership.forEach(group => {
-        if (group.positions) {
-          group.positions.forEach(pos => {
-            if (pos.memberId) {
-              const member = this.data.members?.find(m => m.id === pos.memberId);
-              if (member) {
-                pos.name = member.fullName;
-                if (member.phone && !isFakeOrPlaceholderPhone(member.phone)) {
-                  pos.phone = member.phone;
-                }
-              }
-            } else if (pos.name && !pos.isOpen) {
-              const member = this.data.members?.find(m => m.unitId === unitId && m.fullName.toLowerCase().trim() === pos.name!.toLowerCase().trim());
-              if (member) {
-                pos.memberId = member.id;
-                if (member.phone && !isFakeOrPlaceholderPhone(member.phone) && !pos.phone) {
-                  pos.phone = member.phone;
-                }
-              }
-            }
-            if (pos.phone && isFakeOrPlaceholderPhone(pos.phone)) {
-              pos.phone = '';
-            }
-          });
-        }
-      });
-    }
-    return p;
+    const p = this.data.unitProfiles?.find(item => item.unitId === unitId);
+    if (!p) return undefined;
+    return hydrateUnitProfileLeadership(p, unitId, {
+      units: this.data.units,
+      userAccounts: this.data.userAccounts,
+      stakeSumoProfiles: this.data.stakeSumoProfiles,
+      members: this.data.members,
+      unitCallings: this.data.unitCallings,
+    });
   }
 
-  saveUnitProfile(profile: UnitProfile): void {
+  saveUnitProfile(profile: UnitProfile, options?: SyncLeadershipToCallingsOptions): void {
     const d = this.data;
     if (!d.unitProfiles) {
       d.unitProfiles = [];
@@ -711,7 +611,7 @@ class LocalStorageDB {
     if (profile.leadership) {
       profile.leadership = ensureMembrosDoSumoGroup(profile.leadership, profile.unitId);
     }
-    const cleanProfile = this.prepareUnitProfile(profile, d);
+    const cleanProfile = prepareUnitProfileForSave(profile, d.unitProfiles);
     const index = d.unitProfiles.findIndex(p => p.unitId === cleanProfile.unitId);
     if (index >= 0) {
       d.unitProfiles[index] = cleanProfile;
@@ -720,7 +620,7 @@ class LocalStorageDB {
     }
     this.data = d;
 
-    // Sincronização bidirecional com a lista de chamados e o telefone dos membros
+    // Sincronização bidirecional com a lista de chamados, telefone dos membros e contas vinculadas
     if (cleanProfile.leadership) {
       const callings = this.getUnitCallings(cleanProfile.unitId);
       const members = this.getMembers(cleanProfile.unitId);
@@ -728,42 +628,52 @@ class LocalStorageDB {
         cleanProfile.leadership,
         callings,
         cleanProfile.unitId,
-        members
+        members,
+        options
       );
 
       for (const m of modifiedMembers) {
         this.saveMember(m);
       }
 
-      if (d.unitCallings) {
-        d.unitCallings = d.unitCallings.filter(c => c.unitId !== cleanProfile.unitId);
-        d.unitCallings.push(...updatedCallings);
-        this.data = d;
+      const latestData = this.data;
+      if (latestData.userAccounts && latestData.userAccounts.length > 0) {
+        let accountsModified = false;
+        const now = new Date().toISOString();
+        for (const group of cleanProfile.leadership) {
+          for (const pos of group.positions || []) {
+            if (!pos.isOpen && pos.memberId) {
+              const nextPhone =
+                pos.phone && !isFakeOrPlaceholderPhone(pos.phone)
+                  ? normalizarTelefoneBrasil(pos.phone)
+                  : undefined;
+              if (!nextPhone && !options?.allowClearMemberPhone) continue;
+              for (const acc of latestData.userAccounts) {
+                if (acc.memberId === pos.memberId && acc.status !== 'inactive') {
+                  if ((acc.phone || undefined) !== nextPhone) {
+                    acc.phone = nextPhone;
+                    acc.updatedAt = now;
+                    accountsModified = true;
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (accountsModified) {
+          this.data = latestData;
+        }
+      }
+
+      if (latestData.unitCallings) {
+        latestData.unitCallings = latestData.unitCallings.filter(c => c.unitId !== cleanProfile.unitId);
+        latestData.unitCallings.push(...updatedCallings);
+        this.data = latestData;
       }
     }
   }
 
-  private prepareUnitProfile(profile: UnitProfile, d: DbData): UnitProfile {
-    const cleanProfile = JSON.parse(JSON.stringify(profile)) as UnitProfile;
-    const currentProfile = d.unitProfiles?.find(item => item.unitId === cleanProfile.unitId);
-    if (cleanProfile.unitType === 'grupo' && currentProfile?.unitType !== 'grupo') {
-      throw new Error('Novos grupos devem ser cadastrados como UnitGroup vinculado a uma unidade.');
-    }
-    if (cleanProfile.leadership) {
-      cleanProfile.leadership.forEach(group => {
-        if (group.positions) {
-          group.positions.forEach(pos => {
-            if (pos.isOpen || !pos.phone || !pos.phone.trim() || isFakeOrPlaceholderPhone(pos.phone)) {
-              pos.phone = '';
-            } else {
-              pos.phone = normalizarTelefoneBrasil(pos.phone);
-            }
-          });
-        }
-      });
-    }
-    return cleanProfile;
-  }
+  // End Unit Profile helpers
 
   // Units
   getUnits(): Unit[] {
@@ -806,7 +716,7 @@ class LocalStorageDB {
     if (profile.unitId !== unit.id || (profile.unitType !== 'ala' && profile.unitType !== 'ramo')) {
       throw new Error('O perfil deve pertencer à Ala ou ao Ramo informado.');
     }
-    const cleanProfile = this.prepareUnitProfile(profile, d);
+    const cleanProfile = prepareUnitProfileForSave(profile, d.unitProfiles);
     const unitIndex = d.units.findIndex(item => item.id === unit.id);
     const profileIndex = d.unitProfiles?.findIndex(item => item.unitId === unit.id) ?? -1;
     if (unitIndex >= 0) d.units[unitIndex] = { ...unit };
@@ -875,10 +785,23 @@ class LocalStorageDB {
       // Remove antigos e salva novos
       d.unitCallings = d.unitCallings.filter(c => c.unitId !== unitId);
       d.unitCallings.push(...seeded);
-      this.data = d;
+      this.persistSilently(d);
       callings = seeded;
     }
     return callings;
+  }
+
+  private normalizeCallingForStorage(calling: UnitCalling): UnitCalling {
+    const cleanMemberName = calling.memberName
+      ? formatBrazilianPersonName(calling.memberName)
+      : '';
+    return {
+      ...calling,
+      organization: formatCallingTitle(calling.organization),
+      subtopic: calling.subtopic ? formatCallingTitle(calling.subtopic) : undefined,
+      title: formatCallingTitle(calling.title),
+      memberName: cleanMemberName ? cleanMemberName : undefined,
+    };
   }
 
   saveUnitCallingsList(unitId: string, callings: UnitCalling[]): void {
@@ -886,12 +809,13 @@ class LocalStorageDB {
     if (!d.unitCallings) {
       d.unitCallings = [];
     }
+    const normalizedCallings = callings.map(c => this.normalizeCallingForStorage(c));
     d.unitCallings = d.unitCallings.filter(c => c.unitId !== unitId);
-    d.unitCallings.push(...callings);
+    d.unitCallings.push(...normalizedCallings);
     this.data = d;
 
     // Sincroniza chamados com o perfil da liderança da unidade
-    for (const c of callings) {
+    for (const c of normalizedCallings) {
       this.syncCallingWithProfile(c);
     }
   }
@@ -901,10 +825,11 @@ class LocalStorageDB {
     if (!d.unitCallings) {
       d.unitCallings = [];
     }
-    const index = d.unitCallings.findIndex(c => c.id === calling.id);
+    const normalized = this.normalizeCallingForStorage(calling);
+    const index = d.unitCallings.findIndex(c => c.id === normalized.id);
     const now = new Date().toISOString();
     const updatedCalling: UnitCalling = {
-      ...calling,
+      ...normalized,
       updatedAt: now,
     };
     if (index >= 0) {
@@ -948,7 +873,7 @@ class LocalStorageDB {
     if (callings.length === 0) {
       const seeded = seedDefaultStakeCallings(stakeId);
       d.stakeLeadershipCallings.push(...seeded);
-      this.data = d;
+      this.persistSilently(d);
       callings = seeded;
     }
     return callings;
@@ -959,8 +884,9 @@ class LocalStorageDB {
     if (!d.stakeLeadershipCallings) {
       d.stakeLeadershipCallings = [];
     }
+    const normalized = callings.map(c => this.normalizeCallingForStorage(c));
     d.stakeLeadershipCallings = d.stakeLeadershipCallings.filter(c => c.unitId && c.unitId !== stakeId);
-    d.stakeLeadershipCallings.push(...callings);
+    d.stakeLeadershipCallings.push(...normalized);
     this.data = d;
   }
 
@@ -969,10 +895,11 @@ class LocalStorageDB {
     if (!d.stakeLeadershipCallings) {
       d.stakeLeadershipCallings = [];
     }
-    const index = d.stakeLeadershipCallings.findIndex(c => c.id === calling.id);
+    const normalized = this.normalizeCallingForStorage(calling);
+    const index = d.stakeLeadershipCallings.findIndex(c => c.id === normalized.id);
     const now = new Date().toISOString();
     const updated: UnitCalling = {
-      ...calling,
+      ...normalized,
       updatedAt: now,
     };
     if (index >= 0) {
@@ -1003,7 +930,7 @@ class LocalStorageDB {
 
     if (modified) {
       const d = this.data;
-      const cleanProfile = this.prepareUnitProfile(profile, d);
+      const cleanProfile = prepareUnitProfileForSave(profile, d.unitProfiles);
       const index = (d.unitProfiles || []).findIndex(p => p.unitId === cleanProfile.unitId);
       if (index >= 0 && d.unitProfiles) {
         d.unitProfiles[index] = cleanProfile;
@@ -1196,7 +1123,7 @@ class LocalStorageDB {
         const idx = d.members.findIndex(m => m.id === cleanMember.id);
         if (idx >= 0) d.members[idx] = cleanMember;
       });
-      this.data = d;
+      this.persistSilently(d);
     }
 
     return cleaned;
@@ -1221,7 +1148,7 @@ class LocalStorageDB {
         const idx = d.members.findIndex(m => m.id === id);
         if (idx >= 0) {
           d.members[idx] = cleaned;
-          this.data = d;
+          this.persistSilently(d);
         }
       }
       return cleaned;
@@ -1238,6 +1165,19 @@ class LocalStorageDB {
     
     // Sanitização e Cópia
     const sanitized = { ...member };
+    sanitized.fullName = formatBrazilianPersonName(sanitized.fullName);
+
+    if (sanitized.friendInfo) {
+      sanitized.friendInfo = {
+        ...sanitized.friendInfo,
+        invitedByName: sanitized.friendInfo.invitedByName
+          ? formatBrazilianPersonName(sanitized.friendInfo.invitedByName)
+          : undefined,
+        invitedBy: sanitized.friendInfo.invitedBy
+          ? formatBrazilianPersonName(sanitized.friendInfo.invitedBy)
+          : undefined,
+      };
+    }
 
     // Normalizar telefone
     if (sanitized.phone) {
@@ -1270,6 +1210,9 @@ class LocalStorageDB {
     const d = this.data;
     const index = d.members.findIndex(m => m.id === sanitized.id);
     const existingMember = index >= 0 ? d.members[index] : undefined;
+    if (existingMember && existingMember.unitId !== sanitized.unitId) {
+      sanitized.assignedGroupId = undefined;
+    }
     validateMemberGroupAssignment(d.groups, sanitized, existingMember);
 
     // Se houve mudança de unidade (transferência individual ou direta do membro)
@@ -1335,6 +1278,24 @@ class LocalStorageDB {
     } else {
       d.members.push(sanitized);
     }
+
+    // Sincroniza telefone do membro com eventual conta de usuário vinculada
+    if (d.userAccounts && d.userAccounts.length > 0) {
+      const nextAccountPhone =
+        sanitized.phone && !isFakeOrPlaceholderPhone(sanitized.phone)
+          ? sanitized.phone
+          : undefined;
+      const now = new Date().toISOString();
+      for (const acc of d.userAccounts) {
+        if (acc.memberId === sanitized.id && acc.status !== 'inactive') {
+          if ((acc.phone || undefined) !== nextAccountPhone) {
+            acc.phone = nextAccountPhone;
+            acc.updatedAt = now;
+          }
+        }
+      }
+    }
+
     this.data = d;
   }
 
@@ -1389,7 +1350,7 @@ class LocalStorageDB {
     const now = new Date().toISOString();
     const cleanFamily: UnitFamily = {
       ...family,
-      name: (family.name || '').trim(),
+      name: formatBrazilianFamilyName(family.name || ''),
       updatedAt: now,
       createdAt: family.createdAt || now,
     };
@@ -1623,7 +1584,9 @@ class LocalStorageDB {
     }
     const foreignMember = records.find(record => {
       const member = this.getMember(record.memberId);
-      return member && member.unitId !== unitId;
+      if (!member) return false;
+      if (member.unitId === unitId) return false;
+      return getMemberUnitAtDate(member, session.sessionDate) !== unitId;
     });
     if (foreignMember) {
       throw new Error('A frequência contém uma pessoa vinculada a outra unidade.');
@@ -1809,6 +1772,61 @@ class LocalStorageDB {
 
   deleteStakeConference(id: string): void {
     this.data.stakeConferences = (this.data.stakeConferences || []).filter(c => c.id !== id);
+    this.data.conferenceConfirmationForms = (this.data.conferenceConfirmationForms || []).filter(f => f.conferenceId !== id);
+    this.data.conferenceConfirmationResponses = (this.data.conferenceConfirmationResponses || []).filter(r => r.conferenceId !== id);
+    this.persist();
+  }
+
+  // Formulários de Confirmação de Presença em Conferência
+  getConferenceConfirmationForms(conferenceId?: string): ConferenceConfirmationForm[] {
+    const list = this.data.conferenceConfirmationForms || [];
+    return conferenceId ? list.filter(f => f.conferenceId === conferenceId) : list;
+  }
+
+  getConferenceConfirmationFormByToken(token: string): ConferenceConfirmationForm | undefined {
+    if (!token) return undefined;
+    return (this.data.conferenceConfirmationForms || []).find(f => f.token === token);
+  }
+
+  saveConferenceConfirmationForm(form: ConferenceConfirmationForm): void {
+    this.data.conferenceConfirmationForms = this.data.conferenceConfirmationForms || [];
+    const { unitDirectorySnapshot: _omitDirectory, ...storable } = form;
+    void _omitDirectory;
+    const idx = this.data.conferenceConfirmationForms.findIndex(f => f.id === storable.id);
+    if (idx >= 0) {
+      this.data.conferenceConfirmationForms[idx] = { ...storable };
+    } else {
+      this.data.conferenceConfirmationForms.push({ ...storable });
+    }
+    this.persist();
+  }
+
+  deleteConferenceConfirmationForm(formId: string): void {
+    this.data.conferenceConfirmationForms = (this.data.conferenceConfirmationForms || []).filter(f => f.id !== formId);
+    this.data.conferenceConfirmationResponses = (this.data.conferenceConfirmationResponses || []).filter(r => r.formId !== formId);
+    this.persist();
+  }
+
+  getConferenceConfirmationResponses(conferenceId?: string, formId?: string): ConferenceConfirmationResponse[] {
+    let list = this.data.conferenceConfirmationResponses || [];
+    if (conferenceId) list = list.filter(r => r.conferenceId === conferenceId);
+    if (formId) list = list.filter(r => r.formId === formId);
+    return list;
+  }
+
+  saveConferenceConfirmationResponse(response: ConferenceConfirmationResponse): void {
+    this.data.conferenceConfirmationResponses = this.data.conferenceConfirmationResponses || [];
+    const idx = this.data.conferenceConfirmationResponses.findIndex(r => r.id === response.id);
+    if (idx >= 0) {
+      this.data.conferenceConfirmationResponses[idx] = { ...response };
+    } else {
+      this.data.conferenceConfirmationResponses.push({ ...response });
+    }
+    this.persist();
+  }
+
+  deleteConferenceConfirmationResponse(responseId: string): void {
+    this.data.conferenceConfirmationResponses = (this.data.conferenceConfirmationResponses || []).filter(r => r.id !== responseId);
     this.persist();
   }
 
@@ -1838,7 +1856,7 @@ class LocalStorageDB {
     const normalizedInput = username.trim().toLowerCase();
     let user = list.find(u => 
       u.username.toLowerCase() === normalizedInput || 
-      u.unitId?.toLowerCase() === normalizedInput
+      (u.role === 'unidade' && u.unitId?.toLowerCase() === normalizedInput)
     );
     if (!user) {
       const userAccount = this.getUserAccountByUsername(normalizedInput);
@@ -1899,13 +1917,33 @@ class LocalStorageDB {
 
   restoreRawData(newData: DbData): void {
     this.data = newData;
-    this.persist();
+  }
+
+  readRawSnapshot(): string | null {
+    try {
+      return readStorageItem(DB_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  syncIfExternalChanged(lastRaw: string | null): { changed: boolean; nextRaw: string | null } {
+    try {
+      const currentRaw = readStorageItem(DB_KEY);
+      if (currentRaw !== lastRaw) {
+        this.invalidateCache();
+        return { changed: true, nextRaw: currentRaw };
+      }
+      return { changed: false, nextRaw: lastRaw };
+    } catch {
+      return { changed: false, nextRaw: lastRaw };
+    }
   }
   
   // Utils
   resetDemoData(): void {
     if (typeof window !== 'undefined') {
-      localStorage.removeItem(DB_KEY);
+      removeStorageItem(DB_KEY);
     }
     this.memoryData = null;
     this.isBrowserCached = false;
@@ -1982,9 +2020,24 @@ class LocalStorageDB {
   saveUserAccount(account: UserAccount): void {
     const d = this.data;
     if (!d.userAccounts) d.userAccounts = [];
-    const index = d.userAccounts.findIndex(a => a.id === account.id);
-    if (index >= 0) d.userAccounts[index] = account;
-    else d.userAccounts.push(account);
+    const normalizedAccount: UserAccount = {
+      ...account,
+      memberName: formatBrazilianPersonName(account.memberName),
+      callingTitle: formatCallingTitle(account.callingTitle),
+      highCouncilDetails: account.highCouncilDetails
+        ? {
+            ...account.highCouncilDetails,
+            responsibleCounselorName:
+              account.highCouncilDetails.responsibleCounselorName &&
+              account.highCouncilDetails.responsibleCounselorName !== 'Não registrado'
+                ? formatBrazilianPersonName(account.highCouncilDetails.responsibleCounselorName)
+                : account.highCouncilDetails.responsibleCounselorName,
+          }
+        : undefined,
+    };
+    const index = d.userAccounts.findIndex(a => a.id === normalizedAccount.id);
+    if (index >= 0) d.userAccounts[index] = normalizedAccount;
+    else d.userAccounts.push(normalizedAccount);
     this.persist();
   }
 
@@ -2003,9 +2056,13 @@ class LocalStorageDB {
   saveUserInvite(invite: UserInvite): void {
     const d = this.data;
     if (!d.userInvites) d.userInvites = [];
-    const index = d.userInvites.findIndex(i => i.id === invite.id || i.token === invite.token);
-    if (index >= 0) d.userInvites[index] = invite;
-    else d.userInvites.push(invite);
+    const normalizedInvite: UserInvite = {
+      ...invite,
+      memberName: formatBrazilianPersonName(invite.memberName),
+    };
+    const index = d.userInvites.findIndex(i => i.id === normalizedInvite.id || i.token === normalizedInvite.token);
+    if (index >= 0) d.userInvites[index] = normalizedInvite;
+    else d.userInvites.push(normalizedInvite);
     this.persist();
   }
 
@@ -2074,8 +2131,27 @@ class LocalStorageDB {
     this.persist();
   }
 
+  // --- Configurações de Indicadores e Sistema da Estaca ---
+  getStakeIndicatorSettings(stakeId: string): StakeIndicatorSettings | undefined {
+    return (this.data.stakeIndicatorSettings || []).find(s => s.stakeId === stakeId);
+  }
+
+  saveStakeIndicatorSettings(settings: StakeIndicatorSettings): void {
+    const d = this.data;
+    if (!d.stakeIndicatorSettings) d.stakeIndicatorSettings = [];
+    const index = d.stakeIndicatorSettings.findIndex(s => s.stakeId === settings.stakeId);
+    const updated: StakeIndicatorSettings = {
+      ...settings,
+      updatedAt: new Date().toISOString(),
+    };
+    if (index >= 0) {
+      d.stakeIndicatorSettings[index] = updated;
+    } else {
+      d.stakeIndicatorSettings.push(updated);
+    }
+    this.persist();
+  }
+
 }
 
 export const db = new LocalStorageDB();
-
-// storage-probe-70432

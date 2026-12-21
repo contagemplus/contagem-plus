@@ -1,71 +1,148 @@
 {
-  "version": 1,
   "skills": {
+    "accessibility-and-inclusive-visualization": {
+      "commit": "981b02c0c44058b595f3b4180002c3ae3c806d40",
+      "computedHash": "f346687ecb14608636786fdfe8b701c7804bfa7099cd80da01a95cf59535cb21",
+      "skillPath": "plugins/build-web-data-visualization/skills/accessibility-and-inclusive-visualization/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
+    },
+    "charting": {
+      "commit": "12a32adafd9d83411805a2b5bf8365797c6eada4",
+      "computedHash": "8294f505485b8e1614b46a616e6fc576fbf695e5fb5f03b3189d68913dd74509",
+      "skillPath": "skills/design/charting/SKILL.md",
+      "source": "mthines/agent-skills",
+      "sourceType": "github"
+    },
     "codebase-design": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
+      "computedHash": "721a6a709001482b70d4ecd3a7880a84ec158170236b999b1f14a8a321e20059",
       "skillPath": "skills/engineering/codebase-design/SKILL.md",
-      "computedHash": "fb1d8ab98ad151551eeade003e3ae55a46578a380fd9fc3ed4dbf9c2fbce0a9f"
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "data-storytelling": {
+      "commit": "e66c24f24d475dff3d34cc3042038b4003ced44e",
+      "computedHash": "ddf010accb6f29bb6c751f216b6423af74d20c025b4188762d25c1e71081af01",
+      "skillPath": "plugins/business-analytics/skills/data-storytelling/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
     },
     "frontend-design": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
       "skillPath": "skills/frontend-design/SKILL.md",
-      "computedHash": "106acf230014cbb43ca34e6410371321b56ca742f9ee0442e8ec05bf02eb0384"
+      "source": "anthropics/skills",
+      "sourceType": "github"
     },
     "improve-codebase-architecture": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
+      "computedHash": "5334eba3370c6124922f8819447b42fabd8df8d11008a242083b8527589a8686",
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
-      "computedHash": "f74b0bf1be26220dd615523fc1c0562567f9c463d9e9b255d4031345ffb37cd3"
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "kpi-dashboard-design": {
+      "commit": "e66c24f24d475dff3d34cc3042038b4003ced44e",
+      "computedHash": "2ef14e74c531b56105ec44299b71fca9ecd43ae0ce6f393b5a1c7f97b2b3da90",
+      "skillPath": "plugins/business-analytics/skills/kpi-dashboard-design/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "metric-diagnostics": {
+      "commit": "981b02c0c44058b595f3b4180002c3ae3c806d40",
+      "computedHash": "62c34203e6df614437c8ce566675449a10bf56ba882e85f08d9b09d5a5a7d85f",
+      "skillPath": "plugins/data-analytics/skills/metric-diagnostics/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
+    },
+    "react-and-nextjs-data-visualization": {
+      "commit": "981b02c0c44058b595f3b4180002c3ae3c806d40",
+      "computedHash": "0b5973680213e9ce826ccdac077bfc1d4770846b3cd7325c253444bda3397803",
+      "skillPath": "plugins/build-web-data-visualization/skills/react-and-nextjs-data-visualization/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
     },
     "skill-creator": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
+      "computedHash": "2d7f889e6ae93c6c27d699856942c336b5b8644537496987d5571043d059b1dc",
       "skillPath": "skills/skill-creator/SKILL.md",
-      "computedHash": "7e3c9cd74e9e2b4828527a857170e86310f2dab5ea8030a9043df2c7e6c88857"
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "statistical-and-uncertainty-visualization": {
+      "commit": "981b02c0c44058b595f3b4180002c3ae3c806d40",
+      "computedHash": "b9a93c276b3db0de2fd5cb9443eda86177db5ffe4f4d1342fce3a577f73f763c",
+      "skillPath": "plugins/build-web-data-visualization/skills/statistical-and-uncertainty-visualization/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
     },
     "systematic-debugging": {
-      "source": "obra/superpowers",
-      "sourceType": "github",
+      "computedHash": "ceb6a7a4cb02402360846cd466df67a8c6eaa3c5b1e97d1b419b5ba2ceeb734c",
       "skillPath": "skills/systematic-debugging/SKILL.md",
-      "computedHash": "276fb0aadb002ab930cc2a56de89e16995a2e3e70b33587652bf0a5fb123148d"
+      "source": "obra/superpowers",
+      "sourceType": "github"
+    },
+    "transitions-dev": {
+      "commit": "15df2cefb93a839cbaaa08968a144e908cd0e3af",
+      "computedHash": "3da9b87265d94b37fca852a836973be40e474dcf9b3063684dbc0282aed6080e",
+      "skillPath": "skills/transitions-dev/SKILL.md",
+      "source": "Jakubantalik/transitions.dev",
+      "sourceType": "github"
+    },
+    "typescript-data-visualization-engineering": {
+      "commit": "981b02c0c44058b595f3b4180002c3ae3c806d40",
+      "computedHash": "905779def8600acab96a5c4fcea7ca2fbeeb823fbcc671b332610530a1ffe643",
+      "skillPath": "plugins/build-web-data-visualization/skills/typescript-data-visualization-engineering/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
     },
     "ui-ux-pro-max": {
-      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
-      "computedHash": "7ac62d931e52dbc7c309ed8ee067101969db2454709339b02daa583e80e98d5f"
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
+    },
+    "validate-data": {
+      "commit": "93a4bd1e3f6d2fcdb8a826e036fe4a2c2fa006c6",
+      "computedHash": "987f2eed5fcb84cc84f62f3c38636dffffe0356c8b1caa36bd152568987e25c3",
+      "skillPath": "data/skills/validate-data/SKILL.md",
+      "source": "anthropics/knowledge-work-plugins",
+      "sourceType": "github"
     },
     "vercel-composition-patterns": {
-      "source": "vercel-labs/agent-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/composition-patterns/SKILL.md",
-      "computedHash": "10eb4ec94577b79ae98c63ce3e7f35f8a6a06436a4011bff083b397de6960eeb"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     },
     "vercel-react-best-practices": {
-      "source": "vercel-labs/agent-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/react-best-practices/SKILL.md",
-      "computedHash": "6b526d013e28073246a36f99b529bc43745d30832ecfa8217b359c34f260ca6b"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "visualization-strategy-and-critique": {
+      "commit": "981b02c0c44058b595f3b4180002c3ae3c806d40",
+      "computedHash": "5462f4454bd1b90ba2106daaf5e7e98bb16fb8b24ec436399e233e662e2289c0",
+      "skillPath": "plugins/build-web-data-visualization/skills/visualization-strategy-and-critique/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
     },
     "web-design-guidelines": {
-      "source": "vercel-labs/agent-skills",
-      "sourceType": "github",
+      "computedHash": "4f68ae07187fb0d1fb78c88b503d089da4cf5a9d9625d1f2e425b1590bf96d92",
       "skillPath": "skills/web-design-guidelines/SKILL.md",
-      "computedHash": "d8e7d3afe37dcc8a97b99ffb5afdb4d0919ae0092ea8b68f44eb201f035e33ac"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     },
     "web-quality-audit": {
-      "source": "addyosmani/web-quality-skills",
-      "sourceType": "github",
+      "computedHash": "fed16ecc3591b557381b15f4c1659b5536f064cecea851799c2dad4668b325b4",
       "skillPath": "skills/web-quality-audit/SKILL.md",
-      "computedHash": "10c0b018ce77d2c6dd17aecf1ab58a64abb2beee945354d83c4ba8883527120a"
+      "source": "addyosmani/web-quality-skills",
+      "sourceType": "github"
     },
     "webapp-testing": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
+      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
       "skillPath": "skills/webapp-testing/SKILL.md",
-      "computedHash": "3f14af7f5690695209c22fbf8c8d133769a86d64892602c09bb13f135e14e857"
+      "source": "anthropics/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

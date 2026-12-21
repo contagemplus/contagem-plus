@@ -2,10 +2,11 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import {
+  BackButton,
   PrimaryButton,
   SecondaryButton,
   MaterialSymbol,
-  Card,
+  StatusChip,
   toast,
 } from '@/components/design-system';
 import { FormattedTextView } from './formatted-text-view';
@@ -13,6 +14,7 @@ import type { StakeCouncilMeeting, Unit } from '@/lib/types';
 import {
   getCouncilPotentialAttendees,
   formatAnnouncementUnits,
+  updateStakeCouncilMeeting,
 } from '@/lib/services/stake-council';
 import { db } from '@/lib/storage';
 import { format, parseISO } from 'date-fns';
@@ -24,8 +26,10 @@ export interface CouncilMeetingInteractiveMinuteProps {
   units: Unit[];
   stakeId: string;
   onEdit: () => void;
+  onMeetingUpdated?: (updated: StakeCouncilMeeting) => void;
   onClose?: () => void;
   onCompleteMeeting?: () => void;
+  onCancelMeeting?: () => void;
   canManage?: boolean;
 }
 
@@ -37,6 +41,7 @@ function SectionCard({
   activeSectionId,
   onToggleFocus,
   isPulpitMode,
+  headerActions,
   onCopy,
   copyTooltip,
   children,
@@ -48,6 +53,7 @@ function SectionCard({
   activeSectionId: string | null;
   onToggleFocus: (id: string) => void;
   isPulpitMode: boolean;
+  headerActions?: React.ReactNode;
   onCopy?: () => void;
   copyTooltip?: string;
   children: React.ReactNode;
@@ -67,27 +73,20 @@ function SectionCard({
   return (
     <section
       id={`section-${id}`}
-      onClick={(e) => {
-        const target = e.target as HTMLElement;
-        if (target.closest('button') || target.closest('a') || target.closest('input')) {
-          return;
-        }
-        onToggleFocus(id);
-      }}
       className={cn(
-        'group bg-surface rounded-2xl border transition-all duration-300 p-4 sm:p-6 cursor-pointer select-text',
+        'group bg-surface rounded-2xl border transition-all duration-300 p-4 sm:p-6 select-text',
         isFocused
           ? 'border-primary ring-4 ring-primary/15 shadow-md opacity-100'
           : isFaded
-          ? 'border-outline-variant/30 opacity-35 hover:opacity-75 shadow-none grayscale-[20%]'
-          : 'border-outline-variant/50 shadow-xs hover:border-outline-variant hover:shadow-sm opacity-100'
+            ? 'border-outline-variant/30 opacity-35 shadow-none grayscale-[20%]'
+            : 'border-outline-variant/50 shadow-xs opacity-100'
       )}
     >
-      <div className="flex items-center justify-between gap-3 pb-3 mb-3.5 border-b border-outline-variant/20">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 mb-3.5 border-b border-outline-variant/20">
         <div className="flex items-center gap-2.5 min-w-0">
           <span
             className={cn(
-              'w-7 h-7 sm:w-8 sm:h-8 rounded-xl font-extrabold flex items-center justify-center shrink-0 transition-colors',
+              'w-8 h-8 rounded-full font-extrabold flex items-center justify-center shrink-0 transition-colors',
               isFocused
                 ? 'bg-primary text-on-primary'
                 : 'bg-primary/10 text-primary font-bold',
@@ -101,12 +100,12 @@ function SectionCard({
               <MaterialSymbol
                 name={icon}
                 size={20}
-                className={isFocused ? 'text-primary' : 'text-on-surface-variant'}
+                className={isFocused ? 'text-primary shrink-0' : 'text-on-surface-variant shrink-0'}
               />
             )}
             <h2
               className={cn(
-                'font-bold tracking-tight text-on-surface truncate',
+                'font-bold tracking-tight text-on-surface break-words',
                 isPulpitMode ? 'text-xl sm:text-2xl font-extrabold' : 'text-base sm:text-lg'
               )}
             >
@@ -116,6 +115,7 @@ function SectionCard({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {headerActions}
           {onCopy && (
             <button
               type="button"
@@ -123,32 +123,36 @@ function SectionCard({
               title={copyTooltip || `Copiar ${title}`}
               aria-label={copyTooltip || `Copiar ${title}`}
               className={cn(
-                'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer select-none active:scale-95',
+                'inline-flex items-center gap-1 min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer select-none active:scale-95',
                 copied
-                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 shadow-xs font-bold'
+                  ? 'bg-success-container text-on-success-container border-success-border shadow-xs font-bold'
                   : 'bg-surface-container-high/60 hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface border-outline-variant/40 hover:border-outline-variant shadow-2xs'
               )}
             >
               <MaterialSymbol
                 name={copied ? 'check' : 'content_copy'}
                 size={14}
-                className={copied ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary'}
+                className={copied ? 'text-on-success-container' : 'text-primary'}
               />
               <span>{copied ? 'Copiado!' : 'Copiar'}</span>
             </button>
           )}
 
-          {isFocused ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full">
-              <MaterialSymbol name="visibility" size={13} />
-              <span>Etapa focada</span>
-            </span>
-          ) : (
-            <span className="text-[11px] font-medium text-on-surface-variant opacity-0 group-hover:opacity-100 transition-opacity hidden sm:flex items-center gap-1">
-              <MaterialSymbol name="ads_click" size={13} />
-              <span>Focar etapa</span>
-            </span>
-          )}
+          <button
+            type="button"
+            onClick={() => onToggleFocus(id)}
+            aria-pressed={isFocused}
+            title={isFocused ? 'Sair do foco desta etapa' : 'Focar nesta etapa durante a leitura'}
+            className={cn(
+              'inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border transition-colors cursor-pointer select-none',
+              isFocused
+                ? 'bg-info-container text-on-info-container border-info-border font-bold'
+                : 'bg-surface-container-low text-on-surface-variant border-outline-variant/40 hover:bg-surface-container-high hover:text-on-surface'
+            )}
+          >
+            <MaterialSymbol name={isFocused ? 'visibility_off' : 'visibility'} size={14} />
+            <span className="hidden sm:inline">{isFocused ? 'Sair do foco' : 'Focar'}</span>
+          </button>
         </div>
       </div>
 
@@ -162,8 +166,10 @@ export function CouncilMeetingInteractiveMinute({
   units,
   stakeId,
   onEdit,
+  onMeetingUpdated,
   onClose,
   onCompleteMeeting,
+  onCancelMeeting,
   canManage = true,
 }: CouncilMeetingInteractiveMinuteProps) {
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
@@ -171,10 +177,20 @@ export function CouncilMeetingInteractiveMinute({
   const [readingModeSimplified, setReadingModeSimplified] = useState(
     Boolean(meeting.simplifiedAffairs)
   );
+  const [attendeeIds, setAttendeeIds] = useState<string[]>(
+    meeting.attendeeMemberIds ? [...meeting.attendeeMemberIds] : []
+  );
+  const [isEditingAttendance, setIsEditingAttendance] = useState(false);
+  const [draftAttendeeIds, setDraftAttendeeIds] = useState<string[]>([]);
+  const [isSavingAttendance, setIsSavingAttendance] = useState(false);
 
   useEffect(() => {
     setReadingModeSimplified(Boolean(meeting.simplifiedAffairs));
   }, [meeting.simplifiedAffairs]);
+
+  useEffect(() => {
+    setAttendeeIds(meeting.attendeeMemberIds ? [...meeting.attendeeMemberIds] : []);
+  }, [meeting.id, meeting.attendeeMemberIds]);
 
   // Lista consolidada de unidades ativas da estaca para cálculo de anúncios inteligentes
   const allUnits = useMemo(() => {
@@ -182,7 +198,7 @@ export function CouncilMeetingInteractiveMinute({
     try {
       const fromDb = db.getUnitsByStake(stakeId);
       if (fromDb && fromDb.length > 0) return fromDb.filter((u) => u.active !== false);
-    } catch {}
+    } catch { }
     return [];
   }, [units, stakeId]);
 
@@ -196,18 +212,71 @@ export function CouncilMeetingInteractiveMinute({
     }
   }, [meeting.date]);
 
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [meeting.date, meeting.time, meeting.status]);
+
+  // Identifica visualmente reunião com data transcorrida (sem mutação no banco)
+  const isPastScheduled = useMemo(() => {
+    if (meeting.status !== 'scheduled' || nowMs === null) return false;
+    try {
+      const timeStr = meeting.time && meeting.time.trim() ? meeting.time.trim() : '06:30';
+      const [h, m] = timeStr.split(':').map((v) => parseInt(v, 10) || 0);
+      const rawDate = meeting.date.includes('T') ? meeting.date.split('T')[0] : meeting.date;
+      const [y, mon, d] = rawDate.split('-').map((v) => parseInt(v, 10));
+      const meetingDate = new Date(y, (mon || 1) - 1, d || 1, h, m, 0, 0);
+      return meetingDate.getTime() < nowMs;
+    } catch {
+      return false;
+    }
+  }, [meeting.date, meeting.time, meeting.status, nowMs]);
+
   // Lista de líderes e presentes
   const allOccupiedLeaders = useMemo(() => {
     return getCouncilPotentialAttendees(stakeId);
   }, [stakeId]);
 
   const presentLeaders = useMemo(() => {
-    if (!meeting.attendeeMemberIds || meeting.attendeeMemberIds.length === 0) return [];
-    return allOccupiedLeaders.filter((l) => meeting.attendeeMemberIds?.includes(l.memberId));
-  }, [allOccupiedLeaders, meeting.attendeeMemberIds]);
+    if (!attendeeIds || attendeeIds.length === 0) return [];
+    return allOccupiedLeaders.filter((l) => attendeeIds.includes(l.memberId));
+  }, [allOccupiedLeaders, attendeeIds]);
 
   const handleToggleFocus = (sectionId: string) => {
     setActiveSectionId((prev) => (prev === sectionId ? null : sectionId));
+  };
+
+  const handleStartEditAttendance = () => {
+    setDraftAttendeeIds([...attendeeIds]);
+    setIsEditingAttendance(true);
+  };
+
+  const handleToggleDraftAttendee = (memberId: string) => {
+    setDraftAttendeeIds((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
+    );
+  };
+
+  const handleCancelEditAttendance = () => {
+    setIsEditingAttendance(false);
+  };
+
+  const handleSaveAttendance = () => {
+    setIsSavingAttendance(true);
+    try {
+      const updated = updateStakeCouncilMeeting(stakeId, meeting.id, {
+        attendeeMemberIds: draftAttendeeIds,
+      });
+      setAttendeeIds(updated.attendeeMemberIds ? [...updated.attendeeMemberIds] : []);
+      setIsEditingAttendance(false);
+      onMeetingUpdated?.(updated);
+      toast.success('Presença de líderes atualizada com sucesso!');
+    } catch {
+      toast.error('Erro ao salvar presença de líderes.');
+    } finally {
+      setIsSavingAttendance(false);
+    }
   };
 
   // Copiar somente desobrigações
@@ -286,127 +355,6 @@ export function CouncilMeetingInteractiveMinute({
       }
     } catch {
       toast.error('Erro ao copiar apoios.');
-    }
-  };
-
-  // Copiar anúncios da estaca
-  const handleCopyAnnouncements = async () => {
-    if (!meeting.announcements || meeting.announcements.length === 0) return;
-    const lines: string[] = [];
-    lines.push(`📢 *ANÚNCIOS DA ESTACA*`);
-    lines.push(`📅 Data: ${formattedDate}`);
-    lines.push('');
-    meeting.announcements.forEach((a, i) => lines.push(`${i + 1}. ${a}`));
-    try {
-      const success = await copyToClipboard(lines.join('\n'));
-      if (success) toast.success('Anúncios copiados com sucesso!');
-    } catch {
-      toast.error('Erro ao copiar anúncios.');
-    }
-  };
-
-  // Copiar assuntos tratados
-  const handleCopyTopics = async () => {
-    if (!meeting.minuteTopics || meeting.minuteTopics.length === 0) return;
-    const lines: string[] = [];
-    lines.push(`📝 *ASSUNTOS TRATADOS*`);
-    lines.push(`📅 Data: ${formattedDate}`);
-    lines.push('');
-    meeting.minuteTopics.forEach((t, i) => {
-      lines.push(`*${i + 1}. ${t.title}*`);
-      if (t.discussion) lines.push(t.discussion);
-      lines.push('');
-    });
-    try {
-      const success = await copyToClipboard(lines.join('\n').trim());
-      if (success) toast.success('Assuntos tratados copiados com sucesso!');
-    } catch {
-      toast.error('Erro ao copiar assuntos.');
-    }
-  };
-
-  // Copiar presidência e direção
-  const handleCopyPresiding = async () => {
-    const lines: string[] = [];
-    lines.push(`👔 *PRESIDÊNCIA & DIREÇÃO*`);
-    lines.push(`📅 Data: ${formattedDate} às ${meeting.time || '06:30'}`);
-    lines.push(`📍 Formato: ${meeting.meetingFormat === 'in_person' ? 'Presencial' : 'Online'}`);
-    if (meeting.onlineUrl) lines.push(`🔗 Link: ${meeting.onlineUrl}`);
-    if (meeting.presidedBy) lines.push(`*Presidida por:* ${meeting.presidedBy}`);
-    if (meeting.conductedBy) lines.push(`*Dirigida por:* ${meeting.conductedBy}`);
-    try {
-      const success = await copyToClipboard(lines.join('\n'));
-      if (success) toast.success('Informações de presidência copiadas!');
-    } catch {
-      toast.error('Erro ao copiar presidência.');
-    }
-  };
-
-  // Copiar oração de abertura
-  const handleCopyOpeningPrayer = async () => {
-    if (!meeting.firstPrayer) return;
-    try {
-      const success = await copyToClipboard(`🙏 *Oração de Abertura:* ${meeting.firstPrayer}`);
-      if (success) toast.success('Oração de abertura copiada!');
-    } catch {
-      toast.error('Erro ao copiar oração.');
-    }
-  };
-
-  // Copiar mensagem espiritual
-  const handleCopySpiritualMessage = async () => {
-    const lines: string[] = [];
-    lines.push(`📖 *ENSINAMENTO DOUTRINÁRIO*`);
-    if (meeting.spiritualMessageSpeaker) {
-      lines.push(`*Ensinamento por:* ${meeting.spiritualMessageSpeaker}`);
-    }
-    if (meeting.spiritualMessage) {
-      lines.push('');
-      lines.push(meeting.spiritualMessage);
-    }
-    try {
-      const success = await copyToClipboard(lines.join('\n'));
-      if (success) toast.success('Ensinamento doutrinário copiado!');
-    } catch {
-      toast.error('Erro ao copiar ensinamento.');
-    }
-  };
-
-  // Copiar frequência
-  const handleCopyAttendance = async () => {
-    if (presentLeaders.length === 0) return;
-    const lines: string[] = [];
-    lines.push(`👥 *PRESENÇA DE LÍDERES (${presentLeaders.length} presentes)*`);
-    lines.push(`📅 Data: ${formattedDate}`);
-    lines.push('');
-    presentLeaders.forEach((l) => lines.push(`• ${l.name} (${l.callingTitle})`));
-    try {
-      const success = await copyToClipboard(lines.join('\n'));
-      if (success) toast.success('Frequência de líderes copiada!');
-    } catch {
-      toast.error('Erro ao copiar frequência.');
-    }
-  };
-
-  // Copiar oração de encerramento
-  const handleCopyClosingPrayer = async () => {
-    if (!meeting.closingPrayer) return;
-    try {
-      const success = await copyToClipboard(`🙏 *Oração de Encerramento:* ${meeting.closingPrayer}`);
-      if (success) toast.success('Oração de encerramento copiada!');
-    } catch {
-      toast.error('Erro ao copiar oração.');
-    }
-  };
-
-  // Copiar notas gerais
-  const handleCopyNotes = async () => {
-    if (!meeting.notes) return;
-    try {
-      const success = await copyToClipboard(`📝 *NOTAS GERAIS:*\n${meeting.notes}`);
-      if (success) toast.success('Notas copiadas com sucesso!');
-    } catch {
-      toast.error('Erro ao copiar notas.');
     }
   };
 
@@ -523,7 +471,7 @@ export function CouncilMeetingInteractiveMinute({
   const hasTopics = Boolean(meeting.minuteTopics && meeting.minuteTopics.length > 0);
   const stepTopics = hasTopics ? ++stepCounter : null;
 
-  const hasAttendance = presentLeaders.length > 0;
+  const hasAttendance = presentLeaders.length > 0 || (canManage && allOccupiedLeaders.length > 0);
   const stepAttendance = hasAttendance ? ++stepCounter : null;
 
   const hasClosing = Boolean(meeting.closingPrayer);
@@ -540,32 +488,21 @@ export function CouncilMeetingInteractiveMinute({
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0">
             {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-2 -ml-1 -mt-0.5 rounded-xl text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0 cursor-pointer"
-                title="Voltar"
-                aria-label="Voltar"
-              >
-                <MaterialSymbol name="arrow_back" size={22} />
-              </button>
+              <BackButton onClick={onClose} className="-ml-1 -mt-1" />
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-xl sm:text-2xl font-extrabold text-on-surface tracking-tight">
                   Ata do Sumo Conselho
                 </h1>
-                {meeting.status !== 'scheduled' && (
-                  <span
-                    className={cn(
-                      'text-xs font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider',
-                      meeting.status === 'completed'
-                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20'
-                        : 'bg-error/10 text-error border border-error/20'
-                    )}
-                  >
-                    {meeting.status === 'completed' ? 'Concluída' : 'Cancelada'}
-                  </span>
+                {meeting.status === 'completed' ? (
+                  <StatusChip label="Concluída" variant="success" />
+                ) : meeting.status === 'canceled' ? (
+                  <StatusChip label="Cancelada" variant="error" />
+                ) : isPastScheduled ? (
+                  <StatusChip label="Data transcorrida" variant="warning" />
+                ) : (
+                  <StatusChip label="Agendada" variant="info" />
                 )}
               </div>
               <p className="text-xs sm:text-sm text-on-surface-variant mt-0.5 font-medium">
@@ -577,21 +514,28 @@ export function CouncilMeetingInteractiveMinute({
         </div>
 
         {/* Toolbar de Ações - Otimizada para Mobile First */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-outline-variant/20">
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-outline-variant/20">
           {/* Alternar Modo de Leitura: Completo vs Simplificado */}
           <button
             type="button"
             onClick={() => setReadingModeSimplified((prev) => !prev)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-all cursor-pointer select-none active:scale-95',
+              'inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm transition-all cursor-pointer select-none active:scale-95',
               readingModeSimplified
-                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40 shadow-2xs'
-                : 'bg-surface-container-low text-on-surface border-outline-variant/60 hover:bg-surface-container-high'
+                ? 'bg-warning-container text-on-warning-container border-warning-border font-bold shadow-2xs'
+                : 'bg-surface-container-low text-on-surface border-outline-variant/60 hover:bg-surface-container-high font-medium'
             )}
-            title="Alterna entre Guia Completo e Leitura Simplificada"
+            title="Alterna entre Guia Completo e Modo Simplificado"
           >
-            <MaterialSymbol name={readingModeSimplified ? 'short_text' : 'menu_book'} size={18} />
-            <span>{readingModeSimplified ? 'Modo Simplificado' : 'Guia Completo'}</span>
+            <MaterialSymbol
+              name="short_text"
+              size={18}
+              className={readingModeSimplified ? 'text-on-warning-container' : 'text-on-surface-variant'}
+            />
+            <span>Modo Simplificado</span>
+            {readingModeSimplified && (
+              <span className="w-2 h-2 rounded-full bg-on-warning-container" />
+            )}
           </button>
 
           {/* Alternar Modo Púlpito */}
@@ -599,7 +543,7 @@ export function CouncilMeetingInteractiveMinute({
             type="button"
             onClick={() => setIsPulpitMode((prev) => !prev)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-all cursor-pointer select-none active:scale-95',
+              'inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-all cursor-pointer select-none active:scale-95',
               isPulpitMode
                 ? 'bg-primary text-on-primary border-primary shadow-xs'
                 : 'bg-surface-container-low text-on-surface border-outline-variant/60 hover:bg-surface-container-high'
@@ -614,7 +558,7 @@ export function CouncilMeetingInteractiveMinute({
           <button
             type="button"
             onClick={handleCopyMinute}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low text-on-surface hover:bg-surface-container-high text-xs sm:text-sm font-semibold transition-all cursor-pointer select-none active:scale-95"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low text-on-surface hover:bg-surface-container-high text-xs sm:text-sm font-semibold transition-all cursor-pointer select-none active:scale-95"
             title="Copiar texto da ata para WhatsApp"
           >
             <MaterialSymbol name="content_copy" size={18} />
@@ -626,22 +570,10 @@ export function CouncilMeetingInteractiveMinute({
             <button
               type="button"
               onClick={onEdit}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-primary text-on-primary hover:bg-primary-hover text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer select-none active:scale-95"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary hover:bg-primary-hover text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer select-none active:scale-95"
             >
               <MaterialSymbol name="edit" size={18} />
               <span>Editar Ata</span>
-            </button>
-          )}
-
-          {/* Concluir Reunião */}
-          {canManage && meeting.status === 'scheduled' && onCompleteMeeting && (
-            <button
-              type="button"
-              onClick={onCompleteMeeting}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer select-none active:scale-95 ml-auto sm:ml-0"
-            >
-              <MaterialSymbol name="check_circle" size={18} />
-              <span>Concluir</span>
             </button>
           )}
         </div>
@@ -649,9 +581,9 @@ export function CouncilMeetingInteractiveMinute({
 
       {/* Banner de Transmissão Online (se houver link) */}
       {meeting.meetingFormat === 'online' && meeting.onlineUrl && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-primary/10 border border-primary/20 rounded-2xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-info-container/70 border border-info-border rounded-2xl">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-primary/20 text-primary flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
               <MaterialSymbol name="videocam" size={20} />
             </div>
             <div className="min-w-0">
@@ -673,11 +605,24 @@ export function CouncilMeetingInteractiveMinute({
             href={meeting.onlineUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-bold text-xs rounded-xl hover:bg-primary-hover transition-colors shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 bg-primary text-on-primary font-bold text-xs sm:text-sm rounded-xl hover:bg-primary-hover transition-colors shrink-0"
           >
             <MaterialSymbol name="open_in_new" size={16} />
             <span>Acessar Sala Virtual</span>
           </a>
+        </div>
+      )}
+
+      {activeSectionId && (
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-info-container text-on-info-container border border-info-border text-xs font-semibold">
+          <span>Modo de foco ativo em uma etapa da ata.</span>
+          <button
+            type="button"
+            onClick={() => setActiveSectionId(null)}
+            className="underline font-bold cursor-pointer min-h-[36px] px-2"
+          >
+            Mostrar todas
+          </button>
         </div>
       )}
 
@@ -695,8 +640,6 @@ export function CouncilMeetingInteractiveMinute({
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
             isPulpitMode={isPulpitMode}
-            onCopy={handleCopyPresiding}
-            copyTooltip="Copiar dados da presidência e direção"
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {meeting.presidedBy && (
@@ -733,8 +676,6 @@ export function CouncilMeetingInteractiveMinute({
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
             isPulpitMode={isPulpitMode}
-            onCopy={handleCopyOpeningPrayer}
-            copyTooltip="Copiar oração de abertura"
           >
             <div className="flex items-center gap-2">
               <span className="text-on-surface-variant text-xs font-semibold">Oração de Abertura:</span>
@@ -755,8 +696,6 @@ export function CouncilMeetingInteractiveMinute({
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
             isPulpitMode={isPulpitMode}
-            onCopy={handleCopySpiritualMessage}
-            copyTooltip="Copiar ensinamento doutrinário"
           >
             <div className="space-y-2">
               {meeting.spiritualMessageSpeaker && (
@@ -798,7 +737,7 @@ export function CouncilMeetingInteractiveMinute({
             <div className="space-y-4">
               {/* Observação prévia antes do conteúdo */}
               {meeting.releasesNote && (
-                <div className="p-3 rounded-xl bg-amber-500/10 border-l-4 border-amber-500 text-on-surface text-xs sm:text-sm">
+                <div className="p-3 rounded-xl bg-warning-container/65 border-l-4 border-warning-border text-on-warning-container text-xs sm:text-sm">
                   <FormattedTextView text={meeting.releasesNote} isPulpitMode={isPulpitMode} />
                 </div>
               )}
@@ -813,7 +752,7 @@ export function CouncilMeetingInteractiveMinute({
                       className="p-3 rounded-xl bg-surface-container-low/40 border border-outline-variant/30 space-y-1"
                     >
                       <div className="flex items-start gap-2">
-                        <span className="text-amber-600 font-bold shrink-0 mt-0.5">•</span>
+                        <span className="text-on-warning-container font-bold shrink-0 mt-0.5">•</span>
                         <div className="flex-1 min-w-0">
                           {readingModeSimplified ? (
                             <div className={cn('text-on-surface', isPulpitMode ? 'text-lg font-bold' : 'text-sm font-semibold')}>
@@ -829,11 +768,11 @@ export function CouncilMeetingInteractiveMinute({
                           )}
 
                           {ann && (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-md mt-1">
-                              <MaterialSymbol name="campaign" size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                            <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-on-warning-container bg-warning-container border border-warning-border px-2.5 py-0.5 rounded-md mt-1.5 shadow-2xs">
+                              <MaterialSymbol name="campaign" size={14} className="text-on-warning-container shrink-0" />
                               <span>
                                 {ann.prefix}
-                                <strong>{ann.body}</strong>
+                                <strong className="font-bold text-on-warning-container">{ann.body}</strong>
                               </span>
                             </span>
                           )}
@@ -848,7 +787,7 @@ export function CouncilMeetingInteractiveMinute({
               {!readingModeSimplified && (
                 <div
                   className={cn(
-                    'p-3.5 rounded-r-xl border-l-4 border-amber-500 bg-amber-500/10 text-on-surface italic leading-relaxed shadow-xs',
+                    'p-3.5 rounded-r-xl border-l-4 border-warning-border bg-warning-container/65 text-on-warning-container italic leading-relaxed shadow-xs',
                     isPulpitMode ? 'text-base sm:text-lg font-bold' : 'text-xs sm:text-sm font-medium'
                   )}
                 >
@@ -916,11 +855,11 @@ export function CouncilMeetingInteractiveMinute({
 
                             {/* Unidades que devem anunciar */}
                             {ann && (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-md">
-                                <MaterialSymbol name="campaign" size={14} className="shrink-0" />
+                              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-on-warning-container bg-warning-container border border-warning-border px-2.5 py-0.5 rounded-md mt-1 shadow-2xs">
+                                <MaterialSymbol name="campaign" size={14} className="shrink-0 text-on-warning-container" />
                                 <span>
                                   {ann.prefix}
-                                  <strong>{ann.body}</strong>
+                                  <strong className="font-bold text-on-warning-container">{ann.body}</strong>
                                 </span>
                               </span>
                             )}
@@ -957,8 +896,6 @@ export function CouncilMeetingInteractiveMinute({
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
             isPulpitMode={isPulpitMode}
-            onCopy={handleCopyAnnouncements}
-            copyTooltip="Copiar anúncios da estaca"
           >
             <div className="space-y-3">
               {meeting.announcements!.length === 1 ? (
@@ -992,8 +929,6 @@ export function CouncilMeetingInteractiveMinute({
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
             isPulpitMode={isPulpitMode}
-            onCopy={handleCopyTopics}
-            copyTooltip="Copiar assuntos tratados"
           >
             <div className="space-y-3">
               {meeting.minuteTopics!.map((topic, idx) => (
@@ -1031,37 +966,163 @@ export function CouncilMeetingInteractiveMinute({
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
             isPulpitMode={isPulpitMode}
-            onCopy={handleCopyAttendance}
-            copyTooltip="Copiar frequência de líderes"
+            headerActions={
+              canManage && !isEditingAttendance ? (
+                <button
+                  type="button"
+                  id="btn-editar-presenca-lideres"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleStartEditAttendance();
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold bg-info-container text-on-info-container border border-info-border hover:bg-primary hover:text-on-primary transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  title="Editar presença de líderes sem sair da visualização da ata"
+                >
+                  <MaterialSymbol name="edit" size={15} />
+                  <span>Editar presença</span>
+                </button>
+              ) : undefined
+            }
           >
-            <div className="space-y-3">
-              <span className="text-xs text-on-surface-variant font-medium block">
-                {presentLeaders.length} de {allOccupiedLeaders.length} líderes com chamados ocupados presentes na reunião:
-              </span>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {presentLeaders.map((leader) => (
-                  <div
-                    key={leader.memberId}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low/50 border border-outline-variant/30"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <span className={cn('text-on-surface block truncate font-bold', isPulpitMode ? 'text-base' : 'text-xs sm:text-sm')}>
-                        {leader.name}
-                      </span>
-                      <span className="text-[11px] text-on-surface-variant block truncate">
-                        {leader.callingTitle}
-                        {leader.unitName ? ` · ${leader.unitName}` : ''}
-                      </span>
-                    </div>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-bold text-xs shrink-0 flex items-center gap-1">
-                      <MaterialSymbol name="check_circle" size={16} />
-                      <span className="hidden sm:inline">Presente</span>
-                    </span>
+            {isEditingAttendance ? (
+              <div className="space-y-3" id="panel-editar-presenca-lideres">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-xs text-on-surface-variant font-medium">
+                    {draftAttendeeIds.length} de {allOccupiedLeaders.length} líderes selecionados como presentes:
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDraftAttendeeIds(allOccupiedLeaders.map((l) => l.memberId));
+                      }}
+                      className="text-xs font-bold text-primary hover:underline min-h-[36px] px-2 cursor-pointer"
+                    >
+                      Marcar todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDraftAttendeeIds([]);
+                      }}
+                      className="text-xs font-semibold text-on-surface-variant hover:text-on-surface min-h-[36px] px-2 cursor-pointer"
+                    >
+                      Limpar
+                    </button>
                   </div>
-                ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {allOccupiedLeaders.map((leader) => {
+                    const isSelected = draftAttendeeIds.includes(leader.memberId);
+                    return (
+                      <button
+                        key={leader.memberId}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleDraftAttendee(leader.memberId);
+                        }}
+                        className={cn(
+                          'flex items-center justify-between p-2.5 min-h-[52px] rounded-xl border text-left transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                          isSelected
+                            ? 'bg-success-container/55 border-success-border'
+                            : 'bg-surface border-outline-variant/50 hover:bg-surface-container-low/50'
+                        )}
+                      >
+                        <div className="min-w-0 pr-2">
+                          <span className="text-on-surface block truncate font-bold text-xs sm:text-sm">
+                            {leader.name}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant block truncate">
+                            {leader.callingTitle}
+                            {leader.unitName ? ` · ${leader.unitName}` : ''}
+                          </span>
+                        </div>
+                        <span
+                          className={cn(
+                            'font-bold text-xs shrink-0 flex items-center gap-1',
+                            isSelected ? 'text-on-success-container' : 'text-on-surface-variant'
+                          )}
+                        >
+                          <MaterialSymbol
+                            name={isSelected ? 'check_circle' : 'radio_button_unchecked'}
+                            size={18}
+                          />
+                          <span className="hidden sm:inline">
+                            {isSelected ? 'Presente' : 'Ausente'}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-3 border-t border-outline-variant/25">
+                  <SecondaryButton
+                    type="button"
+                    className="min-h-[44px]"
+                    disabled={isSavingAttendance}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCancelEditAttendance();
+                    }}
+                  >
+                    Cancelar
+                  </SecondaryButton>
+                  <PrimaryButton
+                    type="button"
+                    id="btn-salvar-presenca-lideres"
+                    className="min-h-[44px]"
+                    isLoading={isSavingAttendance}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSaveAttendance();
+                    }}
+                  >
+                    Salvar presença
+                  </PrimaryButton>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="space-y-3">
+                <span className="text-xs text-on-surface-variant font-medium block">
+                  {presentLeaders.length} de {allOccupiedLeaders.length} líderes com chamados ocupados presentes na reunião:
+                </span>
+
+                {presentLeaders.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {presentLeaders.map((leader) => (
+                      <div
+                        key={leader.memberId}
+                        className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low/50 border border-outline-variant/30"
+                      >
+                        <div className="min-w-0 pr-2">
+                          <span className={cn('text-on-surface block truncate font-bold', isPulpitMode ? 'text-base' : 'text-xs sm:text-sm')}>
+                            {leader.name}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant block truncate">
+                            {leader.callingTitle}
+                            {leader.unitName ? ` · ${leader.unitName}` : ''}
+                          </span>
+                        </div>
+                        <span className="text-on-success-container font-bold text-xs shrink-0 flex items-center gap-1">
+                          <MaterialSymbol name="check_circle" size={16} />
+                          <span className="hidden sm:inline">Presente</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-on-surface-variant">
+                    Nenhum líder marcado como presente ainda. Clique em Editar presença para registrar.
+                  </p>
+                )}
+              </div>
+            )}
           </SectionCard>
         )}
 
@@ -1075,8 +1136,6 @@ export function CouncilMeetingInteractiveMinute({
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
             isPulpitMode={isPulpitMode}
-            onCopy={handleCopyClosingPrayer}
-            copyTooltip="Copiar oração de encerramento"
           >
             <div className="flex items-center gap-2">
               <span className="text-on-surface-variant text-xs font-semibold">
@@ -1099,13 +1158,36 @@ export function CouncilMeetingInteractiveMinute({
             activeSectionId={activeSectionId}
             onToggleFocus={handleToggleFocus}
             isPulpitMode={isPulpitMode}
-            onCopy={handleCopyNotes}
-            copyTooltip="Copiar notas gerais"
           >
             <FormattedTextView text={meeting.notes} isPulpitMode={isPulpitMode} />
           </SectionCard>
         )}
       </div>
+
+      {/* Ações de encerramento do ciclo de vida da reunião */}
+      {canManage && meeting.status === 'scheduled' && (onCompleteMeeting || onCancelMeeting) && (
+        <div className="pt-4 border-t border-outline-variant/30 flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5">
+          {onCancelMeeting && (
+            <SecondaryButton
+              type="button"
+              onClick={onCancelMeeting}
+              className="min-h-[44px] w-full sm:w-auto justify-center text-error border-error-border hover:bg-error-container/50"
+            >
+              Cancelar reunião
+            </SecondaryButton>
+          )}
+          {onCompleteMeeting && (
+            <PrimaryButton
+              type="button"
+              iconLeft="task_alt"
+              onClick={onCompleteMeeting}
+              className="min-h-[44px] w-full sm:w-auto justify-center"
+            >
+              Finalizar e arquivar ata
+            </PrimaryButton>
+          )}
+        </div>
+      )}
     </div>
   );
 }

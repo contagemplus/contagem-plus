@@ -79,12 +79,20 @@ export interface PdfMetricCardProps {
   subtext?: string;
   isLast?: boolean;
   highlight?: boolean;
+  accentColor?: string;
 }
 
-export const PdfMetricCard = ({ label, value, subtext, isLast, highlight }: PdfMetricCardProps) => (
-  <View style={[styles.card, isLast ? styles.lastCard : undefined, highlight ? { borderLeftWidth: 2.5, borderLeftColor: theme.colors.primary } : undefined]}>
+export const PdfMetricCard = ({
+  label,
+  value,
+  subtext,
+  isLast,
+  highlight,
+  accentColor = theme.colors.primary,
+}: PdfMetricCardProps) => (
+  <View style={[styles.card, isLast ? styles.lastCard : undefined, highlight ? { borderLeftWidth: 2.5, borderLeftColor: accentColor } : undefined]}>
     <Text style={styles.label}>{label}</Text>
-    <Text style={[styles.value, highlight ? { color: theme.colors.primary } : undefined]}>{value}</Text>
+    <Text style={[styles.value, highlight ? { color: accentColor } : undefined]}>{value}</Text>
     {Boolean(subtext) && <Text style={styles.subtext}>{subtext}</Text>}
   </View>
 );
@@ -96,14 +104,20 @@ export interface StatStripItem {
   highlight?: boolean;
 }
 
-export const PdfStatStrip = ({ items }: { items: StatStripItem[] }) => (
+export const PdfStatStrip = ({
+  items,
+  accentColor = theme.colors.primary,
+}: {
+  items: StatStripItem[];
+  accentColor?: string;
+}) => (
   <View style={styles.stripContainer}>
     {items.map((item, idx) => {
       const isLast = idx === items.length - 1;
       return (
         <View key={idx} style={[styles.stripItem, isLast ? styles.stripItemLast : undefined]}>
           <Text style={styles.stripLabel}>{item.label}</Text>
-          <Text style={[styles.stripValue, item.highlight ? { color: theme.colors.primary } : undefined]}>
+          <Text style={[styles.stripValue, item.highlight ? { color: accentColor } : undefined]}>
             {item.value}
           </Text>
           {Boolean(item.subtext) && <Text style={styles.stripSubtext}>{item.subtext}</Text>}

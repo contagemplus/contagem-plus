@@ -368,3 +368,117 @@ export function saveUnitConference(
 export function deleteUnitConference(id: string, store = db): void {
   store.deleteUnitConference(id);
 }
+
+function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseLocalIsoDate(dateIso: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateIso || '').trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(year, month - 1, day);
+  if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+    return null;
+  }
+  return dt;
+}
+
+/**
+ * Valida se uma data ISO (`YYYY-MM-DD`) corresponde a um domingo válido no calendário local.
+ */
+export function isSundayIsoDate(dateIso: string): boolean {
+  const dt = parseLocalIsoDate(dateIso);
+  return Boolean(dt && dt.getDay() === 0);
+}
+
+/**
+ * Retorna o rótulo canônico ("Conferência da Ala" ou "Conferência do Ramo").
+ */
+export function getUnitConferenceLabel(unitName?: string, unitType?: string): string {
+  if (unitType?.toLowerCase() === 'ramo' || unitName?.toLowerCase().includes('ramo')) {
+    return 'Conferência do Ramo';
+  }
+  return 'Conferência da Ala';
+}
+
+/**
+ * Classifica a data da conferência em relação à data de referência (hoje local por padrão).
+ */
+export function getUnitConferenceDateStatus(
+  dateIso: string,
+  referenceDateIso = getLocalTodayIso()
+): 'past' | 'today' | 'upcoming' {
+  if (dateIso === referenceDateIso) return 'today';
+  return dateIso < referenceDateIso ? 'past' : 'upcoming';
+}
+
+/**
+ * Lista todas as conferências cadastradas para uma unidade específica, em ordem cronológica.
+ */
+export function getUnitConferencesForUnit(
+  unitId: string,
+  store = db
+): UnitConferenceDetails[] {
+  if (!unitId) return [];
+  const unit = store.getUnit(unitId);
+  const stakeId = unit?.stakeId || 's1';
+
+  return store
+    .getUnitConferences(stakeId)
+    .filter((c) => c.unitId === unitId)
+    .slice()
+    .sort((a, b) => {
+      const dateCmp = (a.date || '').localeCompare(b.date || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.time || '').localeCompare(b.time || '');
+    })
+    .map((c) => getUnitConferenceDetails(c, store));
+}
+
+/**
+ * Retorna os detalhes da conferência da unidade caso exista na data exata (`YYYY-MM-DD`).
+ */
+export function getUnitConferenceForDate(
+  unitId: string,
+  dateIso: string,
+  store = db
+): UnitConferenceDetails | null {
+  if (!unitId || !dateIso) return null;
+  const list = getUnitConferencesForUnit(unitId, store);
+  return list.find((item) => item.conference.date === dateIso) || null;
+}
+
+/**
+ * Retorna a próxima conferência agendada para a unidade a partir da data de referência
+ * (opcionalmente limitada a `maxDaysAhead` dias à frente).
+ */
+export function getUpcomingUnitConference(
+  unitId: string,
+  referenceDateIso = getLocalTodayIso(),
+  maxDaysAhead?: number,
+  store = db
+): UnitConferenceDetails | null {
+  const refDate = parseLocalIsoDate(referenceDateIso);
+  const list = getUnitConferencesForUnit(unitId, store).filter(
+    (item) => item.conference.date >= referenceDateIso
+  );
+
+  if (list.length === 0) return null;
+  const next = list[0];
+
+  if (typeof maxDaysAhead === 'number' && refDate) {
+    const nextDate = parseLocalIsoDate(next.conference.date);
+    if (!nextDate) return null;
+    const diffDays = Math.round((nextDate.getTime() - refDate.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays > maxDaysAhead) return null;
+  }
+
+  return next;
+}

@@ -2,6 +2,7 @@ import { Member, StakeAssignment, StakeAssignmentStatus, StakeOrganization, Unit
 import { db } from '../storage';
 import { listStakeOrganizations, requireActiveStake, requireStakeOrganization } from './stake-organizations';
 import { requireMemberForStake } from './stake-callings';
+import { formatLocalDate } from '../utils/local-date';
 
 export type StakeAssignmentStore = Pick<
   typeof db,
@@ -157,7 +158,7 @@ export function createStakeAssignment(
 
   const now = new Date().toISOString();
   const assignmentId = `sa_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-  const startDate = input.startDate?.trim() || now.slice(0, 10);
+  const startDate = input.startDate?.trim() || formatLocalDate(new Date());
 
   const assignment: StakeAssignment = {
     id: assignmentId,
@@ -250,7 +251,7 @@ export function completeStakeAssignment(
     return current;
   }
 
-  const endDate = options.endDate?.trim() || new Date().toISOString().slice(0, 10);
+  const endDate = options.endDate?.trim() || formatLocalDate(new Date());
   const updatedNotes = options.notes?.trim()
     ? current.notes
       ? `${current.notes}\n${options.notes.trim()}`

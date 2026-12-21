@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   AppBottomSheet,
   Input,
@@ -17,6 +18,7 @@ import {
 
 export function GestaoCreateUnitAction() {
   const { stake } = useStakeScope();
+  const router = useRouter();
   const [isCreating, setIsCreating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [name, setName] = useState('');
@@ -44,7 +46,7 @@ export function GestaoCreateUnitAction() {
       });
       setIsCreating(false);
       toast.success('Unidade vinculada à Estaca.');
-      window.location.assign('/estaca/gestao/unidades/' + encodeURIComponent(unit.id));
+      router.push('/estaca/gestao/unidades/' + encodeURIComponent(unit.id));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Não foi possível adicionar a unidade.');
     } finally {

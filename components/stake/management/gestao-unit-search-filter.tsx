@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Card, FilterChip, Input, MaterialSymbol } from '@/components/design-system';
+import { Card, FilterChip, Input, MaterialSymbol, RouteLoadingView } from '@/components/design-system';
 import { useStakeScope } from './stake-scope-provider';
 import { ManagedUnitList } from './managed-unit-list';
 import { listManagedUnits } from '@/lib/services/stake-management';
@@ -43,7 +43,7 @@ export function GestaoUnitSearchFilter() {
       {mounted ? (
         <ManagedUnitList units={units} status={status} />
       ) : (
-        <p className="text-sm text-on-surface-variant">Carregando unidades...</p>
+        <RouteLoadingView title="Carregando unidades..." variant="list" />
       )}
     </>
   );

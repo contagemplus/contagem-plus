@@ -62,4 +62,35 @@ describe('Integração de Estado (LocalStorageDB PubSub)', () => {
       unsubscribe();
     }
   });
+
+  test('Operações de leitura com seed/limpeza (getUnitCallings, getStakeLeadershipCallings, getMembers, getMember) não devem disparar listeners durante renderização', () => {
+    let callCount = 0;
+    const unsubscribe = db.subscribe(() => {
+      callCount++;
+    });
+
+    try {
+      const unitCallings = db.getUnitCallings('unit-seed-test');
+      assert.ok(unitCallings.length > 0, 'Deve semear chamados padrão da unidade');
+
+      const stakeCallings = db.getStakeLeadershipCallings('stake-seed-test');
+      assert.ok(stakeCallings.length > 0, 'Deve semear chamados padrão da estaca');
+
+      const members = db.getMembers('unit-1');
+      assert.ok(Array.isArray(members));
+      if (members.length > 0) {
+        db.getMember(members[0].id);
+      } else {
+        db.getMember('non-existent-id');
+      }
+
+      assert.strictEqual(
+        callCount,
+        0,
+        'Leituras em renderização não podem acionar db.subscribe síncrono'
+      );
+    } finally {
+      unsubscribe();
+    }
+  });
 });

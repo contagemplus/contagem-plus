@@ -2,6 +2,7 @@
 import './globals.css';
 import { AuthProvider } from '@/components/auth-provider';
 import { Toaster } from '@/components/design-system/Toast';
+import { HorizontalDragScrollProvider } from '@/components/design-system/HorizontalDragScrollProvider';
 
 export default function RootLayout({
   children,
@@ -13,8 +14,10 @@ export default function RootLayout({
       <head>
         <title>Contagem+</title>
         <meta name="description" content="Sistema de gestão de frequência" />
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, interactive-widget=overlays-content" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-visual" />
+        <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="Contagem+" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link rel="alternate icon" href="/favicon.ico" />
@@ -22,6 +25,7 @@ export default function RootLayout({
         <link rel="manifest" href="/manifest.json" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet" />
         <script
           dangerouslySetInnerHTML={{
@@ -65,6 +69,7 @@ export default function RootLayout({
       </head>
       <body suppressHydrationWarning className="font-sans text-on-background bg-background antialiased selection:bg-primary selection:text-on-primary">
         <AuthProvider>
+          <HorizontalDragScrollProvider />
           {children}
           <Toaster />
         </AuthProvider>

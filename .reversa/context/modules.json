@@ -1,0 +1,535 @@
+{
+  "generated_at": "2026-12-15T19:45:00Z",
+  "modules": [
+    {
+      "name": "auth-e-acesso",
+      "path": "lib/auth",
+      "purpose": "Autenticação local, controle de acesso granular por papel/card/escopo e alternância entre Estaca e Unidade.",
+      "primary_files": [
+        "lib/auth/permissions.ts",
+        "lib/services/access-switching.ts",
+        "lib/services/account-permissions.ts",
+        "components/auth-provider.tsx",
+        "app/login/page.tsx"
+      ],
+      "functions": [
+        { "name": "Policies.canManageUnit", "file": "lib/auth/permissions.ts", "params": ["user?: User | null", "targetUnitId?: string"], "returns": "boolean", "confidence": "confirmed" },
+        { "name": "getEffectivePermissionsForUser", "file": "lib/services/account-permissions.ts", "params": ["user: User | null"], "returns": "UserAccountPermissions", "confidence": "confirmed" },
+        { "name": "switchActiveUnit", "file": "lib/services/access-switching.ts", "params": ["stakeUser: User", "unitId: string"], "returns": "User", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "User",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "username", "type": "string", "required": true },
+            { "name": "role", "type": "'unidade' | 'estaca'", "required": true },
+            { "name": "unitId", "type": "string", "required": false },
+            { "name": "stakeId", "type": "string", "required": false }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "UserAccountPermissions",
+          "fields": [
+            { "name": "accessMode", "type": "'geral' | 'restrito'", "required": true },
+            { "name": "modules", "type": "AccountModuleCardPermissions", "required": true },
+            { "name": "unitFullAccess", "type": "boolean", "required": true },
+            { "name": "unitAccessScope", "type": "'full' | 'missionary_coordination'", "required": false }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Contas inativas são removidas automaticamente da sessão em AuthProvider.", "location": "components/auth-provider.tsx:36", "confidence": "confirmed" },
+        { "description": "Usuários com escopo missionary_coordination só acessam rotas permitidas de coordenação missionária.", "location": "lib/services/account-permissions.ts", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos", "gestao-unidades-e-contas"],
+      "algorithms": ["Resolução hierárquica de permissões por área, módulo e card"],
+      "complexity": "medium"
+    },
+    {
+      "name": "persistencia-e-servicos",
+      "path": "lib/storage.ts",
+      "purpose": "Banco local em LocalStorage com cache em memória, migrações incrementais, transações atômicas e OCC.",
+      "primary_files": [
+        "lib/storage.ts",
+        "lib/types.ts",
+        "lib/demo-data.ts",
+        "lib/hooks/useDbSubscribe.ts"
+      ],
+      "functions": [
+        { "name": "beginTransaction", "file": "lib/storage.ts", "params": [], "returns": "void", "confidence": "confirmed" },
+        { "name": "commitTransaction", "file": "lib/storage.ts", "params": [], "returns": "void", "confidence": "confirmed" },
+        { "name": "rollbackTransaction", "file": "lib/storage.ts", "params": [], "returns": "void", "confidence": "confirmed" },
+        { "name": "useDbSubscribe", "file": "lib/hooks/useDbSubscribe.ts", "params": [], "returns": "number", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "DbData",
+          "fields": [
+            { "name": "users", "type": "User[]", "required": true },
+            { "name": "stakes", "type": "Stake[]", "required": true },
+            { "name": "units", "type": "Unit[]", "required": true },
+            { "name": "groups", "type": "UnitGroup[]", "required": true },
+            { "name": "members", "type": "Member[]", "required": true },
+            { "name": "sessions", "type": "AttendanceSession[]", "required": true },
+            { "name": "records", "type": "AttendanceRecord[]", "required": true },
+            { "name": "_version", "type": "number", "required": false }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Persistência principal na chave contagem_plus_data_v3 com incremento de _version e detecção de CONCURRENCY_CONFLICT entre abas.", "location": "lib/storage.ts:62,400-415", "confidence": "confirmed" }
+      ],
+      "dependencies": [],
+      "algorithms": ["Optimistic Concurrency Control via _version", "Deep-clone transactional rollback"],
+      "complexity": "high"
+    },
+    {
+      "name": "frequencia-visitantes-e-rascunhos",
+      "path": "lib/attendance-new-flow.ts",
+      "purpose": "Fluxo de lançamento dominical, validação de datas, grupos vinculados, visitantes e links retroativos.",
+      "primary_files": [
+        "lib/attendance-new-flow.ts",
+        "lib/attendance-save-flow.ts",
+        "lib/attendance-utils.ts",
+        "lib/services/attendance-filter.ts",
+        "lib/services/retroactive-attendance.ts"
+      ],
+      "functions": [
+        { "name": "evaluateNewFrequencyFlow", "file": "lib/attendance-new-flow.ts", "params": ["unitId: string", "targetGroupId?: string | null", "targetDate?: string"], "returns": "NewFrequencyAction", "confidence": "confirmed" },
+        { "name": "validateSave", "file": "lib/attendance-save-flow.ts", "params": ["unitId: string", "selectedDateStr: string", "isEditing: boolean", "sessionId: string | null", "bypassDistant?: boolean", "groupId?: string"], "returns": "SaveValidationResult", "confidence": "confirmed" },
+        { "name": "createRetroactiveLink", "file": "lib/services/retroactive-attendance.ts", "params": ["..."], "returns": "RetroactivePermission", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "AttendanceSession",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "unitId", "type": "string", "required": true },
+            { "name": "groupId", "type": "string", "required": false },
+            { "name": "sessionDate", "type": "string", "required": true },
+            { "name": "visitorsCount", "type": "number", "required": true },
+            { "name": "identifiedVisitorIds", "type": "string[]", "required": false },
+            { "name": "status", "type": "'completed' | 'no_meeting' | 'not_recorded'", "required": false }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "AttendanceRecord",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "sessionId", "type": "string", "required": true },
+            { "name": "memberId", "type": "string", "required": true },
+            { "name": "present", "type": "boolean", "required": true },
+            { "name": "memberNameSnapshot", "type": "string", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Sessões só podem ser salvas em domingos, com unicidade por unitId + sessionDate + groupId e alerta se houver domingos faltantes intermediários.", "location": "lib/attendance-save-flow.ts:65-172", "confidence": "confirmed" },
+        { "description": "No 1º domingo do mês, grupos vinculados participam conjuntamente na reunião principal.", "location": "lib/attendance-utils.ts:34-41", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos", "membros-familias-e-chamados"],
+      "algorithms": ["Resolução de domingo disponível mais próximo", "Detecção de domingos pendentes intermediários"],
+      "complexity": "high"
+    },
+    {
+      "name": "atas-sacramentais",
+      "path": "lib/services/sacramental-minutes.ts",
+      "purpose": "Gestão completa das atas sacramentais da unidade e templates de boas-vindas em chave dedicada do LocalStorage.",
+      "primary_files": [
+        "lib/services/sacramental-minutes.ts",
+        "lib/data/hymns.ts",
+        "app/(app)/unidade/atas/page.tsx",
+        "lib/export/pdf/templates/sacramental-minute-pdf.tsx"
+      ],
+      "functions": [
+        { "name": "SacramentalMinutesService.getAll", "file": "lib/services/sacramental-minutes.ts", "params": ["unitId: string", "groupId?: string | null"], "returns": "SacramentalMeetingRecord[]", "confidence": "confirmed" },
+        { "name": "SacramentalMinutesService.save", "file": "lib/services/sacramental-minutes.ts", "params": ["record: SacramentalMeetingRecord"], "returns": "void", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "SacramentalMeetingRecord",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "unitId", "type": "string", "required": true },
+            { "name": "groupId", "type": "string", "required": false },
+            { "name": "date", "type": "string", "required": true },
+            { "name": "isFastAndTestimony", "type": "boolean", "required": false }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Persistência isolada em contagem_atas_sacramentais e contagem_welcome_templates com evento DOM contagem:sacramental-minutes-updated.", "location": "lib/services/sacramental-minutes.ts:5-13,488", "confidence": "confirmed" }
+      ],
+      "dependencies": ["membros-familias-e-chamados", "exportacoes-pdf-excel"],
+      "algorithms": ["Geração parametrizada de textos de boas-vindas por gênero e tipo"],
+      "complexity": "medium"
+    },
+    {
+      "name": "membros-familias-e-chamados",
+      "path": "lib/services/families.ts",
+      "purpose": "Cadastro de membros, histórico temporal de unidades, famílias, grupos vinculados e sincronização de chamados.",
+      "primary_files": [
+        "lib/services/families.ts",
+        "lib/services/groups.ts",
+        "lib/services/callings.ts",
+        "lib/services/new-member-callings.ts",
+        "lib/services/unit-history.ts"
+      ],
+      "functions": [
+        { "name": "getMembersForUnitAtDate", "file": "lib/services/unit-history.ts", "params": ["..."], "returns": "Member[]", "confidence": "confirmed" },
+        { "name": "syncCallingToLeadership", "file": "lib/services/callings.ts", "params": ["..."], "returns": "void", "confidence": "confirmed" },
+        { "name": "createOrReactivateUnitGroup", "file": "lib/services/groups.ts", "params": ["..."], "returns": "UnitGroup", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "Member",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "unitId", "type": "string", "required": true },
+            { "name": "fullName", "type": "string", "required": true },
+            { "name": "gender", "type": "'M' | 'F'", "required": true },
+            { "name": "participatesInAttendance", "type": "boolean", "required": true },
+            { "name": "unitHistory", "type": "MemberUnitHistoryEntry[]", "required": false }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "UnitFamily",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "unitId", "type": "string", "required": true },
+            { "name": "name", "type": "string", "required": true },
+            { "name": "members", "type": "FamilyMemberLink[]", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Um grupo vinculado não possui cadastro próprio de membros; utiliza a unidade responsável e mantém histórico após inativação.", "location": "lib/types.ts:29-33", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos"],
+      "algorithms": ["Resolução temporal de pertencimento por unitHistory", "Sincronização bidirecional chamados-liderança"],
+      "complexity": "high"
+    },
+    {
+      "name": "indicadores-e-dados",
+      "path": "lib/analytics",
+      "purpose": "Motor analítico puro de frequência consolidada, retenção por coorte, status temporal e insights da Unidade e Estaca.",
+      "primary_files": [
+        "lib/analytics/core.ts",
+        "lib/analytics/consolidated-attendance.ts",
+        "lib/analytics/unit-metrics/index.ts",
+        "lib/analytics/stake-metrics.ts",
+        "lib/analytics/new-member-retention.ts",
+        "lib/analytics/insights-engine.ts"
+      ],
+      "functions": [
+        { "name": "calculateConsolidatedAttendanceForDate", "file": "lib/analytics/consolidated-attendance.ts", "params": ["..."], "returns": "ConsolidatedDateResult", "confidence": "confirmed" },
+        { "name": "getUnitAnalytics", "file": "lib/analytics/unit-metrics/index.ts", "params": ["..."], "returns": "UnitAnalytics", "confidence": "confirmed" },
+        { "name": "getStakeAnalytics", "file": "lib/analytics/stake-metrics.ts", "params": ["..."], "returns": "StakeAnalytics", "confidence": "confirmed" },
+        { "name": "calculateNewMemberRetention", "file": "lib/analytics/new-member-retention.ts", "params": ["..."], "returns": "RetentionResult", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "StakeIndicatorSettings",
+          "fields": [
+            { "name": "stakeId", "type": "string", "required": true },
+            { "name": "activityMeetingsWindow", "type": "number", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Apenas sessões com status completed entram nos cálculos médios de frequência; no_meeting e not_recorded são excluídas.", "location": "lib/analytics/core.ts", "confidence": "confirmed" },
+        { "description": "Janela padrão de atividade de membros é configurável por estaca (padrão: 12 reuniões sacramentais).", "location": "lib/types.ts:1250-1251", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos", "frequencia-visitantes-e-rascunhos", "membros-familias-e-chamados"],
+      "algorithms": ["Deduplicação nominal entre unidade principal e grupos", "Análise de coortes de retenção de novos membros"],
+      "complexity": "high"
+    },
+    {
+      "name": "exportacoes-pdf-excel",
+      "path": "lib/export",
+      "purpose": "Preparadores de relatórios e geração de documentos PDF (@react-pdf/renderer e jspdf) e Excel (ExcelJS).",
+      "primary_files": [
+        "lib/export/reports/unit-report.ts",
+        "lib/export/reports/executive-report.ts",
+        "lib/export/reports/stake-report.ts",
+        "lib/export/pdf/generator.tsx",
+        "lib/export/excel/generator.ts",
+        "lib/export/excel/stake-generator.ts"
+      ],
+      "functions": [
+        { "name": "getUnitReportData", "file": "lib/export/reports/unit-report.ts", "params": ["..."], "returns": "UnitReportData", "confidence": "confirmed" },
+        { "name": "getStakeReportData", "file": "lib/export/reports/stake-report.ts", "params": ["..."], "returns": "StakeReportData", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "UnitReportData",
+          "fields": [
+            { "name": "options", "type": "UnitExportOptions", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Separação entre camada de preparação de dados puros e camada de renderização PDF/XLSX.", "location": "lib/export/reports/unit-report.ts", "confidence": "confirmed" }
+      ],
+      "dependencies": ["indicadores-e-dados", "atas-sacramentais", "conferencias-e-formularios-publicos"],
+      "algorithms": ["Agregação tabular e gráficos vetoriais PDF"],
+      "complexity": "high"
+    },
+    {
+      "name": "coordenacao-missionaria",
+      "path": "lib/services/missionary-guided-service.ts",
+      "purpose": "Reunião guiada semanal de coordenação missionária, Caminho do Convênio, ações e painel mensal da Estaca.",
+      "primary_files": [
+        "lib/services/missionary-guided-service.ts",
+        "lib/services/stake-mission-coordination.ts",
+        "lib/services/stake-missionary-guide.ts"
+      ],
+      "functions": [
+        { "name": "getGuidedMeetingData", "file": "lib/services/missionary-guided-service.ts", "params": ["..."], "returns": "GuidedMeetingData", "confidence": "confirmed" },
+        { "name": "saveGuidedMeeting", "file": "lib/services/missionary-guided-service.ts", "params": ["..."], "returns": "MissionaryCoordinationMeeting", "confidence": "confirmed" },
+        { "name": "getMissionaryCoordinationMonthlyDashboard", "file": "lib/services/stake-mission-coordination.ts", "params": ["..."], "returns": "DashboardData", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "MissionaryCoordinationMeeting",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "unitId", "type": "string", "required": true },
+            { "name": "date", "type": "string", "required": true },
+            { "name": "isDraft", "type": "boolean", "required": false },
+            { "name": "discussions", "type": "MissionaryPersonDiscussion[]", "required": false }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "MissionaryCoordinationAction",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "what", "type": "string", "required": true },
+            { "name": "who", "type": "string", "required": true },
+            { "name": "status", "type": "string", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Rascunhos da reunião guiada têm visibilidade restrita por autor/permissão (isMissionaryDraftVisibleToUser).", "location": "lib/services/stake-mission-coordination.ts", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos", "membros-familias-e-chamados", "auth-e-acesso"],
+      "algorithms": ["Priorização semanal de pessoas elegíveis", "Lock de marcos únicos do Caminho do Convênio"],
+      "complexity": "high"
+    },
+    {
+      "name": "conferencias-e-formularios-publicos",
+      "path": "lib/services/conference-confirmation-forms.ts",
+      "purpose": "Conferências da Estaca/Unidade, formulários públicos por token com API Next.js, upload seguro de imagem e persistência server-side.",
+      "primary_files": [
+        "lib/services/stake-conferences.ts",
+        "lib/services/unit-conferences.ts",
+        "lib/services/conference-confirmation-forms.ts",
+        "lib/server/conference-forms-security.ts",
+        "lib/server/conference-forms-store.ts",
+        "app/api/conference-forms/route.ts",
+        "app/api/conference-forms/upload/route.ts",
+        "app/confirmar-presenca/[token]/PublicConferenceFormClient.tsx"
+      ],
+      "functions": [
+        { "name": "verifyAdminSessionCookie", "file": "lib/server/conference-forms-security.ts", "params": ["request: NextRequest", "options?: { requireManage?: boolean }"], "returns": "{ ok: boolean; payload?: AdminSessionPayload }", "confidence": "confirmed" },
+        { "name": "detectImageMimeFromBuffer", "file": "lib/server/conference-forms-security.ts", "params": ["buf: Buffer"], "returns": "{ mime: string; ext: 'jpg' | 'png' | 'webp' } | null", "confidence": "confirmed" },
+        { "name": "syncConferenceFormsFromServer", "file": "lib/services/conference-confirmation-forms.ts", "params": ["..."], "returns": "Promise<void>", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "ConferenceConfirmationForm",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "token", "type": "string", "required": true },
+            { "name": "conferenceId", "type": "string", "required": true },
+            { "name": "status", "type": "'open' | 'closed'", "required": true },
+            { "name": "fields", "type": "ConferenceConfirmationFormField[]", "required": true }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "ConferenceConfirmationResponse",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "formId", "type": "string", "required": true },
+            { "name": "memberName", "type": "string", "required": true },
+            { "name": "selectedSessionIds", "type": "string[]", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Rotas admin validam cookie HMAC cf_admin_session; uploads verificam magic bytes JPEG/PNG/WebP e rotas públicas aplicam rate limit por IP.", "location": "lib/server/conference-forms-security.ts:142-247", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos", "auth-e-acesso"],
+      "algorithms": ["Assinatura/verificação HMAC-SHA256 timing-safe", "Rate limiter em janela deslizante em memória", "Escrita atômica JSON (.tmp + rename)"],
+      "complexity": "high"
+    },
+    {
+      "name": "sumo-conselho-e-conselho-estaca",
+      "path": "lib/services/stake-council.ts",
+      "purpose": "Conselho da Estaca (agendas, reuniões e atas), escalas de discursantes, organizações da estaca e mordomias do Sumo Conselho.",
+      "primary_files": [
+        "lib/services/stake-council.ts",
+        "lib/services/stake-council-responsibilities.ts",
+        "lib/services/stake-schedules.ts",
+        "lib/services/stake-sumo-profiles.ts",
+        "lib/services/stake-stewardships-handbook.ts"
+      ],
+      "functions": [
+        { "name": "createStakeCouncilMeeting", "file": "lib/services/stake-council.ts", "params": ["..."], "returns": "StakeCouncilMeeting", "confidence": "confirmed" },
+        { "name": "getFourthSundays", "file": "lib/services/stake-schedules.ts", "params": ["year: number", "month: number"], "returns": "string[]", "confidence": "confirmed" },
+        { "name": "saveStakeSumoProfile", "file": "lib/services/stake-sumo-profiles.ts", "params": ["..."], "returns": "StakeSumoProfile", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "StakeCouncilMeeting",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "stakeId", "type": "string", "required": true },
+            { "name": "date", "type": "string", "required": true },
+            { "name": "status", "type": "'scheduled' | 'completed' | 'canceled'", "required": true }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "StakeSpeakingProgram",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "stakeId", "type": "string", "required": true },
+            { "name": "date", "type": "string", "required": true },
+            { "name": "status", "type": "'draft' | 'published' | 'completed' | 'canceled'", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Escalas mensais calculam os 4º domingos e progridem de rascunho até publicação/conclusão.", "location": "lib/services/stake-schedules.ts", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos", "membros-familias-e-chamados"],
+      "algorithms": ["Cálculo de enésimo domingo do mês", "Resolução de supervisores e mordomias com overrides locais"],
+      "complexity": "medium"
+    },
+    {
+      "name": "gestao-unidades-e-contas",
+      "path": "lib/services/stake-management.ts",
+      "purpose": "Administração da Estaca, gestão de unidades/grupos, reorganização atômica de unidades, contas, convites e redefinição de senha.",
+      "primary_files": [
+        "lib/services/stake-management.ts",
+        "lib/services/unit-reorganization.ts",
+        "lib/services/account-management.ts",
+        "lib/services/stake-system-settings.ts",
+        "lib/services/stake-home.ts"
+      ],
+      "functions": [
+        { "name": "executeUnitReorganization", "file": "lib/services/unit-reorganization.ts", "params": ["..."], "returns": "UnitReorganization", "confidence": "confirmed" },
+        { "name": "createPendingAccount", "file": "lib/services/account-management.ts", "params": ["..."], "returns": "{ account: UserAccount; invite: UserInvite }", "confidence": "confirmed" },
+        { "name": "graduateGroupToBranch", "file": "lib/services/stake-management.ts", "params": ["..."], "returns": "Unit", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "UnitReorganization",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "destinationUnitId", "type": "string", "required": true },
+            { "name": "sourceUnitIds", "type": "string[]", "required": true },
+            { "name": "status", "type": "'draft' | 'completed' | 'cancelled'", "required": true }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "UserAccount",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "memberId", "type": "string", "required": true },
+            { "name": "username", "type": "string", "required": true },
+            { "name": "accessArea", "type": "'estaca' | 'unidade'", "required": true },
+            { "name": "status", "type": "'pending' | 'active' | 'inactive'", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Reorganização adquire lock contagem_plus_reorg_lock, valida divisão de famílias/contas ativas da unidade e executa transferência atômica via db.beginTransaction/commitTransaction.", "location": "lib/services/unit-reorganization.ts:307-504", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos", "membros-familias-e-chamados", "auth-e-acesso"],
+      "algorithms": ["Lock distribuído via LocalStorage + transação atômica", "Detecção de famílias fragmentadas e contas bloqueantes"],
+      "complexity": "high"
+    },
+    {
+      "name": "notificacoes-e-pwa",
+      "path": "lib/services/pwa-notifications.ts",
+      "purpose": "Service Worker offline, manifesto PWA, lembretes locais de unidade/estaca e inscrições Web Push VAPID.",
+      "primary_files": [
+        "public/sw.js",
+        "public/manifest.json",
+        "lib/services/pwa-notifications.ts",
+        "lib/services/unit-notifications.ts",
+        "lib/services/notification-preferences.ts",
+        "lib/services/unit-notification-preferences.ts",
+        "lib/server/push-subscriptions-store.ts",
+        "app/api/notifications/push/subscribe/route.ts"
+      ],
+      "functions": [
+        { "name": "syncPushSubscription", "file": "lib/services/pwa-notifications.ts", "params": ["..."], "returns": "Promise<PushSyncResult>", "confidence": "confirmed" },
+        { "name": "evaluateUnitSacramentAttendanceReminders", "file": "lib/services/unit-notifications.ts", "params": ["..."], "returns": "NotificationCandidate[]", "confidence": "confirmed" }
+      ],
+      "entities": [
+        {
+          "name": "StoredPushSubscription",
+          "fields": [
+            { "name": "endpoint", "type": "string", "required": true },
+            { "name": "scope", "type": "'unidade' | 'estaca'", "required": true },
+            { "name": "userId", "type": "string", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        { "description": "Sem chave VAPID configurada, syncPushSubscription retorna status awaiting_vapid sem lançar erro.", "location": "lib/services/pwa-notifications.ts:317-319", "confidence": "confirmed" },
+        { "description": "Service Worker é desregistrado automaticamente em NODE_ENV !== production para evitar cache antigo no dev.", "location": "app/layout.tsx:47-52", "confidence": "confirmed" }
+      ],
+      "dependencies": ["persistencia-e-servicos", "conferencias-e-formularios-publicos"],
+      "algorithms": ["Cache Stale-While-Revalidate ignorando /_next/ e /api/", "Decodificação base64url VAPID"],
+      "complexity": "medium"
+    },
+    {
+      "name": "design-system-e-layout",
+      "path": "components/design-system",
+      "purpose": "Tokens Material Design 3 em modo claro WCAG 2.2 AA, tema dinâmico Unidade/Estaca, motion tokens e biblioteca UI compartilhada.",
+      "primary_files": [
+        "styles/design-tokens.css",
+        "lib/design-system/motion.ts",
+        "lib/hooks/useMobileKeyboardScroll.ts",
+        "app/(app)/layout.tsx",
+        "components/design-system/index.ts"
+      ],
+      "functions": [
+        { "name": "computeKeyboardMetrics", "file": "lib/hooks/useMobileKeyboardScroll.ts", "params": ["snapshot: ViewportSnapshot"], "returns": "KeyboardMetrics", "confidence": "confirmed" },
+        { "name": "AppLayout", "file": "app/(app)/layout.tsx", "params": ["{ children }"], "returns": "JSX.Element", "confidence": "confirmed" }
+      ],
+      "entities": [],
+      "business_rules": [
+        { "description": "Tema alterna automaticamente via data-theme=estaca quando pathname começa com /estaca; opera somente em modo claro.", "location": "app/(app)/layout.tsx:25-33", "confidence": "confirmed" },
+        { "description": "Container padrão max-w-5xl mx-auto sem padding horizontal duplicado na div raiz das páginas.", "location": "app/(app)/layout.tsx", "confidence": "confirmed" }
+      ],
+      "dependencies": [],
+      "algorithms": ["Cálculo de métricas do teclado virtual mobile", "Atraso anti-flicker de skeleton via useDelayedVisibility"],
+      "complexity": "medium"
+    }
+  ]
+}

@@ -20,10 +20,16 @@ const nextConfig: NextConfig = {
   },
   allowedDevOrigins: [
     '192.168.15.11',
+    '192.168.35.180',
+    '192.168.35.183',
+    '192.168.35.223',
     'localhost',
     '127.0.0.1',
   ],
   output: 'standalone',
+  experimental: {
+    agentUpgrade: 'security',
+  },
 };
 
 export default nextConfig;

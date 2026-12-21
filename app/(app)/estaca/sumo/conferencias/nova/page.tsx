@@ -17,6 +17,7 @@ import {
   createConferenceWithStandardSessions,
   createStakeConference,
 } from '@/lib/services/stake-conferences';
+import { CouncilEditGuard } from '@/components/stake/council/council-edit-guard';
 
 export default function NovaConferenciaPage() {
   const router = useRouter();
@@ -78,7 +79,8 @@ export default function NovaConferenciaPage() {
   };
 
   return (
-    <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+    <CouncilEditGuard cardId="conferencias" backHref="/estaca/sumo/conferencias">
+      <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
       {/* Botão Voltar */}
       <div className="pt-1">
         <BackButton href="/estaca/sumo/conferencias" />
@@ -182,6 +184,7 @@ export default function NovaConferenciaPage() {
           </PrimaryButton>
         </div>
       </Card>
-    </div>
+      </div>
+    </CouncilEditGuard>
   );
 }

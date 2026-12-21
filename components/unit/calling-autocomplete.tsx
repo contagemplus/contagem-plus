@@ -1,7 +1,11 @@
-import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { Input, MaterialSymbol } from '@/components/design-system';
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { FloatingDropdownPortal, Input, MaterialSymbol } from '@/components/design-system';
 import { UnitCalling } from '@/lib/types';
-import { OFFICIAL_CALLING_TEMPLATES, formatCallingTextForUnit } from '@/lib/services/callings';
+import {
+  OFFICIAL_CALLING_TEMPLATES,
+  formatCallingTextForUnit,
+  isSumoCallingTopic,
+} from '@/lib/services/callings';
 import { cn } from '@/lib/utils';
 
 export interface CallingSuggestionItem {
@@ -24,6 +28,8 @@ interface CallingAutocompleteProps {
   id?: string;
   helperText?: string;
   disabled?: boolean;
+  excludeSumoTopics?: boolean;
+  onBlur?: () => void;
 }
 
 export function CallingAutocomplete({
@@ -38,10 +44,13 @@ export function CallingAutocomplete({
   placeholder = 'Digite para buscar ou criar...',
   id,
   helperText,
-  disabled
+  disabled,
+  excludeSumoTopics = false,
+  onBlur,
 }: CallingAutocompleteProps) {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Combina chamados atuais da unidade com o catálogo canônico da Igreja
   const allSuggestions = useMemo(() => {
@@ -50,6 +59,7 @@ export function CallingAutocomplete({
 
     // 1. Chamados existentes na unidade (com id real)
     for (const c of callings) {
+      if (excludeSumoTopics && isSumoCallingTopic(c.organization)) continue;
       if (c.title) {
         const displayTitle = formatCallingTextForUnit(c.title, isRamo);
         const key = `${displayTitle.toLowerCase()}:::${c.organization.toLowerCase()}:::${(c.subtopic || '').toLowerCase()}`;
@@ -67,6 +77,7 @@ export function CallingAutocomplete({
 
     // 2. Catálogo canônico da Igreja
     for (const t of OFFICIAL_CALLING_TEMPLATES) {
+      if (excludeSumoTopics && isSumoCallingTopic(t.topic)) continue;
       const displayTitle = formatCallingTextForUnit(t.title, isRamo);
       const displayTopic = formatCallingTextForUnit(t.topic, isRamo);
       const key = `${displayTitle.toLowerCase()}:::${displayTopic.toLowerCase()}:::${(t.subtopic || '').toLowerCase()}`;
@@ -81,7 +92,7 @@ export function CallingAutocomplete({
     }
 
     return list;
-  }, [callings, isRamo]);
+  }, [callings, isRamo, excludeSumoTopics]);
 
   const suggestions = useMemo(() => {
     if (!value || !value.trim()) {
@@ -107,15 +118,26 @@ export function CallingAutocomplete({
   }, [allSuggestions, value, selectedTopic]);
 
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+    function handleClickOutside(event: MouseEvent | TouchEvent) {
+      const target = event.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!dropdownRef.current || !dropdownRef.current.contains(target))
+      ) {
         setShowSuggestions(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
     };
+  }, []);
+
+  const handleCloseSuggestions = useCallback(() => {
+    setShowSuggestions(false);
   }, []);
 
   const handleSelect = (item: CallingSuggestionItem) => {
@@ -139,6 +161,7 @@ export function CallingAutocomplete({
           setShowSuggestions(true);
         }}
         onFocus={() => setShowSuggestions(true)}
+        onBlur={onBlur}
         id={id}
         autoComplete="off"
         disabled={disabled}
@@ -169,57 +192,65 @@ export function CallingAutocomplete({
         }
       />
 
-      {hasSuggestions && (
-        <div 
-          className="absolute z-50 left-0 right-0 top-full mt-1.5 bg-surface border border-outline-variant/60 rounded-xl shadow-floating overflow-hidden max-h-64 overflow-y-auto divide-y divide-outline-variant/30"
-          role="listbox"
-        >
-          <div className="px-3 py-1.5 bg-surface-container-low text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">
-            Sugestões de chamados
-          </div>
+      <FloatingDropdownPortal
+        isOpen={hasSuggestions}
+        anchorRef={containerRef}
+        dropdownRef={dropdownRef}
+        onRequestClose={handleCloseSuggestions}
+        maxHeight={256}
+        className="divide-y divide-outline-variant/30"
+      >
+        <div className="px-3 py-1.5 bg-surface-container-low text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">
+          Sugestões de chamados
+        </div>
 
-          {suggestions.map((item, idx) => (
-            <button
-              key={`${item.title}-${item.topic}-${item.subtopic || ''}-${idx}`}
-              type="button"
-              onClick={() => handleSelect(item)}
-              className="w-full text-left px-3.5 py-2.5 hover:bg-surface-container-low transition-colors flex items-center justify-between gap-2 group cursor-pointer focus:bg-surface-container focus:outline-none"
-            >
-              <div className="min-w-0 flex-1">
-                <span className="font-semibold text-sm text-on-surface block truncate group-hover:text-primary transition-colors">
-                  {item.title}
-                </span>
-                <span className="text-xs text-on-surface-variant flex items-center gap-1.5 truncate mt-0.5">
-                  <span className="font-medium text-primary/80">{item.topic}</span>
-                  {item.subtopic && (
-                    <>
-                      <span>›</span>
-                      <span>{item.subtopic}</span>
-                    </>
-                  )}
-                  {item.existingCalling?.memberName && (
-                    <span className="text-on-surface-variant/70 italic">
-                      · Atual: {item.existingCalling.memberName}
-                    </span>
-                  )}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {item.existingCalling && (
-                  <span className="text-[10px] bg-primary/10 text-primary font-medium px-1.5 py-0.5 rounded">
-                    Existente
+        {suggestions.map((item, idx) => (
+          <button
+            key={`${item.title}-${item.topic}-${item.subtopic || ''}-${idx}`}
+            type="button"
+            role="option"
+            aria-selected={false}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              handleSelect(item);
+            }}
+            onClick={() => handleSelect(item)}
+            className="w-full text-left px-3.5 py-2.5 hover:bg-surface-container-low transition-colors flex items-center justify-between gap-2 group cursor-pointer focus:bg-surface-container focus:outline-none"
+          >
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold text-sm text-on-surface block truncate group-hover:text-primary transition-colors">
+                {item.title}
+              </span>
+              <span className="text-xs text-on-surface-variant flex items-center gap-1.5 truncate mt-0.5">
+                <span className="font-medium text-primary/80">{item.topic}</span>
+                {item.subtopic && (
+                  <>
+                    <span>›</span>
+                    <span>{item.subtopic}</span>
+                  </>
+                )}
+                {item.existingCalling?.memberName && (
+                  <span className="text-on-surface-variant/70 italic">
+                    · Atual: {item.existingCalling.memberName}
                   </span>
                 )}
-                <MaterialSymbol 
-                  name="subdirectory_arrow_right" 
-                  size={18} 
-                  className="text-on-surface-variant group-hover:text-primary transition-colors" 
-                />
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {item.existingCalling && (
+                <span className="text-[10px] bg-primary/10 text-primary font-medium px-1.5 py-0.5 rounded">
+                  Existente
+                </span>
+              )}
+              <MaterialSymbol 
+                name="subdirectory_arrow_right" 
+                size={18} 
+                className="text-on-surface-variant group-hover:text-primary transition-colors" 
+              />
+            </div>
+          </button>
+        ))}
+      </FloatingDropdownPortal>
     </div>
   );
 }

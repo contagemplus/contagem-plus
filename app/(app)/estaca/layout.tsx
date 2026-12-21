@@ -7,10 +7,14 @@ import { useAuth } from '@/components/auth-provider';
 import { StakeScopeProvider } from '@/components/stake/management/stake-scope-provider';
 import { canEnterArea, homeForRole } from '@/components/layout/navigation-items';
 import { resolveStakeScope } from '@/lib/services/stake-scope';
-import { Card } from '@/components/design-system';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import { Card, RouteLoadingView } from '@/components/design-system';
+import { StakeSundayCompletionNotifier } from '@/components/stake/StakeSundayCompletionNotifier';
 
 export default function StakeLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
+  const dbTick = useDbSubscribe();
+  void dbTick;
   const router = useRouter();
   const role = user?.role;
 
@@ -20,7 +24,8 @@ export default function StakeLayout({ children }: { children: React.ReactNode })
     }
   }, [isLoading, role, router]);
 
-  if (isLoading || !user || !canEnterArea(role, 'estaca')) return null;
+  if (isLoading) return <RouteLoadingView title="Carregando painel da estaca..." />;
+  if (!user || !canEnterArea(role, 'estaca')) return null;
   const scope = resolveStakeScope(user);
   if (!scope) {
     return (
@@ -31,5 +36,10 @@ export default function StakeLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  return <StakeScopeProvider scope={scope}>{children}</StakeScopeProvider>;
+  return (
+    <StakeScopeProvider scope={scope}>
+      <StakeSundayCompletionNotifier />
+      {children}
+    </StakeScopeProvider>
+  );
 }

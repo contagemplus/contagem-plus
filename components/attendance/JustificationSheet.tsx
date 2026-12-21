@@ -26,6 +26,7 @@ interface JustificationSheetProps {
   showConfirmJustify: boolean;
   setShowConfirmJustify: (val: boolean) => void;
   date: string;
+  isRetroactive?: boolean;
   formatBrDate: (dateStr: string) => string;
   attemptSaveWithDate: (date: string, bypass: boolean, bypassPrev: boolean) => void;
   handleSaveNotes: () => void; handleCancelNotes: () => void;
@@ -48,6 +49,7 @@ export function JustificationSheet({
   showConfirmJustify,
   setShowConfirmJustify,
   date,
+  isRetroactive = false,
   formatBrDate,
   attemptSaveWithDate,
   handleSaveNotes, handleCancelNotes
@@ -66,7 +68,7 @@ export function JustificationSheet({
         isOpen={showNotesSheet}
         onClose={handleCancelNotes}
         title="Notas e Justificativa"
-        subtitle="Justifique domingos sem reunião ou registre anotações pastorais"
+        subtitle="Justifique domingos sem reunião ou registre anotações de acompanhamento"
         actions={
           <PrimaryButton className="w-full rounded-xl py-3 font-semibold shadow-xs" onClick={handleSaveNotes}>
             Concluir
@@ -137,7 +139,7 @@ export function JustificationSheet({
                 // Handled by parent onClick
               }}
               label="Adicionar observações da reunião"
-              description="Anotações gerais e acompanhamentos pastorais para este domingo."
+              description="Anotações gerais e acompanhamento da congregação para este domingo."
             />
             
             {addingObservation && (
@@ -170,7 +172,7 @@ export function JustificationSheet({
             <PrimaryButton
               className="w-full justify-center"
               onClick={() => {
-                attemptSaveWithDate(date, false, false);
+                attemptSaveWithDate(date, isRetroactive, isRetroactive);
                 setShowConfirmJustify(false);
               }}
             >

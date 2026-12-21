@@ -3,7 +3,9 @@ import {
   calculateAverageParticipation, 
   calculateUniquePeople, 
   getCompletedSessions,
+  isCompleted,
   calculateMemberParticipation,
+  classifyParticipation,
   ParticipationClassification,
   calculateOrgAverages,
   getConsolidatedPeriodResults,
@@ -14,6 +16,10 @@ import {
 import { calculateRetentionAlerts } from '../../services/retention';
 import { buildMemberAttendanceTimeline, calculateMemberRecentSummary } from '../member-attendance';
 import { resolveAttendanceGroupFromSnapshot } from '../../utils';
+import { getEligibleIdsByDate, getPriorNominalPresence, getRecordedNominalIds } from '../attendance-eligibility';
+import { getQualityStats, type UnitQualityCoverage } from '../attendance-quality';
+import { getAttendanceComparison, type AttendancePeriodBounds } from '../attendance-comparison';
+export { getQualityStats, type UnitQualityStats, type SundayStatusItem } from '../attendance-quality';
 
 export function getParticipationSummary(
   currentSessions: AttendanceSession[],
@@ -29,16 +35,18 @@ export function getParticipationSummary(
     periodResults.forEach((r) => r.uniquePresentMemberIds.forEach((id) => uniqueSet.add(id)));
     const unique = uniqueSet.size;
     const totalPartSum = periodResults.reduce((acc, r) => acc + r.totalParticipation, 0);
-    const avg = count > 0 ? Math.round(totalPartSum / count) : 0;
+    const rawAverage = totalPartSum / count;
+    const avg = Math.round(rawAverage);
 
     let avgDiff: number | null = null;
     let prevAvg: number | null = null;
-    if (prevResults && prevResults.length > 0) {
+    if (prevResults && periodResults.length > 0 && prevResults.length > 0) {
       const prevCount = prevResults.length;
       const prevPartSum = prevResults.reduce((acc, r) => acc + r.totalParticipation, 0);
-      prevAvg = prevCount > 0 ? Math.round(prevPartSum / prevCount) : 0;
-      if (prevAvg > 0) {
-        avgDiff = Math.round(((avg - prevAvg) / prevAvg) * 100);
+      const previousAverage = prevPartSum / prevCount;
+      prevAvg = Math.round(previousAverage);
+      if (previousAverage > 0) {
+        avgDiff = Math.round(((rawAverage - previousAverage) / previousAverage) * 100);
       }
     }
 
@@ -59,7 +67,7 @@ export function getParticipationSummary(
     const prevCompleted = getCompletedSessions(prevSessions);
     const prevRecords = prevCompleted.flatMap(s => getRecordsForSession(s.id));
     prevAvg = Math.round(calculateAverageParticipation(prevCompleted, prevRecords, members));
-    if (prevAvg > 0) {
+    if (count > 0 && prevAvg > 0) {
       avgDiff = Math.round(((avg - prevAvg) / prevAvg) * 100);
     }
   }
@@ -72,7 +80,8 @@ export function getRetentionSummary(
   getRecordsForSession: (sessionId: string) => AttendanceRecord[],
   nominalMembers: Member[],
   allUnitSessions?: AttendanceSession[],
-  periodResults?: ConsolidatedDateResult[]
+  periodResults?: ConsolidatedDateResult[],
+  rosterByDate?: Map<string, Set<string>>,
 ) {
   const pStats: Record<ParticipationClassification, string[]> = {
     'Frequente': [],
@@ -82,122 +91,55 @@ export function getRetentionSummary(
     'Sem base': []
   };
   
-  let membersWithoutBase = 0;
-  const memberStats: Record<string, { presentCount: number, totalEligible: number }> = {};
+  const memberStats: Record<string, { presentCount: number; totalEligible: number }> = {};
+  const earliest = [...getCompletedSessions(sessions)].sort((a, b) => a.sessionDate.localeCompare(b.sessionDate))[0]?.sessionDate;
+  const prior = allUnitSessions ? getPriorNominalPresence(allUnitSessions, getRecordsForSession, earliest) : null;
+  const eligibleByDate = rosterByDate ?? (periodResults ? getEligibleIdsByDate(periodResults, getRecordsForSession, nominalMembers) : null);
+  const presentByDate = new Map(periodResults?.map(result => [result.date, new Set(result.uniquePresentMemberIds)]));
+  const records = eligibleByDate ? [] : getCompletedSessions(sessions).flatMap(session => getRecordsForSession(session.id));
 
-  if (periodResults && periodResults.length > 0) {
-    const totalDates = periodResults.length;
-    const minDate = periodResults[0]?.date;
+  const neverAttendedIds: string[] = [];
 
-    for (const member of nominalMembers) {
-      let presentCount = 0;
-      const eligibleCount = totalDates;
-
-      for (const res of periodResults) {
-        const memberInfo = res.members[member.id];
-        if (memberInfo && memberInfo.present) {
-          presentCount++;
-        }
-      }
-
-      memberStats[member.id] = { presentCount, totalEligible: eligibleCount };
-
-      if (eligibleCount === 0) {
-        membersWithoutBase++;
-        pStats['Sem base'].push(member.id);
-        continue;
-      }
-
-      const ratePercentage = (presentCount / eligibleCount) * 100;
-      let classification: ParticipationClassification = 'Sem presença';
-      if (ratePercentage >= 75) {
-        classification = 'Frequente';
-      } else if (ratePercentage >= 40) {
-        classification = 'Intermitente';
-      } else if (ratePercentage > 0) {
-        classification = 'Ocasional';
-      }
-
-      if (classification === 'Sem presença' && allUnitSessions && minDate) {
-        const priorSessions = getCompletedSessions(
-          allUnitSessions.filter((s) => s.sessionDate < minDate)
-        );
-        let hasPriorPresence = false;
-        for (const s of priorSessions) {
-          const r = getRecordsForSession(s.id).find((rec) => rec.memberId === member.id);
-          if (r && r.present) {
-            hasPriorPresence = true;
-            break;
-          }
-        }
-        if (hasPriorPresence) {
-          pStats['Sem presença'].push(member.id);
-        }
-      } else {
-        pStats[classification].push(member.id);
-      }
-    }
-
-    return {
-      participationStats: {
-        'Alta constância': pStats['Frequente'],
-        'Constância variável': pStats['Intermitente'],
-        'Baixa constância': pStats['Ocasional'],
-        'Sem participação recente': pStats['Sem presença']
-      },
-      memberStats,
-      membersWithoutBase,
-      totalClassified: pStats['Frequente'].length + pStats['Intermitente'].length + pStats['Ocasional'].length + pStats['Sem presença'].length
-    };
-  }
-  
-  const currentCompleted = getCompletedSessions(sessions);
-  const records = currentCompleted.flatMap(s => getRecordsForSession(s.id));
-  
   for (const member of nominalMembers) {
-    const p = calculateMemberParticipation(member.id, sessions, records);
-    memberStats[member.id] = { presentCount: p.presentCount, totalEligible: p.eligibleCount };
-    if (p.classification === 'Sem base') {
-      membersWithoutBase++;
-      pStats['Sem base'].push(member.id);
-    } else {
-      if (p.classification === 'Sem presença' && allUnitSessions) {
-        // Only include if they have history BEFORE the selected period
-        // First find the earliest date in the selected period (sessions)
-        const minDate = sessions.reduce((min, s) => s.sessionDate < min ? s.sessionDate : min, sessions[0]?.sessionDate);
-        
-        let hasPriorPresence = false;
-        if (minDate) {
-          const priorPeriodSessions = allUnitSessions.filter(s => s.sessionDate < minDate);
-          const priorSessions = getCompletedSessions(priorPeriodSessions);
-          for (const s of priorSessions) {
-            const r = getRecordsForSession(s.id).find(rec => rec.memberId === member.id);
-            if (r && r.present) {
-              hasPriorPresence = true;
-              break;
-            }
-          }
-        }
-        
-        if (hasPriorPresence) {
-           pStats[p.classification].push(member.id);
-        }
-      } else {
-        pStats[p.classification].push(member.id);
+    let presentCount = 0;
+    let eligibleCount = 0;
+
+    if (eligibleByDate) {
+      for (const [date, eligible] of eligibleByDate) {
+        if (!eligible.has(member.id)) continue;
+        eligibleCount++;
+        if (presentByDate.get(date)?.has(member.id)) presentCount++;
       }
+    } else {
+      const participation = calculateMemberParticipation(member.id, sessions, records);
+      ({ presentCount, eligibleCount } = participation);
+    }
+
+    if (eligibleCount === 0 && member.participatesInAttendance === false) {
+      continue;
+    }
+
+    memberStats[member.id] = { presentCount, totalEligible: eligibleCount };
+    const classification = classifyParticipation(presentCount, eligibleCount);
+    if (classification !== 'Sem presença' || !prior || prior.has(member.id)) {
+      pStats[classification].push(member.id);
+    } else {
+      neverAttendedIds.push(member.id);
     }
   }
-  
+
   return {
     participationStats: {
       'Alta constância': pStats['Frequente'],
       'Constância variável': pStats['Intermitente'],
       'Baixa constância': pStats['Ocasional'],
-      'Sem participação recente': pStats['Sem presença']
+      'Sem participação recente': pStats['Sem presença'],
     },
     memberStats,
-    membersWithoutBase,
-    totalClassified: pStats['Frequente'].length + pStats['Intermitente'].length + pStats['Ocasional'].length + pStats['Sem presença'].length
+    membersWithoutBase: pStats['Sem base'].length,
+    neverAttendedCount: neverAttendedIds.length,
+    neverAttendedIds,
+    totalClassified: pStats['Frequente'].length + pStats['Intermitente'].length + pStats['Ocasional'].length + pStats['Sem presença'].length,
   };
 }
 
@@ -223,14 +165,20 @@ export function getGroupAttendance(
   sessions: AttendanceSession[],
   getRecordsForSession: (sessionId: string) => AttendanceRecord[],
   members: Member[],
-  periodResults?: ConsolidatedDateResult[]
+  periodResults?: ConsolidatedDateResult[],
+  rosterByDate?: Map<string, Set<string>>,
 ) {
   if (periodResults && periodResults.length > 0) {
     const syntheticSessions: AttendanceSession[] = [];
     const syntheticRecords: AttendanceRecord[] = [];
 
+    const memberById = new Map(members.map(member => [member.id, member]));
+    const eligibleByDate = rosterByDate ?? getEligibleIdsByDate(periodResults, getRecordsForSession, members);
+    const dateBySession = new Map<string, string>();
+
     periodResults.forEach((result) => {
       const syntheticSessionId = `consolidated-${result.date}`;
+      dateBySession.set(syntheticSessionId, result.date);
       syntheticSessions.push({
         id: syntheticSessionId,
         unitId: result.unitId,
@@ -242,28 +190,23 @@ export function getGroupAttendance(
         updatedAt: '',
       });
 
-      const eligibleMemberIds = new Set<string>();
-      const sourceRecords = result.completedSessions.flatMap((session) =>
-        getRecordsForSession(session.id)
-      );
-      result.completedSessions.forEach((session) => {
-        session.rosterSnapshot?.forEach((memberId) => eligibleMemberIds.add(memberId));
-        getRecordsForSession(session.id).forEach((record) => {
-          if (!session.identifiedVisitorIds?.includes(record.memberId)) {
-            eligibleMemberIds.add(record.memberId);
-          }
-        });
-      });
+      const eligibleMemberIds = eligibleByDate.get(result.date) ?? new Set<string>();
+      const byPerson = new Map<string, AttendanceRecord>();
+      const bySessionPerson = new Map<string, AttendanceRecord>();
+      for (const session of result.completedSessions) {
+        const visitors = new Set(session.identifiedVisitorIds);
+        for (const record of getRecordsForSession(session.id)) {
+          if (visitors.has(record.memberId)) continue;
+          if (!byPerson.has(record.memberId)) byPerson.set(record.memberId, record);
+          bySessionPerson.set(session.id + ':' + record.memberId, record);
+        }
+      }
 
       eligibleMemberIds.forEach((memberId) => {
         const presence = result.members[memberId];
         const selectedSessionId = presence?.selectedSessionId;
-        const sourceRecord =
-          sourceRecords.find(
-            (record) =>
-              record.memberId === memberId && record.sessionId === selectedSessionId
-          ) || sourceRecords.find((record) => record.memberId === memberId);
-        const member = members.find((item) => item.id === memberId);
+        const sourceRecord = (selectedSessionId && bySessionPerson.get(selectedSessionId + ':' + memberId)) || byPerson.get(memberId);
+        const member = memberById.get(memberId);
 
         syntheticRecords.push({
           ...(sourceRecord || {
@@ -281,9 +224,7 @@ export function getGroupAttendance(
       syntheticSessions,
       syntheticRecords,
       (record) => {
-        const session = syntheticSessions.find((item) => item.id === record.sessionId);
-        const member = members.find((item) => item.id === record.memberId);
-        return resolveAttendanceGroupFromSnapshot(record, member, session?.sessionDate);
+        return resolveAttendanceGroupFromSnapshot(record, memberById.get(record.memberId), dateBySession.get(record.sessionId));
       }
     );
   }
@@ -291,7 +232,7 @@ export function getGroupAttendance(
   const completed = getCompletedSessions(sessions);
   const records = completed.flatMap(s => getRecordsForSession(s.id));
 
-  const { orgAverages, naoDefinidoCount } = calculateOrgAverages(
+  const { orgAverages, naoDefinidoCount, classifiedPresent } = calculateOrgAverages(
     completed,
     records,
     (r) => {
@@ -301,7 +242,7 @@ export function getGroupAttendance(
     }
   );
   
-  return { orgAverages, naoDefinidoCount };
+  return { orgAverages, naoDefinidoCount, classifiedPresent };
 }
 
 export function getAttendanceDistribution(
@@ -310,37 +251,36 @@ export function getAttendanceDistribution(
   nominalMembers: Member[],
   periodResults?: ConsolidatedDateResult[]
 ) {
-  const presencesCountMap: Record<number, number> = {};
-  
-  if (periodResults && periodResults.length > 0) {
-    for (const member of nominalMembers) {
-      let presentCount = 0;
-      for (const res of periodResults) {
-        if (res.members[member.id]?.present) {
-          presentCount++;
-        }
-      }
-      presencesCountMap[presentCount] = (presencesCountMap[presentCount] || 0) + 1;
-    }
-  } else {
-    const currentCompleted = getCompletedSessions(sessions);
-    const records = currentCompleted.flatMap(s => getRecordsForSession(s.id));
+  return summarizeAttendanceDistribution(
+    getRetentionSummary(sessions, getRecordsForSession, nominalMembers, undefined, periodResults).memberStats,
+  );
+}
 
-    for (const member of nominalMembers) {
-      const p = calculateMemberParticipation(member.id, sessions, records);
-      if (p.classification !== 'Sem base') {
-        presencesCountMap[p.presentCount] = (presencesCountMap[p.presentCount] || 0) + 1;
-      }
+function summarizeAttendanceDistribution(memberStats: Record<string, { presentCount: number; totalEligible: number }>) {
+  const buckets = new Map<number, number>();
+  const memberIdsByCount: Record<number, string[]> = {};
+  for (const [memberId, { presentCount, totalEligible }] of Object.entries(memberStats)) {
+    if (totalEligible > 0) {
+      buckets.set(presentCount, (buckets.get(presentCount) ?? 0) + 1);
+      if (!memberIdsByCount[presentCount]) memberIdsByCount[presentCount] = [];
+      memberIdsByCount[presentCount].push(memberId);
     }
   }
 
-  const presencesCountArr = Object.keys(presencesCountMap)
-    .map(Number)
-    .map(count => ({ count, members: presencesCountMap[count] }))
-    .sort((a, b) => b.count - a.count);
+  const presencesCountArr = [...buckets]
+    .sort(([a], [b]) => b - a)
+    .map(([count, members]) => ({ count, members }));
+
+  const activePresencesCountArr = [...buckets]
+    .filter(([count]) => count >= 1)
+    .sort(([a], [b]) => a - b)
+    .map(([count, members]) => ({ count, members }));
 
   return {
-    presencesCountArr
+    presencesCountArr,
+    activePresencesCountArr,
+    zeroPresenceCount: buckets.get(0) ?? 0,
+    memberIdsByCount,
   };
 }
 
@@ -486,7 +426,8 @@ export function getFlowPairs(
         resB.completedSessions[0] ||
         ({ id: `sess-b-${resB.date}`, sessionDate: resB.date } as unknown as AttendanceSession);
 
-      pairs.push({ sessionA, sessionB, both, onlyA, onlyB });
+      const continuityRate = presentA.size > 0 ? Math.round((both.length / presentA.size) * 100) : 0;
+      pairs.push({ sessionA, sessionB, both, onlyA, onlyB, continuityRate });
     }
     return pairs;
   }
@@ -503,8 +444,9 @@ export function getFlowPairs(
      const both = [...presentA].filter((id: string) => presentB.has(id));
      const onlyA = [...presentA].filter(id => !presentB.has(id));
      const onlyB = [...presentB].filter(id => !presentA.has(id));
+     const continuityRate = presentA.size > 0 ? Math.round((both.length / presentA.size) * 100) : 0;
      
-     pairs.push({ sessionA, sessionB, both, onlyA, onlyB });
+     pairs.push({ sessionA, sessionB, both, onlyA, onlyB, continuityRate });
   }
   return pairs;
 }
@@ -642,11 +584,11 @@ export function getUnitQuickSummary(
     lastSession: lastSessionData,
     monthlyAverage: monthlySummary.avg,
     targetMonthDate: now.toISOString(),
-    previousMonthAverage: prevMonthSessions.length > 0 && monthlySummary.avgDiff !== null ? Math.round(monthlySummary.avg / (1 + (monthlySummary.avgDiff / 100))) : 0,
+    previousMonthAverage: monthlySummary.prevAvg ?? 0,
     averageGrowth: monthlySummary.avgDiff,
     evolution: {
       last4Average: evolutionSummary.avg,
-      prev4Average: prev4Sessions.length > 0 && evolutionSummary.avgDiff !== null ? Math.round(evolutionSummary.avg / (1 + (evolutionSummary.avgDiff / 100))) : 0,
+      prev4Average: evolutionSummary.prevAvg ?? 0,
       growth: evolutionSummary.avgDiff,
       hasData: last4Sessions.length > 0
     },
@@ -678,7 +620,6 @@ export function getUnitQuickSummary(
 }
 
 import { isNoMeeting } from '../core';
-import { getPastSundaysInRange, formatLocalDate } from '../../attendance-utils';
 
 export function getPeriodInsights(
   filteredSessions: AttendanceSession[],
@@ -686,166 +627,81 @@ export function getPeriodInsights(
   allMembers: Member[],
   periodResults?: ConsolidatedDateResult[]
 ) {
-  if (periodResults && periodResults.length >= 2) {
-    const half = Math.floor(periodResults.length / 2);
-    const firstHalf = periodResults.slice(0, half);
-    const secondHalf = periodResults.slice(half);
-
-    const firstIds = new Set<string>();
-    firstHalf.forEach((res) => res.uniquePresentMemberIds.forEach((id) => firstIds.add(id)));
-
-    const secondIds = new Set<string>();
-    secondHalf.forEach((res) => res.uniquePresentMemberIds.forEach((id) => secondIds.add(id)));
-
-    let mantiveram = 0;
-    let sumiram = 0;
-    firstIds.forEach((id) => {
-      if (secondIds.has(id)) mantiveram++;
-      else sumiram++;
-    });
-
-    let novos = 0;
-    let retornaram = 0;
-
-    secondIds.forEach((id) => {
-      if (!firstIds.has(id)) {
-        const m = allMembers.find((member) => member.id === id);
-        if (m && m.createdAt) {
-          const cDate = parseISO(m.createdAt).getTime();
-          const splitDate = parseISO(secondHalf[0].date).getTime();
-          if (cDate > splitDate - 7 * 24 * 60 * 60 * 1000) {
-            novos++;
-          } else {
-            retornaram++;
-          }
-        } else {
-          retornaram++;
-        }
-      }
-    });
-
-    const retentionPercent = firstIds.size > 0 ? Math.round((mantiveram / firstIds.size) * 100) : 0;
-    return { mantiveram, sumiram, novos, retornaram, retentionPercent };
-  }
-
-  if (filteredSessions.length < 2) return null;
-  const sorted = [...filteredSessions].sort((a,b) => new Date(a.sessionDate).getTime() - new Date(b.sessionDate).getTime());
-  
-  const half = Math.floor(sorted.length / 2);
-  const firstHalf = sorted.slice(0, half);
-  const secondHalf = sorted.slice(half);
-
-  const getPresentIds = (sessions: AttendanceSession[]) => {
-    const ids = new Set<string>();
-    sessions.forEach(s => {
-      const recs = getRecordsForSession(s.id);
-      recs.forEach(r => { if (r.present) ids.add(r.memberId); });
-    });
-    return ids;
-  };
-
-  const firstIds = getPresentIds(firstHalf);
-  const secondIds = getPresentIds(secondHalf);
-
-  let mantiveram = 0;
-  let sumiram = 0;
-  firstIds.forEach(id => {
-    if (secondIds.has(id)) mantiveram++;
-    else sumiram++;
-  });
-
-  let novos = 0;
-  let retornaram = 0;
-  
-  secondIds.forEach(id => {
-    if (!firstIds.has(id)) {
-      const m = allMembers.find(member => member.id === id);
-      if (m && m.createdAt) {
-         const cDate = parseISO(m.createdAt).getTime();
-         const splitDate = parseISO(secondHalf[0].sessionDate).getTime();
-         if (cDate > splitDate - (7 * 24 * 60 * 60 * 1000)) {
-           novos++;
-         } else {
-           retornaram++;
-         }
-      } else {
-         retornaram++;
-      }
+  const friends = new Set(allMembers.filter(member => member.isFriendOfChurch).map(member => member.id));
+  const byDate = new Map<string, Set<string>>();
+  if (periodResults) {
+    for (const result of periodResults) {
+      if (result.totalNominalPresent === 0 && (result.numericOnlyTotal ?? 0) > 0) continue;
+      byDate.set(result.date, new Set(result.uniquePresentMemberIds));
     }
-  });
-
-  const retentionPercent = firstIds.size > 0 ? Math.round((mantiveram / firstIds.size) * 100) : 0;
-  return { mantiveram, sumiram, novos, retornaram, retentionPercent };
-}
-
-export interface SundayStatusItem {
-  date: string;
-  status: 'completed' | 'no_meeting' | 'not_recorded';
-}
-
-export interface UnitQualityStats {
-  completed: number;
-  noMeeting: number;
-  notRecorded: number;
-  avgDifference: string;
-  sundaysDetail?: SundayStatusItem[];
-}
-
-export function getQualityStats(
-  unitId: string | undefined,
-  filteredSessions: AttendanceSession[],
-  allSessions: AttendanceSession[],
-  startD: Date,
-  endD: Date,
-  getRecordsForSession: (sessionId: string) => AttendanceRecord[],
-  members: Member[],
-  periodResults?: ConsolidatedDateResult[]
-): UnitQualityStats {
-  let qualityStats: UnitQualityStats = { completed: 0, noMeeting: 0, notRecorded: 0, avgDifference: '0.0', sundaysDetail: [] };
-  if (!unitId || allSessions.length === 0) return qualityStats;
-  
-  const sorted = [...allSessions].sort((a,b) => a.sessionDate.localeCompare(b.sessionDate));
-  const firstSessionDate = parseISO(sorted[0].sessionDate);
-  const effectiveStart = (firstSessionDate.getTime() > startD.getTime()) ? firstSessionDate : startD;
-  const expectedSundays = getPastSundaysInRange(formatLocalDate(effectiveStart), formatLocalDate(endD));
-  
-  let noMeetingCount = 0;
-  let notRecordedCount = 0;
-  let diffSum = 0;
-  let diffCount = 0;
-  const sundaysDetail: Array<{ date: string; status: 'completed' | 'no_meeting' | 'not_recorded' }> = [];
-  
-  for (const sun of expectedSundays) {
-    const sunSessions = allSessions.filter((s) => s.sessionDate === sun);
-    if (sunSessions.length === 0) {
-      notRecordedCount++;
-      sundaysDetail.push({ date: sun, status: 'not_recorded' });
-    } else if (sunSessions.every((s) => isNoMeeting(s))) {
-      noMeetingCount++;
-      sundaysDetail.push({ date: sun, status: 'no_meeting' });
-    } else {
-      sundaysDetail.push({ date: sun, status: 'completed' });
-      for (const sess of sunSessions) {
-        if (sess.numericCount && sess.numericCount > 0) {
-          const recs = getRecordsForSession(sess.id);
-          const totalPart = getTotalParticipationCount(sess, recs, members);
-          const diff = Math.abs(totalPart - sess.numericCount);
-          diffSum += diff;
-          diffCount++;
-        }
+  } else {
+    for (const session of getCompletedSessions(filteredSessions)) {
+      const ids = byDate.get(session.sessionDate) ?? new Set<string>();
+      for (const id of getRecordedNominalIds(session, getRecordsForSession(session.id), true)) {
+        if (!friends.has(id)) ids.add(id);
       }
+      byDate.set(session.sessionDate, ids);
     }
   }
-  
-  const completedCount = periodResults ? periodResults.length : filteredSessions.length;
+
+  const dates = [...byDate.keys()].sort();
+  if (dates.length < 2) return null;
+
+  const half = Math.floor(dates.length / 2);
+  const firstDates = dates.slice(0, half);
+  const secondDates = dates.slice(half);
+  const firstHalfCounts: Record<string, number> = {};
+  const lastFirstHalfDate: Record<string, string> = {};
+  for (const date of firstDates) {
+    for (const id of byDate.get(date) ?? []) {
+      firstHalfCounts[id] = (firstHalfCounts[id] ?? 0) + 1;
+      lastFirstHalfDate[id] = date;
+    }
+  }
+  const first = new Set(firstDates.flatMap(date => [...(byDate.get(date) ?? [])]));
+  const second = new Set(secondDates.flatMap(date => [...(byDate.get(date) ?? [])]));
+  const bothIds = [...first].filter(id => second.has(id));
+  const onlyFirstIds = [...first].filter(id => !second.has(id));
+  const onlySecondIds = [...second].filter(id => !first.has(id));
+  const activeParticipationById = new Map(
+    allMembers.map(member => [member.id, member.participatesInAttendance !== false])
+  );
+  const activeOnlyFirstIds = onlyFirstIds.filter(id => activeParticipationById.get(id) ?? true);
+  const both = bothIds.length;
 
   return {
-      completed: completedCount,
-      noMeeting: noMeetingCount,
-      notRecorded: notRecordedCount,
-      avgDifference: diffCount > 0 ? (diffSum / diffCount).toFixed(1) : '0.0',
-      sundaysDetail
+    both,
+    onlyFirst: onlyFirstIds.length,
+    onlySecond: onlySecondIds.length,
+    bothIds,
+    onlyFirstIds,
+    onlySecondIds,
+    activeOnlyFirstIds,
+    firstHalfCounts,
+    lastFirstHalfDate,
+    completeSundaysCount: dates.length,
+    firstDates,
+    secondDates,
+    continuityPercent: first.size > 0 ? Math.round((both / first.size) * 100) : null,
   };
+}
+
+function toComparisonPoints(results: readonly ConsolidatedDateResult[], quality: UnitQualityCoverage) {
+  const byDate = new Map(quality.sundaysDetail.map(day => [day.date, day]));
+  return results.map(result => {
+    const status = byDate.get(result.date);
+    return {
+      date: result.date,
+      total: result.totalParticipation,
+      membros: result.totalNominalPresent,
+      amigos: result.totalVisitors,
+      transmissao: result.totalOnline,
+      conferencia: result.numericOnlyTotal ?? 0,
+      isStakeConference: Boolean(result.isStakeConference),
+      isIncomplete: Boolean(status?.pendingLocationNames.length),
+      meetingScope: status?.meetingScope,
+    };
+  });
 }
 
 export function getUnitAnalytics(
@@ -858,8 +714,16 @@ export function getUnitAnalytics(
   getRecordsForSession: (sessionId: string) => AttendanceRecord[],
   members: Member[],
   groups: UnitGroup[] = [],
-  unitName?: string
+  unitName?: string,
+  previousBounds?: AttendancePeriodBounds,
 ) {
+  const sourceRecords = getRecordsForSession;
+  const recordsBySession = new Map<string, AttendanceRecord[]>();
+  getRecordsForSession = (id) => {
+    const records = recordsBySession.get(id) ?? sourceRecords(id);
+    recordsBySession.set(id, records);
+    return records;
+  };
   const nominalMembers = members.filter(m => !m.isFriendOfChurch);
 
   let periodResults: ConsolidatedDateResult[] | undefined;
@@ -895,6 +759,21 @@ export function getUnitAnalytics(
     unitName
   );
 
+  const rosterByDate = periodResults ? getEligibleIdsByDate(periodResults, getRecordsForSession, members) : undefined;
+  const retention = getRetentionSummary(filteredSessions, getRecordsForSession, nominalMembers, allSessions, periodResults, rosterByDate);
+  const quality = getQualityStats(unitId, filteredSessions, allSessions, startD, endD, getRecordsForSession, members, periodResults, groups);
+  const completeDays = new Set(quality.sundaysDetail.filter(day => day.status === 'completed' && day.pendingLocationNames.length === 0).map(day => day.date));
+  const previousQuality = previousBounds && prevSessions
+    ? getQualityStats(unitId, prevSessions, allSessions, previousBounds.start, previousBounds.end, getRecordsForSession, members, prevResults, groups)
+    : undefined;
+  const comparison = previousBounds && previousQuality
+    ? getAttendanceComparison(
+        { start: startD, end: endD }, previousBounds,
+        toComparisonPoints(periodResults ?? [], quality), toComparisonPoints(prevResults ?? [], previousQuality),
+        quality.sundaysDetail,
+      )
+    : undefined;
+
   return {
     summary: getParticipationSummary(
       filteredSessions,
@@ -904,25 +783,15 @@ export function getUnitAnalytics(
       periodResults,
       prevResults
     ),
-    retention: getRetentionSummary(
-      filteredSessions,
-      getRecordsForSession,
-      nominalMembers,
-      allSessions,
-      periodResults
-    ),
+    retention,
     groupAttendance: getGroupAttendance(
       filteredSessions,
       getRecordsForSession,
       members,
-      periodResults
+      periodResults,
+      rosterByDate,
     ),
-    distribution: getAttendanceDistribution(
-      filteredSessions,
-      getRecordsForSession,
-      nominalMembers,
-      periodResults
-    ),
+    distribution: summarizeAttendanceDistribution(retention.memberStats),
     evolutionChart: getEvolutionChartData(
       filteredSessions,
       getRecordsForSession,
@@ -931,17 +800,12 @@ export function getUnitAnalytics(
       periodResults
     ),
     flowPairs: getFlowPairs(filteredSessions, getRecordsForSession, periodResults),
-    insights: getPeriodInsights(filteredSessions, getRecordsForSession, members, periodResults),
-    quality: getQualityStats(
-      unitId,
-      filteredSessions,
-      allSessions,
-      startD,
-      endD,
-      getRecordsForSession,
-      members,
-      periodResults
-    ),
+    insights: getPeriodInsights(filteredSessions, getRecordsForSession, members, periodResults?.filter(day => completeDays.has(day.date))),
+    quality,
+    comparison,
+    previousQuality,
+    previousConsolidatedResults: prevResults ?? [],
+    rosterByDate,
     alerts: getAttentionList(nominalMembers, allSessions, getRecordsForSession),
     meetingBreakdown,
     // Visão canônica dos domingos da unidade. Relatórios unitários devem usar

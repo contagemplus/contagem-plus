@@ -1,13 +1,6 @@
-import React from 'react';
-import { StakeSection } from '@/components/stake/management/stake-section';
+import React from "react";
+import EstacaDadosClient from "./client";
 
 export default function EstacaDados() {
-  return (
-    <StakeSection
-      title="DADOS"
-      icon="bar_chart"
-      introduction="Espaço para os indicadores consolidados da estaca."
-      nextContent="Os dados de participação das unidades serão apresentados nesta área em uma próxima etapa."
-    />
-  );
+  return <EstacaDadosClient />;
 }

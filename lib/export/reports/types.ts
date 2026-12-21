@@ -1,7 +1,109 @@
+export interface ExportMeetingBreakdownItem {
+  name: string;
+  type: 'main' | 'group';
+  average: number;
+  sessionsCount: number;
+  peak: number;
+  uniqueParticipants?: number;
+}
+
+export interface ExportQualityStats {
+  completed: number;
+  noMeeting: number;
+  notRecorded: number;
+  totalExpected: number;
+  avgManualDiff: number | null;
+}
+
+export interface ExportFamilyItem {
+  id: string;
+  name: string;
+  status: 'full' | 'partial' | 'absent';
+  totalMembers: number;
+  presentMembers: number;
+  attendancePercentage: number;
+  absentNames: string[];
+}
+
+export interface ExportFamilySummary {
+  totalFamilies: number;
+  fullCount: number;
+  partialCount: number;
+  absentCount: number;
+  fullPercentage: number;
+  families: ExportFamilyItem[];
+}
+
+export interface ExportCallingItem {
+  organization: string;
+  title: string;
+  occupied: boolean;
+  memberName: string | null;
+  presentCount: number;
+  memberCallingsCount: number;
+}
+
+export interface ExportMultipleCallingMember {
+  memberName: string;
+  organization: string;
+  callingsText: string;
+  presentCount: number;
+}
+
+export interface ExportPresentWithoutCallingMember {
+  memberId: string;
+  name: string;
+  organization: string;
+  presentCount: number;
+  eligibleCount: number;
+  phone?: string;
+}
+
+export interface ExportCallingsSummary {
+  totalCallings: number;
+  occupiedCallings: number;
+  vacantCallings: number;
+  occupancyRate: number;
+  membersWithCallingCount: number;
+  membersWithMultipleCallingsCount: number;
+  presentWithoutCallingCount: number;
+  callings: ExportCallingItem[];
+  multipleCallings: ExportMultipleCallingMember[];
+  presentWithoutCalling: ExportPresentWithoutCallingMember[];
+}
+
+export interface ExportAaronicAwaitingMember {
+  memberId: string;
+  name: string;
+  baptismDate: string;
+  organization: string;
+}
+
+export interface ExportAaronicOrdainedMember {
+  memberId: string;
+  name: string;
+  baptismDate: string;
+  ordinationDate: string;
+  organization: string;
+}
+
+export interface ExportAaronicPriesthoodSummary {
+  totalMen: number;
+  withPriesthoodCount: number;
+  withoutPriesthoodCount: number;
+  percentage: number;
+  awaitingList: ExportAaronicAwaitingMember[];
+  ordainedList: ExportAaronicOrdainedMember[];
+}
+
 export interface UnitExportOptions {
   includeNominalList?: boolean;
   includeContactInfo?: boolean;
   retention?: any;
+  unitName?: string;
+  familySummary?: ExportFamilySummary | null;
+  callingsSummary?: ExportCallingsSummary | null;
+  aaronicPriesthood?: ExportAaronicPriesthoodSummary | null;
 }
 
 export interface NewMemberRetentionReportMember {
@@ -71,6 +173,19 @@ export interface UnitReportData {
 
   // Retenção de Membros Novos
   retention?: NewMemberRetentionReportData | null;
+
+  // Campos estendidos para visão completa e alinhamento com /unidade/dados
+  uniqueParticipants?: number;
+  averageDifference?: number | null;
+  unclassifiedCount?: number;
+  meetingBreakdown?: ExportMeetingBreakdownItem[];
+  returnedMembers?: MemberParticipationData[];
+  absent4PlusMembers?: MemberParticipationData[];
+  qualityStats?: ExportQualityStats;
+  familySummary?: ExportFamilySummary | null;
+  callingsSummary?: ExportCallingsSummary | null;
+  aaronicPriesthood?: ExportAaronicPriesthoodSummary | null;
+  includeContactInfo?: boolean;
 }
 
 export interface OrganizationSummaryData {
@@ -82,12 +197,17 @@ export interface OrganizationSummaryData {
 }
 
 export interface OrganizationReportData {
+  unitName?: string;
   organizationName: string;
   periodLabel: string;
   totalMembers: number;
   averageAttendance: number;
   totalEligibleMeetings: number;
   maxAttendance: { value: number; date: string } | null;
+  unclassifiedCount?: number;
+  includeContactInfo?: boolean;
+  evolutionChart?: Array<{ date: string; total: number }>;
+  returnedMembers?: MemberParticipationData[];
   
   constancyDistribution: {
     high: { count: number; percentage: number };
@@ -145,6 +265,7 @@ export interface ExecutiveRetentionData {
   periodLabel: string;
   criteriaDescription: string;
   consideredMeetingsCount: number;
+  inactiveMembers?: Array<{ name: string; organization: string; baptismDate: string }>;
 }
 
 /**
@@ -214,10 +335,17 @@ export interface ExecutiveReportData {
     lowParticipation: ExecutiveLimitedList;
     noRecentParticipation: ExecutiveLimitedList;
     returnedRecent: ExecutiveLimitedList;
+    absent4Plus?: ExecutiveLimitedList;
   };
 
   organizations: OrganizationSummaryData[];
 
   /** Indicador compacto e dados de retenção de membros novos para o relatório executivo */
   retention?: ExecutiveRetentionData;
+
+  meetingBreakdown?: ExportMeetingBreakdownItem[];
+  qualityStats?: ExportQualityStats;
+  familySummary?: ExportFamilySummary | null;
+  callingsSummary?: ExportCallingsSummary | null;
+  aaronicPriesthood?: ExportAaronicPriesthoodSummary | null;
 }

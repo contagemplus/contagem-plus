@@ -42,10 +42,18 @@ describe('History Integrity and Max Attendance Tests', () => {
       evolutionChart: [],
       flowPairs: [] as any,
       insights: null,
-      quality: { completed: 2, noMeeting: 0, notRecorded: 0, avgDifference: '0' },
+      quality: {
+        completed: 2, noMeeting: 0, notRecorded: 0, partial: 0, avgDifference: '0',
+        manualComparisons: 0, manualDifferenceSum: 0, sessionsWithManualCount: 0,
+        sessionsWithNominalList: 0, completedSessions: 2, sundaysDetail: [],
+      },
       alerts: { dropMembers: [], noRecentPresence: 0, returnedRecent: 0, dropRecent: 0, absent4PlusMembers: [], returnedMembers: [], noRecentPresenceMembers: [], returnedRecentMembers: [], dropRecentMembers: [] } as any,
       meetingBreakdown: [],
-      consolidatedResults: []
+      consolidatedResults: [],
+      previousConsolidatedResults: [],
+      previousQuality: undefined,
+      comparison: undefined,
+      rosterByDate: undefined,
     };
 
     const orgData = getOrganizationReportData('Quórum de élderes', 'Test', analyticsMock, [m1], [s1, s2], records);

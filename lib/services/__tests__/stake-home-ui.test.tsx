@@ -14,7 +14,7 @@ describe('UI: Página Inicial da Estaca (/estaca/inicio)', () => {
     (db as any).memoryData = null;
   });
 
-  it('renderiza o cabeçalho institucional com Estaca Contagem e subtítulo oficial', () => {
+  it('renderiza cabeçalho minimalista com Visão Geral sem eyebrow ou subtítulo redundante', () => {
     const stake = db.getStake(CONTAGEM_STAKE_ID)!;
     const units = db.getUnitsByStake(CONTAGEM_STAKE_ID);
 
@@ -24,12 +24,12 @@ describe('UI: Página Inicial da Estaca (/estaca/inicio)', () => {
       </StakeScopeProvider>
     );
 
-    // O cabeçalho estático contém os elementos solicitados
-    assert.match(html, /Estaca Contagem/);
-    assert.match(html, /Acompanhamento das unidades e apoio aos líderes/);
+    assert.match(html, /Visão Geral/);
+    assert.match(html, /Dom\. /);
+    assert.doesNotMatch(html, /Acompanhamento das unidades e apoio aos líderes/);
   });
 
-  it('renderiza os cards de Frequência das Unidades, Participação da Estaca e Próximos Módulos', () => {
+  it('renderiza blocos essenciais sem redundâncias, texto repetido ou HTML interativo aninhado', () => {
     const stake = db.getStake(CONTAGEM_STAKE_ID)!;
     const units = db.getUnitsByStake(CONTAGEM_STAKE_ID);
 
@@ -39,44 +39,64 @@ describe('UI: Página Inicial da Estaca (/estaca/inicio)', () => {
       </StakeScopeProvider>
     );
 
-    // Card 1: Frequência das unidades
+    // Participação + Unidades
+    assert.match(html, /Participação da Estaca/);
     assert.match(html, /Frequência das unidades/);
+    assert.match(html, /grid-participacao-unidades/);
     assert.match(html, /Ala Barreiro/);
-    // Verifica que grupos NÃO aparecem como unidades independentes
     assert.doesNotMatch(html, /Grupo Olhos d&#x27;Água|Grupo Olhos d'Água/);
 
-    // Card 2: Participação da Estaca
-    assert.match(html, /Participação da Estaca/);
-    assert.match(html, /Participação no domingo/);
-    assert.match(html, /sem ranking ou comparação/);
+    // Acompanhamento enxuto (sem rodapé redundante "Ver totais por unidade")
+    assert.match(html, /Acompanhamento das unidades/);
+    assert.match(html, /Sem presença recente/);
+    assert.match(html, /Redução de participação/);
+    assert.match(html, /Retornos observados/);
+    assert.doesNotMatch(html, /Ver totais por unidade/);
+    assert.doesNotMatch(html, /sem ranking ou comparação/);
 
-    // Módulos / Acesso rápido
-    assert.match(html, /Acesso rápido/);
-    assert.match(html, /Unidades/);
-    assert.match(html, /Conselho/);
-    assert.match(html, /Gestão/);
-    assert.match(html, /Indicadores/);
+    // Pontos de atenção + Agenda da Estaca unificada (sem seção genérica "Informações importantes")
+    assert.match(html, /Pontos de atenção/);
+    assert.match(html, /Agenda da Estaca/);
+    assert.match(html, /Reunião do Sumo Conselho/);
+    assert.match(html, /\/estaca\/sumo\/reunioes/);
+    assert.match(html, /Escala do 4º Domingo/);
+    assert.doesNotMatch(html, /Informações importantes/);
+
+    // Aniversariantes enxuto
+    assert.match(html, /Aniversariantes/);
+    assert.match(html, /section-aniversariantes-estaca/);
+    assert.doesNotMatch(html, /section-acesso-rapido-estaca/);
+
+    // Acessibilidade HTML & MD3 (sem Link>Button, sem text-[11px], sem dark/amber/emerald)
+    assert.doesNotMatch(html, /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<button\b/);
+    assert.doesNotMatch(html, /text-\[11px\]/);
+    assert.doesNotMatch(html, /text-\[10px\]/);
+    assert.doesNotMatch(html, /dark:/);
+    assert.doesNotMatch(html, /amber-/);
+    assert.doesNotMatch(html, /emerald-/);
   });
 
-  it('resumo de serviço fornece todas as seções e dados necessários para a página', () => {
+  it('resumo de serviço fornece todas as seções e composição sem duplicação', () => {
     const summary = getStakeHomeSummary(CONTAGEM_STAKE_ID, { referenceDate: '2026-09-20' });
 
     assert.equal(summary.stakeName, 'Estaca Contagem');
     assert.ok(summary.units.length > 0);
     assert.ok(summary.units.some(u => u.status === 'lancado' || u.status === 'pendente'));
-
-    // Grupos não vazam
     assert.equal(summary.units.some(u => u.unitName.includes("Olhos d'Água")), false);
-
-    // Indicadores consolidados
     assert.ok(summary.participation.currentTotal >= 0);
     assert.ok(summary.participation.differenceText.includes('pessoas'));
-
-    // Módulos
     assert.equal(summary.futureModules.length, 4);
-    assert.ok(summary.futureModules.some(m => m.title === 'Unidades'));
-    assert.ok(summary.futureModules.some(m => m.title === 'Conselho'));
-    assert.ok(summary.futureModules.some(m => m.title === 'Gestão'));
-    assert.ok(summary.futureModules.some(m => m.title === 'Indicadores'));
+
+    const stake = db.getStake(CONTAGEM_STAKE_ID)!;
+    const units = db.getUnitsByStake(CONTAGEM_STAKE_ID);
+    const html = renderToStaticMarkup(
+      <StakeScopeProvider scope={{ stake, units }}>
+        <StakeHomePage />
+      </StakeScopeProvider>
+    );
+
+    assert.match(html, /Membros/);
+    assert.match(html, /Visitantes/);
+    assert.match(html, /Transmissão/);
   });
 });

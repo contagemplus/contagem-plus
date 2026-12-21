@@ -26,6 +26,7 @@ import {
 // Utils and types
 import { getBirthdaysForWeek, getBirthdaysForMonth, parseMemberBirthData, calculateAge } from '@/lib/utils';
 import { Member } from '@/lib/types';
+import { groupPresentMembersByFamily } from '@/lib/services/families';
 import { evaluateNewFrequencyFlow, NewFrequencyAction, MeetingFrequencyOption } from '@/lib/attendance-new-flow';
 
 const FrequencyLaunchDialog = dynamic(
@@ -40,6 +41,11 @@ const AtaLaunchDialog = dynamic(
 
 import { SacramentalMinutesService } from '@/lib/services/sacramental-minutes';
 import { SacramentalMeetingRecord } from '@/lib/types';
+import {
+  getUnitConferenceForDate,
+  getUnitConferenceLabel,
+  getUpcomingUnitConference,
+} from '@/lib/services/unit-conferences';
 
 function getMemberBirthday(m: Member): Date {
   const parsed = parseMemberBirthData(m);
@@ -124,6 +130,21 @@ export default function UnidadeDashboardClient() {
 
   const activeGroups = user?.unitId ? db.getActiveGroupsForUnit(user.unitId) : [];
   const currentUnit = user?.unitId ? db.getUnit(user.unitId) : null;
+
+  const nextSundayUnitConference = useMemo(() => {
+    void dbTick;
+    if (!user?.unitId || !nextSundayDateStr) return null;
+    return getUnitConferenceForDate(user.unitId, nextSundayDateStr);
+  }, [user?.unitId, nextSundayDateStr, dbTick]);
+
+  const upcomingUnitConference = useMemo(() => {
+    void dbTick;
+    if (!user?.unitId) return null;
+    const todayIso = format(new Date(), 'yyyy-MM-dd');
+    return getUpcomingUnitConference(user.unitId, todayIso, 30);
+  }, [user?.unitId, dbTick]);
+
+  const unitConferenceLabel = getUnitConferenceLabel(currentUnit?.name);
 
   const handleRegistrarAtaClick = () => {
     if (activeGroups.length > 0) {
@@ -247,6 +268,38 @@ export default function UnidadeDashboardClient() {
           />
         </FadeIn>
 
+        {/* Aviso Automático de Conferência da Unidade (não bloqueia frequência) */}
+        {upcomingUnitConference && (
+          <SlideUp delay={0.08}>
+            <div
+              role="status"
+              id="unit-conference-upcoming-banner"
+              className="p-4 rounded-2xl bg-info-container text-on-info-container border border-info-border flex items-start gap-3"
+            >
+              <div className="w-10 h-10 rounded-full bg-surface text-on-info-container flex items-center justify-center shrink-0 border border-info-border/70">
+                <MaterialSymbol name="event_available" size={22} />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold">
+                    {unitConferenceLabel} · {upcomingUnitConference.fullDisplayDate}
+                  </p>
+                  {upcomingUnitConference.conference.date === nextSundayDateStr && (
+                    <StatusChip size="sm" variant="primary" label="Próximo domingo" />
+                  )}
+                </div>
+                <p className="text-xs leading-relaxed">
+                  Horário: <strong>{upcomingUnitConference.meetingTime}</strong>
+                  {upcomingUnitConference.conference.notes
+                    ? ` · ${upcomingUnitConference.conference.notes}`
+                    : ''}
+                  . A reunião sacramental e o registro de frequência acontecem normalmente na unidade.
+                </p>
+              </div>
+            </div>
+          </SlideUp>
+        )}
+
         {/* 1. Alerta Prioritário: Frequência Pendente */}
         {mainCardState.type === 'state2' && (
           <SlideUp delay={0.1}>
@@ -354,9 +407,19 @@ export default function UnidadeDashboardClient() {
               <div>
                 <div className="flex justify-between items-start mb-3">
                   <div className="space-y-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-primary bg-primary-container/40 px-2.5 py-0.5 rounded-full inline-block">
-                      Próximo Domingo
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-primary bg-primary-container/40 px-2.5 py-0.5 rounded-full inline-block">
+                        Próximo Domingo
+                      </span>
+                      {nextSundayUnitConference && (
+                        <StatusChip
+                          size="sm"
+                          variant="info"
+                          icon="event_available"
+                          label={unitConferenceLabel}
+                        />
+                      )}
+                    </div>
                     <h3 className="text-lg font-bold text-on-surface">Ata Sacramental</h3>
                     <p className="text-xs text-on-surface-variant font-medium">
                       {nextSundayDateStr ? format(parseISO(nextSundayDateStr.includes('T') ? nextSundayDateStr : `${nextSundayDateStr}T12:00:00`), "dd 'de' MMMM", { locale: ptBR }) : 'Próximo domingo'}
@@ -1069,7 +1132,7 @@ export default function UnidadeDashboardClient() {
                 data.lastSession.date
               );
               const presentIds = new Set(consolidated.uniquePresentMemberIds);
-              const presentMembers = members.filter(m => presentIds.has(m.id)).sort((a,b) => a.fullName.localeCompare(b.fullName));
+              const presentMembers = members.filter(m => presentIds.has(m.id)).sort((a,b) => a.fullName.localeCompare(b.fullName, 'pt-BR'));
               
               if (presentMembers.length === 0) {
                 return (
@@ -1082,28 +1145,78 @@ export default function UnidadeDashboardClient() {
                   </div>
                 );
               }
+
+              const unitFamilies = db.getVisibleFamilies(user.unitId);
+              const { familyGroups, individualMembers } = groupPresentMembersByFamily(
+                presentMembers,
+                unitFamilies,
+                members
+              );
               
               return (
-                <div className="space-y-2">
+                <div className="space-y-4">
                   <div className="text-xs font-semibold text-on-surface-variant px-1">
                     {presentMembers.length} {presentMembers.length === 1 ? 'membro identificado' : 'membros identificados'}
+                    {familyGroups.length > 0 && ` · ${familyGroups.length} ${familyGroups.length === 1 ? 'família' : 'famílias'}`}
                   </div>
-                  <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
-                    {presentMembers.map((m) => {
-                      return (
-                        <MemberListItem
-                          key={m.id}
-                          isGrouped={true}
-                          showChevron={true}
-                          name={m.fullName}
-                          onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
-                          actions={
-                            <ContactActionButton phone={m.phone} />
-                          }
-                        />
-                      );
-                    })}
-                  </div>
+
+                  {familyGroups.length > 0 && (
+                    <div className="space-y-3">
+                      {familyGroups.map((group) => (
+                        <div
+                          key={group.family.id}
+                          className="bg-surface rounded-2xl border border-surface-container/60 shadow-card overflow-hidden"
+                        >
+                          <div className="px-3.5 sm:px-4 py-2.5 bg-surface-container-low/60 border-b border-surface-container/50 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                            <h3 className="text-sm sm:text-[15px] font-bold text-primary truncate">
+                              {group.displayName}
+                            </h3>
+                            <span className="text-xs font-medium text-on-surface-variant shrink-0">
+                              {group.members.length} {group.members.length === 1 ? 'presente' : 'presentes'} · {group.absentCount} {group.absentCount === 1 ? 'ausente' : 'ausentes'}
+                            </span>
+                          </div>
+                          <div className="divide-y divide-surface-container/40">
+                            {group.members.map((m) => (
+                              <MemberListItem
+                                key={m.id}
+                                isGrouped={true}
+                                showChevron={true}
+                                name={m.fullName}
+                                onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
+                                actions={
+                                  <ContactActionButton phone={m.phone} />
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {individualMembers.length > 0 && (
+                    <div className="space-y-2">
+                      {familyGroups.length > 0 && (
+                        <div className="text-xs font-semibold text-on-surface-variant px-1 pt-1">
+                          Demais membros ({individualMembers.length})
+                        </div>
+                      )}
+                      <div className="bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
+                        {individualMembers.map((m) => (
+                          <MemberListItem
+                            key={m.id}
+                            isGrouped={true}
+                            showChevron={true}
+                            name={m.fullName}
+                            onClick={() => router.push(`/unidade/membros/${m.id}/historico`)}
+                            actions={
+                              <ContactActionButton phone={m.phone} />
+                            }
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}

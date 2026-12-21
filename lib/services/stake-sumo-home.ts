@@ -34,6 +34,7 @@ export interface StakeSumoHomeMetrics {
   activeCallingsCount: number;
   activeAssignmentsCount: number;
   activeOrganizationsCount: number;
+  councilPendingCount?: number;
   nextMeetingInfo?: StakeSumoNextMeetingInfo;
   nextScheduleInfo?: {
     title: string;
@@ -67,6 +68,10 @@ export interface StakeSumoSmartNextMeeting {
   formatLabel?: string;
   location?: string;
   onlineUrl?: string;
+  firstPrayer?: string;
+  closingPrayer?: string;
+  callingsReleased?: Array<{ personName: string; callingName: string }>;
+  callingsSustained?: Array<{ personName: string; callingName: string }>;
 }
 
 export interface StakeSumoSmartAssignmentItem {
@@ -129,6 +134,13 @@ export function getCouncilMeetingStatusLabel(status: StakeCouncilMeetingStatus):
   }
 }
 
+function formatLocalDateIso(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 /**
  * Calcula a distância em dias de forma relativa e amigável.
  */
@@ -173,19 +185,40 @@ export function getStakeSumoHomeOverview(
   const scheduledMeetings = listStakeCouncilMeetings(stakeId, { status: 'scheduled' }, store as any);
 
   // 2. Resolução da próxima reunião do Sumo Conselho
-  const todayIso = options.referenceDateIso || new Date().toISOString().slice(0, 10);
+  const now = options.referenceDateIso
+    ? new Date(options.referenceDateIso.includes('T') ? options.referenceDateIso : `${options.referenceDateIso}T00:00:00`)
+    : new Date();
+  const todayIso = options.referenceDateIso ? options.referenceDateIso.slice(0, 10) : formatLocalDateIso(now);
   let nextCouncilMeeting: StakeCouncilMeeting | undefined;
+  let councilPendingCount = 0;
 
   if (scheduledMeetings.length > 0) {
+    const isUpcoming = (m: StakeCouncilMeeting) => {
+      if (m.date > todayIso) return true;
+      if (m.date < todayIso) return false;
+      if (options.referenceDateIso && options.referenceDateIso.includes('T')) {
+        const meetingTime = m.time || '06:30';
+        const meetingDateTime = new Date(`${m.date}T${meetingTime}:00`);
+        const toleranceMs = 3 * 60 * 60 * 1000;
+        return !isNaN(meetingDateTime.getTime()) && meetingDateTime.getTime() + toleranceMs >= now.getTime();
+      }
+      return true;
+    };
+
     const upcoming = scheduledMeetings
-      .filter(m => m.date >= todayIso)
-      .sort((a, b) => a.date.localeCompare(b.date));
+      .filter(isUpcoming)
+      .sort((a, b) => {
+        const timeA = `${a.date}T${a.time || '06:30'}`;
+        const timeB = `${b.date}T${b.time || '06:30'}`;
+        return timeA.localeCompare(timeB);
+      });
+
+    councilPendingCount = scheduledMeetings.filter((m) => !isUpcoming(m)).length;
 
     if (upcoming.length > 0) {
       nextCouncilMeeting = upcoming[0];
     } else {
-      // Se não houver reunião futura agendada, utiliza a reunião agendada mais próxima
-      nextCouncilMeeting = scheduledMeetings.slice().sort((a, b) => a.date.localeCompare(b.date))[0];
+      nextCouncilMeeting = undefined;
     }
   }
 
@@ -206,6 +239,25 @@ export function getStakeSumoHomeOverview(
       (nextCouncilMeeting.onlineUrl && !nextCouncilMeeting.location ? 'online' : 'in_person');
     const formatLabel = meetingFormat === 'online' ? 'Online' : 'Presencial';
 
+    const topics: string[] = [];
+    if (nextCouncilMeeting.minuteTopics && nextCouncilMeeting.minuteTopics.length > 0) {
+      nextCouncilMeeting.minuteTopics.forEach(t => {
+        if (t.title?.trim()) topics.push(t.title.trim());
+      });
+    } else if (nextCouncilMeeting.agendaTopics && nextCouncilMeeting.agendaTopics.length > 0) {
+      nextCouncilMeeting.agendaTopics.forEach(t => {
+        if (t?.trim()) topics.push(t.trim());
+      });
+    }
+
+    const callingsReleased = (nextCouncilMeeting.callingsReleased || [])
+      .filter(c => c.personName?.trim() && c.callingName?.trim())
+      .map(c => ({ personName: c.personName.trim(), callingName: c.callingName.trim() }));
+
+    const callingsSustained = (nextCouncilMeeting.callingsSustained || [])
+      .filter(c => c.personName?.trim() && c.callingName?.trim())
+      .map(c => ({ personName: c.personName.trim(), callingName: c.callingName.trim() }));
+
     nextMeetingCard = {
       id: nextCouncilMeeting.id,
       date: nextCouncilMeeting.date,
@@ -213,9 +265,7 @@ export function getStakeSumoHomeOverview(
       relativeDays: formatRelativeDays(nextCouncilMeeting.date, todayIso),
       status: nextCouncilMeeting.status,
       statusLabel: getCouncilMeetingStatusLabel(nextCouncilMeeting.status),
-      agendaTopics: nextCouncilMeeting.agendaTopics && nextCouncilMeeting.agendaTopics.length > 0
-        ? [...nextCouncilMeeting.agendaTopics]
-        : [],
+      agendaTopics: topics,
       notes: nextCouncilMeeting.notes,
       attendeesCount: nextCouncilMeeting.attendeeMemberIds
         ? nextCouncilMeeting.attendeeMemberIds.length
@@ -225,6 +275,10 @@ export function getStakeSumoHomeOverview(
       formatLabel,
       location: nextCouncilMeeting.location,
       onlineUrl: nextCouncilMeeting.onlineUrl,
+      firstPrayer: nextCouncilMeeting.firstPrayer?.trim() || undefined,
+      closingPrayer: nextCouncilMeeting.closingPrayer?.trim() || undefined,
+      callingsReleased: callingsReleased.length > 0 ? callingsReleased : undefined,
+      callingsSustained: callingsSustained.length > 0 ? callingsSustained : undefined,
     };
   }
 
@@ -280,10 +334,19 @@ export function getStakeSumoHomeOverview(
       statusBadge: 'Acessar',
     },
     {
-      id: 'mordomias',
-      title: 'Mordomias e Acompanhamento',
+      id: 'guia',
+      title: 'Guia de Atuação',
       description: 'Unidades e responsabilidades dos conselheiros.',
       icon: 'task_alt',
+      href: '/estaca/sumo/guia-atuacao',
+      available: true,
+      statusBadge: 'Acessar',
+    },
+    {
+      id: 'mordomias',
+      title: 'Mordomia e Designações',
+      description: 'Orientações personalizadas conforme as mordomias do membro.',
+      icon: 'menu_book',
       href: '/estaca/sumo/mordomias',
       available: true,
       statusBadge: 'Acessar',
@@ -315,16 +378,9 @@ export function getStakeSumoHomeOverview(
       available: true,
       statusBadge: 'Acessar',
     },
-    {
-      id: 'guia',
-      title: 'Guia de Atuação',
-      description: 'Orientações personalizadas conforme as mordomias do membro.',
-      icon: 'menu_book',
-      href: '/estaca/sumo/guia-atuacao',
-      available: true,
-      statusBadge: 'Acessar',
-    },
   ];
+
+  const uniqueNavigationCards = Array.from(new Map(navigationCards.map(c => [c.id, c])).values());
 
   return {
     stake: {
@@ -335,9 +391,10 @@ export function getStakeSumoHomeOverview(
       activeCallingsCount: activeCallings.length,
       activeAssignmentsCount: activeAssignments.length,
       activeOrganizationsCount: activeOrganizations.length,
+      councilPendingCount,
       nextMeetingInfo,
     },
-    navigationCards,
+    navigationCards: uniqueNavigationCards,
     smartCards: {
       nextMeeting: nextMeetingCard,
       myAssignments: myAssignmentsCard,
@@ -355,12 +412,21 @@ export function buildCouncilMeetingInviteMessage(
   currentHourOverride?: number
 ): string {
   const hour = typeof currentHourOverride === 'number' ? currentHourOverride : new Date().getHours();
-  let greeting = 'Bom dia amigos, segue abaixo as informações da nossa reunião de amanhã!';
+  let periodGreeting = 'Bom dia';
   if (hour >= 12 && hour < 18) {
-    greeting = 'Boa tarde amigos, segue abaixo as informações da nossa reunião de amanhã!';
-  } else if (hour >= 18 || hour < 0) {
-    greeting = 'Boa noite amigos, segue abaixo as informações da nossa reunião de amanhã!';
+    periodGreeting = 'Boa tarde';
+  } else if (hour >= 18 || hour < 5) {
+    periodGreeting = 'Boa noite';
   }
+
+  let timingPhrase = 'nossa próxima reunião!';
+  if (meeting.relativeDays === 'Amanhã') {
+    timingPhrase = 'nossa reunião de amanhã!';
+  } else if (meeting.relativeDays === 'Hoje') {
+    timingPhrase = 'nossa reunião de hoje!';
+  }
+
+  const greeting = `${periodGreeting} amigos, segue abaixo as informações da ${timingPhrase}`;
 
   // Data formatada como DD/MM/AAAA
   let formattedDate = meeting.date;
@@ -379,8 +445,13 @@ export function buildCouncilMeetingInviteMessage(
   const isOnline = meeting.format === 'online' || Boolean(meeting.onlineUrl && !meeting.location);
 
   if (isOnline && meeting.onlineUrl) {
-    blocks.push(`Link para o Zoom:\n${meeting.onlineUrl}`);
-    blocks.push('Ao entrar no link clique no botão "Ingressar"');
+    const isZoom = meeting.onlineUrl.toLowerCase().includes('zoom.us');
+    if (isZoom) {
+      blocks.push(`Link para o Zoom:\n${meeting.onlineUrl}`);
+      blocks.push('Ao entrar no link clique no botão "Ingressar"');
+    } else {
+      blocks.push(`Link da reunião:\n${meeting.onlineUrl}`);
+    }
   } else if (meeting.location) {
     blocks.push(`Local da reunião:\n${meeting.location}`);
   }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { AppDialog } from '@/components/design-system/modals';
 import { PrimaryButton, SecondaryButton } from '@/components/design-system/buttons';
-import { MaterialSymbol } from '@/components/design-system';
+import { MaterialSymbol } from './icons/MaterialSymbol';
 
 interface ConfirmDialogProps {
   isOpen: boolean;

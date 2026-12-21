@@ -336,7 +336,15 @@ export function resolveAttendanceGroupFromSnapshot(
   }
   
   if (member) {
-    const refDate = sessionDateStr ? new Date(sessionDateStr) : new Date();
+    let refDate: Date;
+    if (sessionDateStr) {
+      const ymd = sessionDateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      refDate = ymd
+        ? new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 12, 0, 0)
+        : new Date(sessionDateStr);
+    } else {
+      refDate = new Date();
+    }
     return resolveMemberAttendanceGroup(member, refDate);
   }
   
@@ -407,3 +415,4 @@ export { formatarMascaraData, validarDataBatismo } from './utils/date';
 export { generateId } from './utils/id';
 export { copyToClipboard } from './utils/clipboard';
 export { searchMembers, normalizeSearchString, matchesNormalizedSearch } from './utils/member-search';
+export { formatBrazilianPersonName, formatBrazilianFamilyName, formatCallingTitle } from './utils/name-formatting';

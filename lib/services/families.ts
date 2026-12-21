@@ -1,7 +1,8 @@
-import { Member, UnitFamily, FamilyRole, FamilyMemberLink, Gender } from '../types';
+import { Member, UnitFamily, FamilyRole, FamilyMemberLink, Gender, AttendanceRecord } from '../types';
 import { normalizeSearchString, matchesNormalizedSearch } from '../utils/member-search';
 import { calculateAge } from '../utils';
 import { generateId } from '../utils/id';
+import { formatBrazilianFamilyName } from '../utils/name-formatting';
 
 export interface FamilyMemberDetail {
   member: Member;
@@ -60,8 +61,8 @@ export function validateFamilySurname(surname?: string | null): {
     };
   }
 
-  // Formatação: Primeira letra maiúscula, restante minúscula
-  const formattedName = trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+  // Formatação: Primeira letra maiúscula, restante minúscula (respeitando apóstrofo/hífen)
+  const formattedName = formatBrazilianFamilyName(trimmed);
   return {
     isValid: true,
     formattedName,
@@ -333,4 +334,257 @@ export function searchFamilies(
     // Busca pelos integrantes da família
     return item.members.some(m => matchesNormalizedSearch(m.member.fullName, normalizedQuery));
   });
+}
+
+export interface PresentFamilyGroup {
+  family: UnitFamily;
+  displayName: string;
+  members: Member[];
+  totalMembersCount: number;
+  absentCount: number;
+}
+
+export interface GroupedPresentMembers {
+  familyGroups: PresentFamilyGroup[];
+  individualMembers: Member[];
+}
+
+export interface AttendanceFamilyGroup {
+  family: UnitFamily;
+  displayName: string;
+  records: AttendanceRecord[];
+  presentCount: number;
+  absentCount: number;
+  totalMembersCount: number;
+}
+
+export interface GroupedAttendanceRecords {
+  familyGroups: AttendanceFamilyGroup[];
+  individualRecords: AttendanceRecord[];
+}
+
+const FAMILY_ROLE_PRIORITY: Record<FamilyRole, number> = {
+  pai: 1,
+  mae: 2,
+  filho: 3,
+  outro: 4,
+};
+
+function compareFamilyHierarchy(
+  a: { isLeader: boolean; role: FamilyRole; name: string },
+  b: { isLeader: boolean; role: FamilyRole; name: string }
+): number {
+  if (a.isLeader !== b.isLeader) {
+    return a.isLeader ? -1 : 1;
+  }
+  const pA = FAMILY_ROLE_PRIORITY[a.role] ?? 99;
+  const pB = FAMILY_ROLE_PRIORITY[b.role] ?? 99;
+  if (pA !== pB) {
+    return pA - pB;
+  }
+  return a.name.localeCompare(b.name, 'pt-BR');
+}
+
+/**
+ * Agrupa membros presentes por famílias cadastradas da unidade.
+ * - Primeiro: famílias com ao menos 1 integrante presente, ordenadas alfabeticamente (pt-BR)
+ *   pelo sobrenome/displayName, com os presentes de cada família ordenados pela hierarquia:
+ *   Líder da Família -> Pai -> Mãe -> Filhos e filhas (ordem alfabética pt-BR) -> Outros (ordem alfabética pt-BR).
+ * - Depois: membros presentes sem vínculo familiar, ordenados alfabeticamente (pt-BR).
+ * - Calcula totalMembersCount e absentCount por família e garante que nenhum membro seja duplicado.
+ */
+export function groupPresentMembersByFamily(
+  presentMembers: readonly Member[],
+  unitFamilies: readonly UnitFamily[],
+  allUnitMembers?: readonly Member[]
+): GroupedPresentMembers {
+  const membersMap = new Map<string, Member>();
+  for (const m of allUnitMembers ?? presentMembers) {
+    membersMap.set(m.id, m);
+  }
+  for (const m of presentMembers) {
+    if (!membersMap.has(m.id)) {
+      membersMap.set(m.id, m);
+    }
+  }
+
+  const presentById = new Map<string, Member>();
+  for (const m of presentMembers) {
+    presentById.set(m.id, m);
+  }
+
+  const assignedMemberIds = new Set<string>();
+  const familyGroups: PresentFamilyGroup[] = [];
+
+  const sortedFamilies = unitFamilies
+    .map((family) => ({
+      family,
+      displayName: getFamilyDisplayName(family, unitFamilies, membersMap),
+    }))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));
+
+  for (const { family, displayName } of sortedFamilies) {
+    const validFamilyMemberIds = new Set<string>();
+    const presentFamilyEntries: Array<{ member: Member; role: FamilyRole; isLeader: boolean; name: string }> = [];
+
+    for (const link of family.members) {
+      const unitMember = membersMap.get(link.memberId);
+      if (unitMember && unitMember.unitId === family.unitId) {
+        validFamilyMemberIds.add(link.memberId);
+      }
+
+      if (assignedMemberIds.has(link.memberId)) continue;
+      const member = presentById.get(link.memberId);
+      if (member && member.unitId === family.unitId) {
+        assignedMemberIds.add(member.id);
+        presentFamilyEntries.push({
+          member,
+          role: link.role,
+          isLeader: Boolean(family.leaderMemberId && member.id === family.leaderMemberId),
+          name: member.fullName,
+        });
+      }
+    }
+
+    if (presentFamilyEntries.length > 0) {
+      presentFamilyEntries.sort(compareFamilyHierarchy);
+
+      const totalMembersCount = validFamilyMemberIds.size;
+      const absentCount = Math.max(0, totalMembersCount - presentFamilyEntries.length);
+
+      familyGroups.push({
+        family,
+        displayName,
+        members: presentFamilyEntries.map((e) => e.member),
+        totalMembersCount,
+        absentCount,
+      });
+    }
+  }
+
+  const individualMembers = presentMembers
+    .filter((m) => !assignedMemberIds.has(m.id))
+    .sort((a, b) => a.fullName.localeCompare(b.fullName, 'pt-BR'));
+
+  return {
+    familyGroups,
+    individualMembers,
+  };
+}
+
+/**
+ * Agrupa registros de frequência (aba Participantes ou Ausentes) por famílias cadastradas.
+ * Preserva as contagens reais de presentes/ausentes da sessão por família e suporta busca
+ * por sobrenome da família ou nome do integrante.
+ */
+export function groupAttendanceRecordsByFamily(
+  tabRecords: readonly AttendanceRecord[],
+  allSessionRecords: readonly AttendanceRecord[],
+  unitFamilies: readonly UnitFamily[],
+  allUnitMembers: readonly Member[],
+  searchQuery?: string | null
+): GroupedAttendanceRecords {
+  const membersMap = new Map<string, Member>();
+  for (const m of allUnitMembers) {
+    membersMap.set(m.id, m);
+  }
+
+  const tabRecordByMemberId = new Map<string, AttendanceRecord>();
+  for (const r of tabRecords) {
+    tabRecordByMemberId.set(r.memberId, r);
+  }
+
+  const sessionRecordByMemberId = new Map<string, AttendanceRecord>();
+  for (const r of allSessionRecords) {
+    sessionRecordByMemberId.set(r.memberId, r);
+  }
+
+  const normalizedQuery = searchQuery?.trim() ? normalizeSearchString(searchQuery) : '';
+  const assignedMemberIds = new Set<string>();
+  const familyGroups: AttendanceFamilyGroup[] = [];
+
+  const sortedFamilies = unitFamilies
+    .map((family) => ({
+      family,
+      displayName: getFamilyDisplayName(family, unitFamilies, membersMap),
+    }))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));
+
+  for (const { family, displayName } of sortedFamilies) {
+    const familyMatchesQuery = Boolean(
+      normalizedQuery &&
+        (matchesNormalizedSearch(family.name, normalizedQuery) ||
+          matchesNormalizedSearch(displayName, normalizedQuery))
+    );
+
+    let presentCount = 0;
+    let absentCount = 0;
+    const visibleEntries: Array<{
+      record: AttendanceRecord;
+      role: FamilyRole;
+      isLeader: boolean;
+      name: string;
+    }> = [];
+
+    for (const link of family.members) {
+      if (assignedMemberIds.has(link.memberId)) continue;
+      const member = membersMap.get(link.memberId);
+      if (member && member.unitId !== family.unitId) continue;
+
+      assignedMemberIds.add(link.memberId);
+
+      const sessionRec = sessionRecordByMemberId.get(link.memberId);
+      if (sessionRec) {
+        if (sessionRec.present) {
+          presentCount++;
+        } else {
+          absentCount++;
+        }
+      } else if (member) {
+        absentCount++;
+      }
+
+      const tabRec = tabRecordByMemberId.get(link.memberId);
+      if (!tabRec) continue;
+
+      const memberName = tabRec.memberNameSnapshot || member?.fullName || '';
+      if (
+        !normalizedQuery ||
+        familyMatchesQuery ||
+        matchesNormalizedSearch(memberName, normalizedQuery)
+      ) {
+        visibleEntries.push({
+          record: tabRec,
+          role: link.role,
+          isLeader: Boolean(family.leaderMemberId && link.memberId === family.leaderMemberId),
+          name: memberName,
+        });
+      }
+    }
+
+    if (visibleEntries.length > 0) {
+      visibleEntries.sort(compareFamilyHierarchy);
+      familyGroups.push({
+        family,
+        displayName,
+        records: visibleEntries.map((e) => e.record),
+        presentCount,
+        absentCount,
+        totalMembersCount: presentCount + absentCount,
+      });
+    }
+  }
+
+  const individualRecords = tabRecords
+    .filter((r) => {
+      if (assignedMemberIds.has(r.memberId)) return false;
+      if (!normalizedQuery) return true;
+      return matchesNormalizedSearch(r.memberNameSnapshot || '', normalizedQuery);
+    })
+    .sort((a, b) => (a.memberNameSnapshot || '').localeCompare(b.memberNameSnapshot || '', 'pt-BR'));
+
+  return {
+    familyGroups,
+    individualRecords,
+  };
 }

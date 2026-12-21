@@ -1,47 +1,121 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  AppBottomSheet,
   BackButton,
   Card,
+  ContactActionButton,
+  EmptyState,
+  FilterChip,
+  IconBadge,
   MaterialSymbol,
   PrimaryButton,
+  RouteLoadingView,
   SecondaryButton,
-  AppDialog,
+  StatusChip,
   toast,
-  EmptyState,
+  type StatusChipVariant,
 } from '@/components/design-system';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
+import { useSafeAuth } from '@/components/auth-provider';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import { canEditStakeModuleCard } from '@/lib/services/account-permissions';
+import { db } from '@/lib/storage';
 import { copyToClipboard } from '@/lib/utils';
 import {
-  getUnitConferencesGroupedByMonth,
   getAvailableConferenceYears,
+  getUnitConferenceDateStatus,
+  getUnitConferencesGroupedByMonth,
   MonthConferenceGroup,
   UnitConferenceDetails,
 } from '@/lib/services/unit-conferences';
 
+function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getConferenceCardStatusBadge(
+  dateIso: string,
+  todayIso: string
+): { label: string; variant: StatusChipVariant; icon: string } {
+  const status = getUnitConferenceDateStatus(dateIso, todayIso);
+  if (status === 'today') {
+    return { label: 'Hoje', variant: 'info', icon: 'today' };
+  }
+  if (status === 'past') {
+    return { label: 'Realizada', variant: 'success', icon: 'check_circle' };
+  }
+
+  // Verifica se falta <= 14 dias
+  const [ty, tm, td] = todayIso.split('-').map(Number);
+  const [cy, cm, cd] = dateIso.split('-').map(Number);
+  const diffDays = Math.round(
+    (new Date(cy, cm - 1, cd).getTime() - new Date(ty, tm - 1, td).getTime()) /
+      (1000 * 60 * 60 * 24)
+  );
+  if (diffDays <= 14) {
+    return { label: 'Em breve', variant: 'warning', icon: 'schedule' };
+  }
+  return { label: 'Agendada', variant: 'primary', icon: 'event_available' };
+}
+
 export default function ConferenciasUnidadesPage() {
-  const { stake } = useStakeScope();
+  const { stake, units: stakeUnits } = useStakeScope();
+  const { user } = useSafeAuth();
+  const dbTick = useDbSubscribe();
   const stakeId = stake?.id || 's1';
+
+  const canEdit = useMemo(() => {
+    void dbTick;
+    return Boolean(
+      user && canEditStakeModuleCard(user, 'conselho', 'conferencias_unidades', stakeId)
+    );
+  }, [user, stakeId, dbTick]);
 
   const [mounted, setMounted] = useState(false);
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
-  const [selectedConference, setSelectedConference] = useState<UnitConferenceDetails | null>(null);
+  const [selectedConference, setSelectedConference] =
+    useState<UnitConferenceDetails | null>(null);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   const availableYears = useMemo(() => {
+    void dbTick;
     if (!mounted) return [new Date().getFullYear()];
     return getAvailableConferenceYears(stakeId);
-  }, [mounted, stakeId]);
+  }, [mounted, stakeId, dbTick]);
 
   const monthGroups: MonthConferenceGroup[] = useMemo(() => {
+    void dbTick;
     if (!mounted) return [];
     return getUnitConferencesGroupedByMonth(stakeId, selectedYear);
-  }, [mounted, stakeId, selectedYear]);
+  }, [mounted, stakeId, selectedYear, dbTick]);
+
+  const coverageSummary = useMemo(() => {
+    void dbTick;
+    if (!mounted) return { scheduledUnits: 0, totalUnits: 0 };
+    const activeUnits = (
+      stakeUnits && stakeUnits.length > 0 ? stakeUnits : db.getUnitsByStake(stakeId)
+    ).filter((u) => u.active !== false);
+    const scheduledUnitIds = new Set<string>();
+    for (const g of monthGroups) {
+      for (const c of g.conferences) {
+        scheduledUnitIds.add(c.unit.id);
+      }
+    }
+    return {
+      scheduledUnits: scheduledUnitIds.size,
+      totalUnits: activeUnits.length,
+    };
+  }, [mounted, stakeUnits, stakeId, monthGroups, dbTick]);
 
   const handleCopyLink = async (url: string) => {
     const success = await copyToClipboard(url);
@@ -52,252 +126,357 @@ export default function ConferenciasUnidadesPage() {
     }
   };
 
+  const todayIso = getLocalTodayIso();
+
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-16">
+    <div className="flex flex-col pb-8 gap-4 w-full max-w-5xl mx-auto min-w-0">
       {/* 1. Navegação e Cabeçalho */}
       <div className="space-y-3 pt-1">
         <BackButton href="/estaca/sumo" />
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-outline-variant/30">
+          <div className="min-w-0">
             <h1
-              className="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface"
+              className="typography-headline text-on-surface"
               id="title-conferencias-unidades"
             >
               Conferências das Unidades
             </h1>
-            <p className="text-sm sm:text-base text-on-surface-variant leading-relaxed">
-              Consulte as datas, horários, locais e líderes das conferências anuais das alas e ramos.
+            <p className="typography-body-sm text-on-surface-variant mt-0.5">
+              Consulte datas, horários, locais e contatos do bispado das conferências anuais.
             </p>
           </div>
 
-          <Link href="/estaca/sumo/conferencias-unidades/editar" className="shrink-0 self-start sm:self-auto">
-            <PrimaryButton type="button" id="btn-gerenciar-conferencias" className="shadow-sm">
-              <MaterialSymbol name="edit_calendar" size={18} />
-              <span>Gerenciar Conferências</span>
-            </PrimaryButton>
-          </Link>
+          {canEdit && (
+            <Link
+              href="/estaca/sumo/conferencias-unidades/editar"
+              className="shrink-0 w-full sm:w-auto no-underline"
+            >
+              <PrimaryButton
+                type="button"
+                id="btn-gerenciar-conferencias"
+                iconLeft="edit_calendar"
+                className="w-full sm:w-auto"
+              >
+                Gerenciar Conferências
+              </PrimaryButton>
+            </Link>
+          )}
         </div>
       </div>
 
-      {/* 2. Filtro de Ano */}
-      <section aria-label="Filtro de Ano" className="flex items-center gap-2 overflow-x-auto pb-1">
-        <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant pr-1">
-          Ano:
-        </span>
-        <div className="inline-flex p-1 bg-surface-container rounded-xl border border-outline-variant/30 gap-1">
-          {availableYears.map(year => {
-            const isSelected = year === selectedYear;
-            return (
-              <button
-                key={year}
-                type="button"
-                onClick={() => setSelectedYear(year)}
-                className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-management text-on-management shadow-sm'
-                    : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
-                }`}
-              >
-                {year}
-              </button>
-            );
-          })}
+      {!mounted ? (
+        <RouteLoadingView title="Carregando conferências das unidades..." variant="list" />
+      ) : (
+        <>
+
+      {/* Aviso discreto no modo consulta */}
+      {!canEdit && (
+        <div
+          role="status"
+          className="flex items-start sm:items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-info-container text-on-info-container border border-info-border/70 text-xs font-medium"
+        >
+          <MaterialSymbol name="info" size={18} className="shrink-0 mt-0.5 sm:mt-0" />
+          <span>
+            Visualização em modo consulta. Alterações no calendário de conferências das unidades são feitas pela Presidência ou Secretários.
+          </span>
         </div>
+      )}
+
+      {/* 2. Filtro de Ano + Resumo de Cobertura */}
+      <section
+        aria-label="Filtro de Ano e Cobertura"
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+      >
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <span className="typography-caption font-bold uppercase tracking-wider text-on-surface-variant pr-1 shrink-0">
+            Ano:
+          </span>
+          {availableYears.map((year) => (
+            <FilterChip
+              key={year}
+              label={String(year)}
+              isSelected={year === selectedYear}
+              onClick={() => setSelectedYear(year)}
+              className="min-h-[44px]"
+            />
+          ))}
+        </div>
+
+        {coverageSummary.totalUnits > 0 && (
+          <StatusChip
+            size="md"
+            variant={
+              coverageSummary.scheduledUnits >= coverageSummary.totalUnits
+                ? 'success'
+                : 'neutral'
+            }
+            icon="domain"
+            label={`${coverageSummary.scheduledUnits} de ${coverageSummary.totalUnits} unidades em ${selectedYear}`}
+            className="self-start sm:self-auto"
+          />
+        )}
       </section>
 
       {/* 3. Lista de Meses com Conferências Agendadas */}
-      <section aria-label="Meses com Conferências" className="space-y-6">
+      <section aria-label="Meses com Conferências" className="space-y-4">
         {monthGroups.length === 0 ? (
-          <Card className="p-8 sm:p-12 text-center border border-outline-variant/30 rounded-3xl">
-            <EmptyState
-              icon="event_busy"
-              title={`Nenhuma conferência agendada em ${selectedYear}`}
-              description="Ainda não existem conferências de alas ou ramos cadastradas para este ano. Utilize o botão acima para programar as datas."
-            />
-            <div className="mt-6 flex justify-center">
-              <Link href="/estaca/sumo/conferencias-unidades/editar">
-                <PrimaryButton type="button">
-                  <MaterialSymbol name="add" size={18} />
-                  <span>Agendar Primeira Conferência</span>
-                </PrimaryButton>
-              </Link>
-            </div>
-          </Card>
+          <EmptyState
+            icon="event_busy"
+            title={`Nenhuma conferência agendada em ${selectedYear}`}
+            description={
+              canEdit
+                ? 'Ainda não existem conferências de alas ou ramos cadastradas para este ano. Utilize o botão abaixo para programar as datas.'
+                : 'Ainda não existem conferências de alas ou ramos cadastradas para este ano.'
+            }
+            action={
+              canEdit ? (
+                <Link href="/estaca/sumo/conferencias-unidades/editar" className="no-underline">
+                  <PrimaryButton type="button" iconLeft="add">
+                    Agendar Primeira Conferência
+                  </PrimaryButton>
+                </Link>
+              ) : undefined
+            }
+          />
         ) : (
-          monthGroups.map(group => (
+          monthGroups.map((group) => (
             <Card
               key={`${group.year}-${group.month}`}
-              className="p-5 sm:p-6 border border-outline-variant/30 rounded-3xl bg-surface-container-lowest shadow-sm space-y-4"
+              className="p-4 sm:p-6 border border-outline-variant/40 rounded-2xl bg-surface shadow-xs space-y-4"
             >
               {/* Cabeçalho do Mês */}
-              <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-management/10 text-management flex items-center justify-center font-bold">
-                    <MaterialSymbol name="calendar_month" size={18} />
-                  </div>
-                  <div>
-                    <h2 className="text-lg sm:text-xl font-bold text-on-surface">
-                      {group.monthName} de {group.year}
-                    </h2>
-                  </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <IconBadge icon="calendar_month" variant="management" size="sm" />
+                  <h2 className="typography-title text-on-surface font-bold">
+                    {group.monthName} de {group.year}
+                  </h2>
                 </div>
 
-                <span className="text-xs font-semibold text-on-surface-variant px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/30">
-                  {group.conferences.length} {group.conferences.length === 1 ? 'conferência' : 'conferências'}
-                </span>
+                <StatusChip
+                  size="sm"
+                  variant="neutral"
+                  label={`${group.conferences.length} ${
+                    group.conferences.length === 1 ? 'conferência' : 'conferências'
+                  }`}
+                />
               </div>
 
               {/* Grid de Unidades dentro do Mês */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {group.conferences.map(conf => (
-                  <div
-                    key={conf.conference.id}
-                    onClick={() => setSelectedConference(conf)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSelectedConference(conf);
-                      }
-                    }}
-                    className="group p-4 rounded-2xl border border-outline-variant/30 hover:border-management/60 hover:bg-surface-container-low transition-all cursor-pointer flex flex-col justify-between space-y-3 bg-surface text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-management shadow-xs"
-                    id={`card-conf-${conf.conference.id}`}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-management bg-management/10 px-2 py-0.5 rounded-md">
-                          {conf.unit.name.toLowerCase().includes('ramo') ? 'Ramo' : 'Ala'}
-                        </span>
-                        <div className="flex items-center gap-1 text-xs text-on-surface-variant font-medium">
-                          <MaterialSymbol name="schedule" size={15} className="text-management" />
-                          <span>{conf.meetingTime}</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {group.conferences.map((conf) => {
+                  const isRamo = conf.unit.name.toLowerCase().includes('ramo');
+                  const statusBadge = getConferenceCardStatusBadge(
+                    conf.conference.date,
+                    todayIso
+                  );
+
+                  return (
+                    <button
+                      key={conf.conference.id}
+                      type="button"
+                      onClick={() => setSelectedConference(conf)}
+                      className="group p-4 rounded-2xl border border-outline-variant/40 hover:border-management/60 hover:bg-surface-container-low/50 transition-all cursor-pointer flex flex-col justify-between gap-3 bg-surface text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-management shadow-2xs w-full"
+                      id={`card-conf-${conf.conference.id}`}
+                    >
+                      <div className="space-y-2 w-full">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <StatusChip
+                              size="sm"
+                              variant="info"
+                              label={isRamo ? 'Ramo' : 'Ala'}
+                            />
+                            <StatusChip
+                              size="sm"
+                              variant={statusBadge.variant}
+                              icon={statusBadge.icon}
+                              label={statusBadge.label}
+                            />
+                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs text-on-surface-variant font-semibold tabular-nums">
+                            <MaterialSymbol
+                              name="schedule"
+                              size={16}
+                              className="text-management"
+                            />
+                            <span>{conf.meetingTime}</span>
+                          </span>
                         </div>
+
+                        <h3 className="text-base sm:text-lg font-bold text-on-surface group-hover:text-management transition-colors">
+                          {conf.unit.name}
+                        </h3>
+
+                        <p className="text-xs sm:text-sm text-on-surface-variant flex items-center gap-1.5">
+                          <MaterialSymbol
+                            name="event"
+                            size={16}
+                            className="shrink-0 text-on-surface-variant"
+                          />
+                          <span>{conf.fullDisplayDate}</span>
+                        </p>
+
+                        {conf.conference.notes && (
+                          <p className="text-xs text-on-surface-variant line-clamp-2 bg-surface-container-low/60 px-2.5 py-1.5 rounded-lg border border-outline-variant/25">
+                            {conf.conference.notes}
+                          </p>
+                        )}
                       </div>
 
-                      <h3 className="text-base sm:text-lg font-bold text-on-surface group-hover:text-management transition-colors">
-                        {conf.unit.name}
-                      </h3>
-
-                      <p className="text-xs sm:text-sm text-on-surface-variant flex items-center gap-1.5">
-                        <MaterialSymbol name="event" size={16} className="shrink-0 text-on-surface-variant" />
-                        <span>{conf.fullDisplayDate}</span>
-                      </p>
-                    </div>
-
-                    <div className="pt-2 border-t border-outline-variant/15 flex items-center justify-between text-xs text-on-surface-variant group-hover:text-management transition-colors">
-                      <span className="font-medium">Ver detalhes e bispado</span>
-                      <MaterialSymbol
-                        name="arrow_forward"
-                        size={16}
-                        className="transition-transform group-hover:translate-x-1"
-                      />
-                    </div>
-                  </div>
-                ))}
+                      <div className="pt-2 border-t border-outline-variant/20 flex items-center justify-between text-xs font-semibold text-management w-full">
+                        <span>Ver detalhes e bispado</span>
+                        <MaterialSymbol
+                          name="chevron_right"
+                          size={20}
+                          className="group-hover:translate-x-0.5 transition-transform"
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </Card>
           ))
         )}
       </section>
 
-      {/* 4. Modal / Popup de Detalhes da Unidade */}
-      {selectedConference && (
-        <AppDialog
-          isOpen={Boolean(selectedConference)}
-          onClose={() => setSelectedConference(null)}
-          title={selectedConference.unit.name}
-        >
-          <div className="space-y-5 text-left pt-1">
-            {/* Tag da Unidade e Data */}
+      {/* 4. Bottom Sheet Adaptativo de Detalhes da Unidade */}
+      <AppBottomSheet
+        isOpen={Boolean(selectedConference)}
+        onClose={() => setSelectedConference(null)}
+        title={selectedConference?.unit.name || 'Detalhes da Conferência'}
+        subtitle={
+          selectedConference
+            ? `${selectedConference.fullDisplayDate} · ${selectedConference.meetingTime}`
+            : undefined
+        }
+        actions={
+          selectedConference ? (
+            <>
+              <SecondaryButton
+                type="button"
+                onClick={() => setSelectedConference(null)}
+                className="flex-1 sm:flex-initial"
+              >
+                Fechar
+              </SecondaryButton>
+              {canEdit && (
+                <Link
+                  href="/estaca/sumo/conferencias-unidades/editar"
+                  className="flex-1 sm:flex-initial no-underline"
+                >
+                  <PrimaryButton type="button" iconLeft="edit" className="w-full">
+                    Editar Conferências
+                  </PrimaryButton>
+                </Link>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        {selectedConference && (
+          <div className="space-y-4 text-left">
+            {/* Resumo Data e Horário */}
             <div className="bg-surface-container-low p-3.5 rounded-2xl border border-outline-variant/30 flex items-center justify-between gap-3">
-              <div>
-                <span className="text-xs font-semibold text-management uppercase tracking-wider block">
+              <div className="min-w-0">
+                <span className="typography-caption font-bold text-management uppercase tracking-wider block">
                   Conferência da Unidade · {selectedYear}
                 </span>
-                <span className="text-sm sm:text-base font-bold text-on-surface">
+                <span className="text-sm sm:text-base font-bold text-on-surface block">
                   {selectedConference.fullDisplayDate}
                 </span>
               </div>
-              <div className="text-right">
-                <span className="text-xs text-on-surface-variant block">Horário</span>
-                <span className="text-sm sm:text-base font-bold text-management">
+              <div className="text-right shrink-0">
+                <span className="typography-caption text-on-surface-variant block">Horário</span>
+                <span className="text-sm sm:text-base font-bold text-management tabular-nums">
                   {selectedConference.meetingTime}
                 </span>
               </div>
             </div>
 
+            {/* Observações / Detalhes da Programação (se houver) */}
+            {selectedConference.conference.notes && (
+              <div className="space-y-1.5">
+                <span className="typography-caption font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+                  <MaterialSymbol name="notes" size={16} className="text-management" />
+                  Observações da Programação
+                </span>
+                <p className="text-sm text-on-surface bg-info-container/50 p-3 rounded-xl border border-info-border/70 leading-relaxed whitespace-pre-wrap">
+                  {selectedConference.conference.notes}
+                </p>
+              </div>
+            )}
+
             {/* Local da Reunião */}
             <div className="space-y-1.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+              <span className="typography-caption font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
                 <MaterialSymbol name="location_on" size={16} className="text-management" />
                 Local da Reunião
               </span>
-              <p className="text-sm text-on-surface bg-surface-container-lowest p-3 rounded-xl border border-outline-variant/20 leading-relaxed">
+              <p className="text-sm text-on-surface bg-surface-container-low/50 p-3 rounded-xl border border-outline-variant/25 leading-relaxed">
                 {selectedConference.locationText}
               </p>
               {selectedConference.mapUrl && (
-                <div className="pt-1">
-                  <a
-                    href={selectedConference.mapUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                  >
-                    <MaterialSymbol name="map" size={15} />
-                    <span>Abrir localização no Google Maps</span>
-                  </a>
-                </div>
+                <a
+                  href={selectedConference.mapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-xs font-bold bg-info-container text-on-info-container border border-info-border/70 hover:opacity-90 no-underline"
+                >
+                  <MaterialSymbol name="map" size={16} />
+                  <span>Abrir no Google Maps</span>
+                </a>
               )}
             </div>
 
             {/* Link de Transmissão (se houver) */}
             <div className="space-y-1.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+              <span className="typography-caption font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
                 <MaterialSymbol name="videocam" size={16} className="text-management" />
                 Transmissão Online
               </span>
               {selectedConference.onlineUrl ? (
-                <div className="p-3 bg-surface-container-lowest rounded-xl border border-outline-variant/20 space-y-2">
+                <div className="p-3 bg-surface-container-low/50 rounded-xl border border-outline-variant/25 space-y-2.5">
                   <p className="text-xs text-on-surface-variant font-mono break-all line-clamp-2">
                     {selectedConference.onlineUrl}
                   </p>
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <a
                       href={selectedConference.onlineUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-management/10 text-management hover:bg-management/20 transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold bg-management-container text-on-management-container border border-management/25 hover:opacity-90 no-underline flex-1 sm:flex-initial"
                     >
-                      <MaterialSymbol name="open_in_new" size={15} />
+                      <MaterialSymbol name="open_in_new" size={16} />
                       <span>Acessar Transmissão</span>
                     </a>
-                    <button
+                    <SecondaryButton
                       type="button"
                       onClick={() => handleCopyLink(selectedConference.onlineUrl!)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container-high transition-colors cursor-pointer border border-outline-variant/30"
+                      iconLeft="content_copy"
+                      className="px-3.5 text-xs flex-1 sm:flex-initial"
                     >
-                      <MaterialSymbol name="content_copy" size={14} />
-                      <span>Copiar link</span>
-                    </button>
+                      Copiar link
+                    </SecondaryButton>
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-on-surface-variant italic p-2.5 bg-surface-container-low rounded-xl">
+                <p className="text-xs text-on-surface-variant italic p-3 bg-surface-container-low rounded-xl border border-outline-variant/20">
                   Nenhum link de transmissão online cadastrado para esta unidade.
                 </p>
               )}
             </div>
 
-            {/* Líderes do Bispado / Presidência com WhatsApp */}
+            {/* Líderes do Bispado / Presidência com ContactActionButton */}
             <div className="space-y-2.5 pt-1">
-              <span className="text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+              <span className="typography-caption font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
                 <MaterialSymbol name="diversity_3" size={16} className="text-management" />
                 Liderança da Unidade (Bispado / Presidência)
               </span>
 
               {selectedConference.bishopricLeaders.length === 0 ? (
-                <p className="text-xs text-on-surface-variant italic p-3 bg-surface-container-low rounded-xl">
+                <p className="text-xs text-on-surface-variant italic p-3 bg-surface-container-low rounded-xl border border-outline-variant/20">
                   Nenhum líder registrado no perfil desta unidade.
                 </p>
               ) : (
@@ -305,10 +484,10 @@ export default function ConferenciasUnidadesPage() {
                   {selectedConference.bishopricLeaders.map((leader, idx) => (
                     <div
                       key={idx}
-                      className="p-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest flex items-center justify-between gap-3"
+                      className="p-3 rounded-xl border border-outline-variant/30 bg-surface flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <span className="text-[11px] font-semibold text-management uppercase tracking-wider block">
+                        <span className="text-xs font-bold text-management block">
                           {leader.role}
                         </span>
                         <span className="text-sm font-bold text-on-surface truncate block">
@@ -319,48 +498,30 @@ export default function ConferenciasUnidadesPage() {
                             {leader.formattedPhone}
                           </span>
                         ) : (
-                          <span className="text-xs text-on-surface-variant/70 italic">
+                          <span className="text-xs text-on-surface-variant italic">
                             Telefone não informado
                           </span>
                         )}
                       </div>
 
-                      {leader.whatsappUrl ? (
-                        <a
-                          href={leader.whatsappUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs shrink-0 transition-colors"
-                          title={`Abrir conversa no WhatsApp com ${leader.name}`}
-                        >
-                          <MaterialSymbol name="chat" size={15} />
-                          <span>WhatsApp</span>
-                        </a>
+                      {leader.phone ? (
+                        <ContactActionButton
+                          phone={leader.phone}
+                          label="WhatsApp"
+                          className="min-h-[44px]"
+                        />
                       ) : (
-                        <span className="text-[11px] text-on-surface-variant/60 font-medium px-2 py-1 rounded bg-surface-container">
-                          Sem WhatsApp
-                        </span>
+                        <StatusChip size="sm" variant="neutral" label="Sem telefone" />
                       )}
                     </div>
                   ))}
                 </div>
               )}
             </div>
-
-            {/* Ações no Rodapé do Dialog */}
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-outline-variant/20">
-              <SecondaryButton type="button" onClick={() => setSelectedConference(null)}>
-                Fechar
-              </SecondaryButton>
-              <Link href="/estaca/sumo/conferencias-unidades/editar">
-                <PrimaryButton type="button">
-                  <MaterialSymbol name="edit" size={16} />
-                  <span>Editar Conferências</span>
-                </PrimaryButton>
-              </Link>
-            </div>
           </div>
-        </AppDialog>
+        )}
+      </AppBottomSheet>
+        </>
       )}
     </div>
   );

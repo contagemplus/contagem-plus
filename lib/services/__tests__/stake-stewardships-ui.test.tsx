@@ -6,7 +6,7 @@ import { db } from '../../storage';
 import type { Member, Stake, StakeOrganization, Unit } from '../../types';
 import { StakeScopeProvider } from '@/components/stake/management/stake-scope-provider';
 import { StewardshipAssignmentList } from '@/components/stake/management/stewardship-assignment-list';
-import StakeStewardshipsPage from '../../../app/(app)/estaca/sumo/mordomias/page';
+import StakeStewardshipsPage from '../../../app/(app)/estaca/sumo/guia-atuacao/page';
 import {
   completeStakeAssignment, createStakeAssignment, getStakeAssignment,
   getStakeStewardshipOverview, updateStakeAssignment,

@@ -21,6 +21,7 @@ export interface FamilyAttendanceItem {
   status: FamilyAttendanceStatus;
   totalFamilyMembers: number;
   presentCount: number; // Quantos integrantes vieram a pelo menos 1 reunião
+  averageAttendanceRate: number | null; // Média de constância dos integrantes elegíveis (0-100)
   members: FamilyMemberAttendanceDetail[];
 }
 
@@ -50,11 +51,11 @@ export function formatFamilyRole(role: string): string {
 
 /**
  * Calcula o engajamento e a participação por núcleos familiares na Reunião Sacramental.
- * 
- * Regra Eclesiástica Contagem+:
- * - Família Plena: Todos os integrantes cadastrados e elegíveis participaram regularmente (presença de todos).
- * - Família Parcial: Pelo menos um integrante compareceu, mas outros integrantes cadastrados faltaram (foco pastoral prioritário).
- * - Família Ausente: Nenhum integrante da família compareceu a nenhuma reunião no período.
+ *
+ * Regra Contagem+:
+ * - Todos participaram (Plena): Todos os integrantes nominais elegíveis compareceram ao menos uma vez no período.
+ * - Parcial: Pelo menos um integrante compareceu, mas outros integrantes elegíveis não compareceram (foco de ministração).
+ * - Ausente: Nenhum integrante da família compareceu a nenhuma reunião no período.
  */
 export function calculateFamilyAttendanceSummary(
   families: UnitFamily[],
@@ -67,12 +68,13 @@ export function calculateFamilyAttendanceSummary(
   const items: FamilyAttendanceItem[] = [];
 
   for (const fam of families) {
-    // Filtra membros da família que pertencem à unidade ativa
+    // Filtra integrantes nominais elegíveis da unidade
     const details: FamilyMemberAttendanceDetail[] = [];
 
     for (const link of fam.members) {
       const member = memberMap.get(link.memberId);
       if (!member) continue;
+      if (member.isFriendOfChurch || member.participatesInAttendance === false) continue;
 
       const stat = memberStats[link.memberId] || { presentCount: 0, totalEligible: 0 };
       const rate = stat.totalEligible > 0 ? stat.presentCount / stat.totalEligible : 0;
@@ -91,6 +93,10 @@ export function calculateFamilyAttendanceSummary(
     if (details.length === 0) continue;
 
     const presentMembersCount = details.filter(d => d.presentCount > 0).length;
+    const eligibleDetails = details.filter(d => d.totalEligible > 0);
+    const averageAttendanceRate = eligibleDetails.length > 0
+      ? Math.round((eligibleDetails.reduce((acc, d) => acc + d.rate, 0) / eligibleDetails.length) * 100)
+      : null;
 
     let status: FamilyAttendanceStatus = 'ausente';
     if (presentMembersCount === 0) {
@@ -114,6 +120,7 @@ export function calculateFamilyAttendanceSummary(
       status,
       totalFamilyMembers: details.length,
       presentCount: presentMembersCount,
+      averageAttendanceRate,
       members: details
     });
   }

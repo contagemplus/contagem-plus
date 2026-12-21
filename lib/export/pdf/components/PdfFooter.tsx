@@ -21,8 +21,8 @@ const styles = StyleSheet.create({
   },
   confidential: {
     fontSize: 6.5,
+    fontFamily: 'Helvetica-Oblique',
     color: theme.colors.textLight,
-    fontStyle: 'italic',
   },
   pageNumber: {
     fontSize: 6.5,

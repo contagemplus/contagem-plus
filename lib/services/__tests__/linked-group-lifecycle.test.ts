@@ -44,7 +44,7 @@ describe('Auditoria Eclesiástica: Grupos Vinculados e Ciclo de Vida LDS', () =>
         assert.ok(mainOption.firstSundayNotice?.includes('conjunta'), 'Deve alertar participação conjunta');
 
         assert.ok(groupOption, 'Deve conter opção de grupo');
-        assert.ok(groupOption.firstSundayNotice?.includes('unidade principal'), 'Deve orientar que grupo reúne na principal');
+        assert.ok(groupOption.firstSundayNotice?.includes('reunião principal'), 'Deve orientar que grupo reúne na principal');
       }
     });
   });

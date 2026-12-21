@@ -1,5 +1,7 @@
 import assert from 'node:assert';
 import { test, beforeEach } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import { db } from '../../storage';
 import {
   generateSuggestedUsername,
@@ -21,6 +23,9 @@ import {
   getPasswordResetByToken,
   resetAccountPassword,
   formatPasswordResetCopyMessage,
+  ensureDefaultLeaderAccounts,
+  regenerateAccountInvite,
+  findInactiveAccountByMemberId,
 } from '../account-management';
 
 beforeEach(() => {
@@ -333,4 +338,306 @@ test('link de redefinição de senha expirado após 30 minutos é rejeitado', ()
   assert.throws(() => {
     resetAccountPassword(resetToken.token, 'TentativaNova123');
   }, /expirou/);
+});
+
+test('activateAccount sincroniza o chamado da unidade quando ativado para líder de unidade', () => {
+  db.saveUnitCalling({
+    id: 'cal_sec_u1',
+    unitId: 'u1',
+    organization: 'Bispado e Secretários',
+    title: 'Secretário da Ala',
+    createdAt: '',
+    updatedAt: '',
+  });
+
+  const { invite } = createPendingAccount({
+    memberId: 'mem_sec_1',
+    memberName: 'Rafael Costa',
+    memberUnitId: 'u1',
+    memberUnitName: 'Ala Barreiro',
+    username: 'rafael.costa',
+    accessArea: 'unidade',
+    callingTitle: 'Secretário',
+    unitId: 'u1',
+  });
+
+  activateAccount(invite.token, {
+    email: 'rafael@exemplo.com',
+    password: 'SenhaSegura123',
+  });
+
+  const synced = db.getUnitCallings('u1').find((c) => c.id === 'cal_sec_u1');
+  assert.strictEqual(synced?.memberId, 'mem_sec_1');
+  assert.strictEqual(synced?.memberName, 'Rafael Costa');
+});
+
+test('updateUserAccount permite migrar líder entre Estaca e Unidade preservando login e senha', () => {
+  // Prepara chamado de Bispo na u2 para validar sincronização após migração
+  db.saveUnitCalling({
+    id: 'cal_bispo_u2_mig',
+    unitId: 'u2',
+    organization: 'Bispado e Secretários',
+    title: 'Bispo',
+    createdAt: '',
+    updatedAt: '',
+  });
+
+  // 1. Cria e ativa conta na Estaca (Sumo Conselheiro)
+  const { account, invite } = createPendingAccount({
+    memberId: 'mem_mig_1',
+    memberName: 'Henrique Oliveira Santos',
+    memberUnitId: 'u2',
+    memberUnitName: 'Ala Eldorado',
+    username: 'henrique.santos',
+    accessArea: 'estaca',
+    callingTitle: 'Sumo Conselheiro',
+    highCouncilDetails: {
+      responsibleUnitId: 'u2',
+      responsibleUnitName: 'Ala Eldorado',
+      assignmentType: 'unidade',
+      responsibleCounselorTitle: 'Primeiro Conselheiro da Estaca',
+      responsibleCounselorName: 'Não registrado',
+      responsibilities: ['VA1', 'Obra Missionária'],
+      isAuditor: true,
+    },
+  });
+
+  activateAccount(invite.token, {
+    email: 'henrique@exemplo.com',
+    password: 'SenhaForte123',
+  });
+
+  // 2. Migra da Estaca para Unidade (Bispo em u2) usando a mesma conta
+  const migratedToUnit = updateUserAccount(account.id, {
+    accessArea: 'unidade',
+    unitId: 'u2',
+    callingTitle: 'Bispo',
+  });
+
+  assert.strictEqual(migratedToUnit.id, account.id);
+  assert.strictEqual(migratedToUnit.username, 'henrique.santos');
+  assert.strictEqual(migratedToUnit.email, 'henrique@exemplo.com');
+  assert.strictEqual(migratedToUnit.accessArea, 'unidade');
+  assert.strictEqual(migratedToUnit.unitId, 'u2');
+  assert.strictEqual(migratedToUnit.callingTitle, 'Bispo');
+  assert.strictEqual(migratedToUnit.highCouncilDetails, undefined);
+  assert.strictEqual(verifyUserPassword('henrique.santos', 'SenhaForte123'), true);
+
+  const authUserUnit = db.getUser('henrique.santos');
+  assert.strictEqual(authUserUnit?.role, 'unidade');
+  assert.strictEqual(authUserUnit?.unitId, 'u2');
+
+  const syncedCalling = db.getUnitCallings('u2').find((c) => c.id === 'cal_bispo_u2_mig');
+  assert.strictEqual(syncedCalling?.memberId, 'mem_mig_1');
+  assert.strictEqual(syncedCalling?.memberName, 'Henrique Oliveira Santos');
+
+  // 3. Migra de volta da Unidade para a Estaca (Sumo Conselheiro) mantendo a mesma conta
+  const migratedToStake = updateUserAccount(account.id, {
+    accessArea: 'estaca',
+    callingTitle: 'Sumo Conselheiro',
+    highCouncilDetails: {
+      responsibleUnitId: 'u1',
+      responsibleUnitName: 'Ala Barreiro',
+      assignmentType: 'unidade',
+      responsibleCounselorTitle: 'Segundo Conselheiro da Estaca',
+      responsibleCounselorName: 'Não registrado',
+      responsibilities: ['VA2'],
+      isAuditor: false,
+    },
+  });
+
+  assert.strictEqual(migratedToStake.accessArea, 'estaca');
+  assert.strictEqual(migratedToStake.unitId, undefined);
+  assert.strictEqual(migratedToStake.callingTitle, 'Sumo Conselheiro');
+  assert.strictEqual(migratedToStake.highCouncilDetails?.responsibleUnitId, 'u1');
+
+  const authUserStake = db.getUser('henrique.santos');
+  assert.strictEqual(authUserStake?.role, 'estaca');
+  assert.strictEqual(authUserStake?.unitId, 'u1');
+});
+
+test('página /estaca/gestao/contas/editar inclui troca de área acima do chamado, confirmação ao salvar e zero dark:*', () => {
+  const editarPagePath = path.join(
+    process.cwd(),
+    'app',
+    '(app)',
+    'estaca',
+    'gestao',
+    'contas',
+    'editar',
+    'page.tsx'
+  );
+  const source = fs.readFileSync(editarPagePath, 'utf8');
+
+  assert.match(source, /handleEditAreaChange/);
+  assert.match(source, /editUnitSelectId/);
+  assert.match(source, /Confirmar alterações\?/);
+  assert.match(source, /Confirmar e salvar/);
+  assert.doesNotMatch(source, /\bdark:/);
+
+  const editAreaPos = source.indexOf('id={editAreaSelectId}');
+  const callingSelectPos = source.indexOf('id={callingSelectId}');
+  assert.ok(editAreaPos > 0 && callingSelectPos > editAreaPos, 'Área de atuação deve aparecer acima de Chamado');
+});
+
+test('activateAccount faz trim da senha, normaliza e-mail e verifyUserPassword bloqueia conta pending', () => {
+  const { account, invite } = createPendingAccount({
+    memberId: 'mem_trim_1',
+    memberName: 'Pedro Henrique Alves',
+    memberUnitId: 'u1',
+    memberUnitName: 'Ala Barreiro',
+    username: 'pedro.alves',
+    accessArea: 'unidade',
+    callingTitle: 'Secretário da Ala',
+    unitId: 'u1',
+  });
+
+  // Conta pendente nunca deve conseguir logar (nem com senha padrão '1234')
+  assert.strictEqual(verifyUserPassword('pedro.alves', '1234'), false);
+
+  const { account: activated } = activateAccount(invite.token, {
+    email: '  PEDRO.Alves@Exemplo.COM ',
+    password: '  SenhaTrim123  ',
+  });
+
+  assert.strictEqual(activated.id, account.id);
+  assert.strictEqual(activated.email, 'pedro.alves@exemplo.com');
+  assert.strictEqual(verifyUserPassword('pedro.alves', 'SenhaTrim123'), true);
+});
+
+test('resetAccountPassword sincroniza db.saveUser quando registro de login está ausente e bloqueia conta inativa', () => {
+  const defaults = ensureDefaultLeaderAccounts();
+  assert.ok(defaults.length > 0);
+
+  db.saveUserAccount({
+    id: 'acc_sync_manual',
+    memberId: 'mem_sync_manual',
+    memberName: 'Daniela Souza',
+    memberUnitId: 'u1',
+    memberUnitName: 'Ala Barreiro',
+    username: 'daniela.souza',
+    accessArea: 'estaca',
+    callingTitle: 'Secretária',
+    stakeId: 'stake_contagem',
+    email: 'daniela@exemplo.com',
+    passwordHash: 'h_old',
+    status: 'active',
+    createdAt: '2026-01-01T10:00:00.000Z',
+    updatedAt: '2026-01-01T10:00:00.000Z',
+  });
+  assert.strictEqual(
+    db.getUsers().find((u) => u.username === 'daniela.souza'),
+    undefined
+  );
+
+  const { resetToken } = createPasswordResetToken('acc_sync_manual');
+  resetAccountPassword(resetToken.token, 'NovaSenhaLider123');
+
+  assert.strictEqual(verifyUserPassword('daniela.souza', 'NovaSenhaLider123'), true);
+  const syncedUser = db.getUsers().find((u) => u.username === 'daniela.souza');
+  assert.ok(syncedUser);
+  assert.strictEqual(syncedUser.role, 'estaca');
+
+  deactivateUserAccount('acc_sync_manual');
+  assert.throws(() => createPasswordResetToken('acc_sync_manual'), /desativada/);
+});
+
+test('regenerateAccountInvite cancela convite pendente anterior e gera novo link válido por 2 horas', () => {
+  const { account, invite: firstInvite } = createPendingAccount({
+    memberId: 'mem_regen_1',
+    memberName: 'Thiago Martins',
+    memberUnitId: 'u2',
+    memberUnitName: 'Ala Eldorado',
+    username: 'thiago.martins',
+    accessArea: 'unidade',
+    callingTitle: '2º Conselheiro',
+    unitId: 'u2',
+  });
+
+  const { invite: secondInvite } = regenerateAccountInvite(account.id);
+  assert.notStrictEqual(secondInvite.token, firstInvite.token);
+  assert.strictEqual(secondInvite.status, 'Pendente');
+
+  const reloadedFirst = db.getUserInvite(firstInvite.token);
+  assert.strictEqual(reloadedFirst?.status, 'Cancelado');
+
+  const activeLookup = getInviteByToken(secondInvite.token);
+  assert.ok(activeLookup);
+  assert.strictEqual(activeLookup.invite.status, 'Pendente');
+});
+
+test('syncAccountUnitCalling suporta 1º Conselheiro, limpa chamado ao desativar/migrar, revoga tokens pendentes e sincroniza telefone', () => {
+  db.saveMember({
+    id: 'mem_sync_tel_1',
+    unitId: 'u1',
+    fullName: 'André Luiz Ferreira',
+    gender: 'M',
+    birthDate: '1988-04-12',
+    participatesInAttendance: true,
+    memberStatus: 'membro',
+    phone: '(31) 91234-5678',
+    createdAt: '',
+    updatedAt: '',
+  });
+  db.saveUnitCalling({
+    id: 'cal_1c_u1',
+    unitId: 'u1',
+    organization: 'Bispado e Secretários',
+    title: 'Primeiro Conselheiro no Bispado',
+    createdAt: '',
+    updatedAt: '',
+  });
+
+  const { account, invite } = createPendingAccount({
+    memberId: 'mem_sync_tel_1',
+    memberName: 'André Luiz Ferreira',
+    memberUnitId: 'u1',
+    memberUnitName: 'Ala Barreiro',
+    username: 'andre.ferreira',
+    accessArea: 'unidade',
+    callingTitle: '1º Conselheiro',
+    unitId: 'u1',
+  });
+
+  activateAccount(invite.token, {
+    email: 'andre@exemplo.com',
+    password: 'SenhaSegura123',
+  });
+
+  // 1º Conselheiro deve sincronizar com o chamado na unidade
+  const afterActivate = db.getUnitCallings('u1').find((c) => c.id === 'cal_1c_u1');
+  assert.strictEqual(afterActivate?.memberId, 'mem_sync_tel_1');
+
+  // Atualizar telefone sincroniza com o membro; migrar para Estaca limpa chamado na unidade
+  updateUserAccount(account.id, {
+    phone: '(31) 99999-0000',
+    accessArea: 'estaca',
+    callingTitle: 'Secretário',
+  });
+  assert.strictEqual(db.getMember('mem_sync_tel_1')?.phone, '31999990000');
+  const afterMigrate = db.getUnitCallings('u1').find((c) => c.id === 'cal_1c_u1');
+  assert.strictEqual(afterMigrate?.memberId, undefined);
+
+  // Volta para unidade e cria token de recuperação pendente, depois desativa a conta
+  updateUserAccount(account.id, {
+    accessArea: 'unidade',
+    unitId: 'u1',
+    callingTitle: '1º Conselheiro',
+  });
+  assert.strictEqual(
+    db.getUnitCallings('u1').find((c) => c.id === 'cal_1c_u1')?.memberId,
+    'mem_sync_tel_1'
+  );
+
+  const { resetToken } = createPasswordResetToken(account.id);
+  assert.strictEqual(resetToken.status, 'Pendente');
+
+  deactivateUserAccount(account.id);
+
+  assert.strictEqual(
+    db.getUnitCallings('u1').find((c) => c.id === 'cal_1c_u1')?.memberId,
+    undefined
+  );
+  assert.strictEqual(db.getPasswordResetToken(resetToken.token)?.status, 'Expirado');
+  assert.strictEqual(findInactiveAccountByMemberId('mem_sync_tel_1')?.id, account.id);
 });

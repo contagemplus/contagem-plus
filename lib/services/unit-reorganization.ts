@@ -18,6 +18,8 @@ import {
   handleMemberAccountTransfer,
 } from './account-management';
 import { generateId } from '../utils/id';
+import { formatLocalDate } from '../utils/local-date';
+import { REORG_LOCK_KEY } from '../storage/keys';
 
 /**
  * Detecta desdobramentos e divisões de famílias durante a reorganização de unidades.
@@ -191,7 +193,7 @@ export function saveReorganizationDraft(input: SaveReorganizationDraftInput): Un
     destinationUnitName,
     sourceUnitIds: [...input.sourceUnitIds],
     sourceUnitNames,
-    effectiveDate: normalizeDateOnly(input.effectiveDate) || normalizeDateOnly(now),
+    effectiveDate: normalizeDateOnly(input.effectiveDate) || formatLocalDate(new Date()),
     status: 'draft',
     selectedMemberIds: [...input.selectedMemberIds],
     explicitFamilyIds: input.explicitFamilyIds ? [...input.explicitFamilyIds] : undefined,
@@ -269,7 +271,7 @@ export function executeUnitReorganization(
     throw new Error('Nenhum membro selecionado para transferência.');
   }
 
-  const effectiveDate = normalizeDateOnly(input.effectiveDate) || normalizeDateOnly(new Date().toISOString());
+  const effectiveDate = normalizeDateOnly(input.effectiveDate) || formatLocalDate(new Date());
 
   // Validação de contas que bloqueiam a reorganização
   const accountIssues = detectReorganizationAccountIssues(
@@ -304,17 +306,16 @@ export function executeUnitReorganization(
     }
   }
 
-  const REORG_LOCK_KEY = 'contagem_plus_reorg_lock';
   if (typeof window !== 'undefined') {
     const lockStr = localStorage.getItem(REORG_LOCK_KEY);
     if (lockStr) {
       try {
         const lock = JSON.parse(lockStr);
         const ageMinutes = (Date.now() - new Date(lock.startedAt).getTime()) / 60000;
-        if (ageMinutes < 5) {
+        if (lock.status === 'processing' && ageMinutes < 5) {
           throw new Error('Uma reorganização já está em andamento em outra aba. Aguarde a conclusão.');
         } else {
-          // Lock obsoleto
+          // Lock obsoleto ou de tentativa anterior já revertida
           localStorage.removeItem(REORG_LOCK_KEY);
         }
       } catch (e) {
@@ -340,10 +341,12 @@ export function executeUnitReorganization(
     const snapshots: UnitReorganizationMemberSnapshot[] = [];
     const distinctSourceUnitIds = new Set<string>(input.sourceUnitIds);
 
+    const uniqueSelectedIds = Array.from(new Set(input.selectedMemberIds));
+
     // Executa a transferência de cada membro
-    for (const memberId of input.selectedMemberIds) {
+    for (const memberId of uniqueSelectedIds) {
       const member = db.getMember(memberId);
-      if (!member) continue;
+      if (!member || member.unitId === input.destinationUnitId) continue;
 
       const sourceUnitId = member.unitId;
       distinctSourceUnitIds.add(sourceUnitId);
@@ -490,20 +493,16 @@ export function executeUnitReorganization(
     throw error;
   } finally {
     if (typeof window !== 'undefined') {
-      // Removeremos o lock do local storage apenas se tudo funcionou. 
-      // Se falhou (tiver catch), manteremos como failed para debug/aviso opcional futuro.
-      // Entretanto, o requisito diz: "Garantir que operações incompletas possam ser identificadas... 
-      // ...identifique a necessidade de recuperação... Impeça novas reorganizações conflitantes até resolver o estado pendente".
-      // Então, não apagamos em caso de erro, só em caso de sucesso.
       const finalStateStr = localStorage.getItem(REORG_LOCK_KEY);
       if (finalStateStr) {
-         try {
-            const finalState = JSON.parse(finalStateStr);
-            if (finalState.status === 'processing' || finalState.status === 'completed') {
-               // Em caso de sucesso puro ou algo que não falhou explícito:
-               localStorage.removeItem(REORG_LOCK_KEY);
-            }
-         } catch(e) {}
+        try {
+          const finalState = JSON.parse(finalStateStr);
+          if (finalState.status === 'processing' || finalState.status === 'completed') {
+            localStorage.removeItem(REORG_LOCK_KEY);
+          }
+        } catch {
+          localStorage.removeItem(REORG_LOCK_KEY);
+        }
       }
     }
   }

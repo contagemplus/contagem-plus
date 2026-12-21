@@ -4,6 +4,9 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
+import { useSafeAuth } from '@/components/auth-provider';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import { canEditStakeModuleCard } from '@/lib/services/account-permissions';
 import { db } from '@/lib/storage';
 import { Member, Unit, UnitCalling } from '@/lib/types';
 import {
@@ -31,7 +34,13 @@ import { StakeCallingEditSheet } from '@/components/stake/StakeCallingEditSheet'
 export default function StakeLeadershipPage() {
   const router = useRouter();
   const { stake } = useStakeScope();
+  const { user } = useSafeAuth();
+  const dbTick = useDbSubscribe();
   const stakeId = stake?.id || 's1';
+  const canEdit = useMemo(() => {
+    void dbTick;
+    return user ? canEditStakeModuleCard(user, 'conselho', 'lideranca', stakeId) : true;
+  }, [user, stakeId, dbTick]);
 
   const [callings, setCallings] = useState<UnitCalling[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -218,6 +227,7 @@ export default function StakeLeadershipPage() {
   };
 
   const handleOpenCallingAction = (calling: UnitCalling, isGestao: boolean) => {
+    if (!canEdit) return;
     if (isGestao) {
       setGestaoLeaderSheet({
         isOpen: true,
@@ -233,6 +243,7 @@ export default function StakeLeadershipPage() {
   };
 
   const handleOpenCreate = () => {
+    if (!canEdit) return;
     setSheetState({
       isOpen: true,
       mode: 'create',
@@ -245,6 +256,7 @@ export default function StakeLeadershipPage() {
   };
 
   const handleSaveCalling = (saved: UnitCalling, insertBelowCallingId?: string) => {
+    if (!canEdit) return;
     if (sheetState.mode === 'create') {
       const { targetOrder, updatedCallings } = calculateCallingOrder(
         callings,
@@ -277,6 +289,7 @@ export default function StakeLeadershipPage() {
   };
 
   const handleDeleteCalling = (callingId: string) => {
+    if (!canEdit) return;
     const calling = callings.find((c) => c.id === callingId);
     if (!calling?.isCustom) {
       toast.error('Chamados oficiais da Igreja não podem ser excluídos.');
@@ -350,20 +363,32 @@ export default function StakeLeadershipPage() {
     return (
       <div
         key={calling.id}
-        role="button"
-        tabIndex={0}
-        onClick={() => handleOpenCallingAction(calling, isGestao)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            handleOpenCallingAction(calling, isGestao);
-          }
-        }}
-        className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 sm:px-4 hover:bg-surface-container-low transition-colors cursor-pointer"
+        role={canEdit ? 'button' : undefined}
+        tabIndex={canEdit ? 0 : undefined}
+        onClick={canEdit ? () => handleOpenCallingAction(calling, isGestao) : undefined}
+        onKeyDown={
+          canEdit
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleOpenCallingAction(calling, isGestao);
+                }
+              }
+            : undefined
+        }
+        className={cn(
+          'group flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 sm:px-4 transition-colors',
+          canEdit && 'hover:bg-surface-container-low cursor-pointer'
+        )}
       >
         {/* Nome do Chamado e Badges */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 min-w-0 sm:w-1/2">
-          <span className="text-sm font-semibold text-on-surface break-words group-hover:text-primary transition-colors">
+          <span
+            className={cn(
+              'text-sm font-semibold text-on-surface break-words transition-colors',
+              canEdit && 'group-hover:text-primary'
+            )}
+          >
             {displayTitle}
           </span>
 
@@ -426,9 +451,11 @@ export default function StakeLeadershipPage() {
           )}
 
           {/* Ícone de Ação / Edição */}
-          <div className="text-on-surface-variant/50 group-hover:text-primary transition-colors shrink-0 p-1">
-            <MaterialSymbol name={isGestao ? 'open_in_new' : 'edit'} size={18} />
-          </div>
+          {canEdit && (
+            <div className="text-on-surface-variant/50 group-hover:text-primary transition-colors shrink-0 p-1">
+              <MaterialSymbol name={isGestao ? 'open_in_new' : 'edit'} size={18} />
+            </div>
+          )}
         </div>
       </div>
     );
@@ -449,12 +476,14 @@ export default function StakeLeadershipPage() {
               Organização oficial de chamados da Estaca, Presidência e Sumo Conselho.
             </p>
           </div>
-          <div className="shrink-0">
-            <PrimaryButton iconLeft="add" onClick={handleOpenCreate}>
-              <span className="hidden sm:inline">Novo Chamado</span>
-              <span className="sm:hidden">Novo</span>
-            </PrimaryButton>
-          </div>
+          {canEdit && (
+            <div className="shrink-0">
+              <PrimaryButton iconLeft="add" onClick={handleOpenCreate}>
+                <span className="hidden sm:inline">Novo Chamado</span>
+                <span className="sm:hidden">Novo</span>
+              </PrimaryButton>
+            </div>
+          )}
         </div>
       </div>
 
@@ -522,14 +551,15 @@ export default function StakeLeadershipPage() {
             return (
               <div
                 key={group.topic}
-                className="bg-surface border border-outline-variant/60 rounded-2xl overflow-hidden shadow-sm transition-all"
+                data-open={isTopicExpanded ? 'true' : 'false'}
+                className="t-acc bg-surface border border-outline-variant/60 rounded-2xl overflow-hidden shadow-sm transition-colors"
               >
                 {/* 1. NÍVEL 1: CABEÇALHO DO TÓPICO */}
                 <button
                   type="button"
                   onClick={() => toggleTopic(group.topic)}
                   aria-expanded={isTopicExpanded}
-                  className="w-full flex items-center justify-between p-3.5 sm:p-4 text-left hover:bg-surface-container-low/50 active:bg-surface-container-low transition-colors select-none"
+                  className="w-full flex items-center justify-between p-3.5 sm:p-4 text-left hover:bg-surface-container-low/50 active:bg-surface-container-low transition-colors select-none cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
@@ -572,96 +602,113 @@ export default function StakeLeadershipPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 ml-3">
-                    <div
-                      className={cn(
-                        'w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant transition-transform duration-200',
-                        isTopicExpanded && 'rotate-180'
-                      )}
-                    >
-                      <MaterialSymbol name="expand_more" size={24} />
-                    </div>
+                    <span className="t-acc-chevron w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant" aria-hidden="true">
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M4 6.5L8 10.5L12 6.5" />
+                      </svg>
+                    </span>
                   </div>
                 </button>
 
-                {/* CONTEÚDO DO TÓPICO EXPANDIDO */}
-                {isTopicExpanded && (
-                  <div className="border-t border-outline-variant/40 bg-surface-container-lowest/50">
-                    {/* A. Chamados Diretos do Tópico (sem subtópico) */}
-                    {group.directCallings.length > 0 && (
-                      <div className="divide-y divide-outline-variant/20">
-                        {group.directCallings.map((calling) =>
-                          renderCallingItem(calling, group.isGestaoTopic)
-                        )}
-                      </div>
-                    )}
+                {/* CONTEÚDO DO TÓPICO EXPANDIDO (21-accordion: 0fr -> 1fr) */}
+                <div className="t-acc-panel" aria-hidden={!isTopicExpanded}>
+                  <div className="t-acc-panel-inner">
+                    <div className="border-t border-outline-variant/40 bg-surface-container-lowest/50">
+                      {/* A. Chamados Diretos do Tópico (sem subtópico) */}
+                      {group.directCallings.length > 0 && (
+                        <div className="divide-y divide-outline-variant/20">
+                          {group.directCallings.map((calling) =>
+                            renderCallingItem(calling, group.isGestaoTopic)
+                          )}
+                        </div>
+                      )}
 
-                    {/* B. NÍVEL 2: SUBTÓPICOS EXPANSÍVEIS */}
-                    {group.subgroups.length > 0 && (
-                      <div className="p-2 sm:p-3 flex flex-col gap-2 bg-surface-container-low/30 border-t border-outline-variant/30">
-                        {group.subgroups.map((sub) => {
-                          const subKey = `${group.topic}:::${sub.subtopic}`;
-                          const isSubExpanded = expandedSubtopics.has(subKey);
-                          const subVacant = sub.callings.filter((c) => !c.memberName?.trim()).length;
+                      {/* B. NÍVEL 2: SUBTÓPICOS EXPANSÍVEIS */}
+                      {group.subgroups.length > 0 && (
+                        <div className="p-2 sm:p-3 flex flex-col gap-2 bg-surface-container-low/30 border-t border-outline-variant/30">
+                          {group.subgroups.map((sub) => {
+                            const subKey = `${group.topic}:::${sub.subtopic}`;
+                            const isSubExpanded = expandedSubtopics.has(subKey);
+                            const subVacant = sub.callings.filter((c) => !c.memberName?.trim()).length;
 
-                          return (
-                            <div
-                              key={subKey}
-                              className="bg-surface rounded-xl border border-outline-variant/40 overflow-hidden shadow-xs"
-                            >
-                              {/* Cabeçalho do Subtópico */}
-                              <button
-                                type="button"
-                                onClick={() => toggleSubtopic(group.topic, sub.subtopic)}
-                                aria-expanded={isSubExpanded}
-                                className="w-full flex items-center justify-between p-2.5 sm:p-3 text-left hover:bg-surface-container-low/60 active:bg-surface-container-low transition-colors select-none"
+                            return (
+                              <div
+                                key={subKey}
+                                data-open={isSubExpanded ? 'true' : 'false'}
+                                className="t-acc bg-surface rounded-xl border border-outline-variant/40 overflow-hidden shadow-xs"
                               >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <MaterialSymbol
-                                    name="subdirectory_arrow_right"
-                                    size={18}
-                                    className="text-primary shrink-0"
-                                  />
-                                  <div className="flex flex-col min-w-0">
-                                    <span className="text-sm font-semibold text-on-surface truncate">
-                                      {sub.subtopic}
-                                    </span>
-                                    <span className="text-[11px] text-on-surface-variant">
-                                      {sub.callings.length}{' '}
-                                      {sub.callings.length === 1 ? 'chamado' : 'chamados'}
-                                      {subVacant > 0 && (
-                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-info-container text-info-deep px-1.5 py-0.5 rounded ml-1 shadow-xs">
-                                          · {subVacant} em aberto
-                                        </span>
+                                {/* Cabeçalho do Subtópico */}
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSubtopic(group.topic, sub.subtopic)}
+                                  aria-expanded={isSubExpanded}
+                                  className="w-full flex items-center justify-between p-2.5 sm:p-3 text-left hover:bg-surface-container-low/60 active:bg-surface-container-low transition-colors select-none cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <MaterialSymbol
+                                      name="subdirectory_arrow_right"
+                                      size={18}
+                                      className="text-primary shrink-0"
+                                    />
+                                    <div className="flex flex-col min-w-0">
+                                      <span className="text-sm font-semibold text-on-surface truncate">
+                                        {sub.subtopic}
+                                      </span>
+                                      <span className="text-[11px] text-on-surface-variant">
+                                        {sub.callings.length}{' '}
+                                        {sub.callings.length === 1 ? 'chamado' : 'chamados'}
+                                        {subVacant > 0 && (
+                                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-info-container text-info-deep px-1.5 py-0.5 rounded ml-1 shadow-xs">
+                                            · {subVacant} em aberto
+                                          </span>
+                                        )}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <span className="t-acc-chevron w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant shrink-0" aria-hidden="true">
+                                    <svg
+                                      width="14"
+                                      height="14"
+                                      viewBox="0 0 16 16"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.8"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    >
+                                      <path d="M4 6.5L8 10.5L12 6.5" />
+                                    </svg>
+                                  </span>
+                                </button>
+
+                                {/* Chamados do Subtópico */}
+                                <div className="t-acc-panel" aria-hidden={!isSubExpanded}>
+                                  <div className="t-acc-panel-inner">
+                                    <div className="border-t border-outline-variant/30 divide-y divide-outline-variant/20 bg-surface">
+                                      {sub.callings.map((calling) =>
+                                        renderCallingItem(calling, group.isGestaoTopic)
                                       )}
-                                    </span>
+                                    </div>
                                   </div>
                                 </div>
-
-                                <div
-                                  className={cn(
-                                    'w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant transition-transform duration-200 shrink-0',
-                                    isSubExpanded && 'rotate-180'
-                                  )}
-                                >
-                                  <MaterialSymbol name="expand_more" size={20} />
-                                </div>
-                              </button>
-
-                              {/* Chamados do Subtópico */}
-                              {isSubExpanded && (
-                                <div className="border-t border-outline-variant/30 divide-y divide-outline-variant/20 bg-surface">
-                                  {sub.callings.map((calling) =>
-                                    renderCallingItem(calling, group.isGestaoTopic)
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             );
           })
@@ -669,7 +716,7 @@ export default function StakeLeadershipPage() {
       </div>
 
       {/* Bottom Sheet de Edição e Criação de Chamado de Organização da Estaca */}
-      {sheetState.isOpen && (
+      {canEdit && sheetState.isOpen && (
         <StakeCallingEditSheet
           isOpen={sheetState.isOpen}
           onClose={handleCloseSheet}
@@ -685,7 +732,7 @@ export default function StakeLeadershipPage() {
       )}
 
       {/* Bottom Sheet Informativo para Líderes da Gestão (Presidência e Sumo Conselho) */}
-      {gestaoLeaderSheet.isOpen && gestaoLeaderSheet.calling && (
+      {canEdit && gestaoLeaderSheet.isOpen && gestaoLeaderSheet.calling && (
         <AppBottomSheet
           isOpen={gestaoLeaderSheet.isOpen}
           onClose={() => setGestaoLeaderSheet({ isOpen: false, calling: null })}

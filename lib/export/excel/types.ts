@@ -1,22 +1,36 @@
+import type {
+  ExportAaronicPriesthoodSummary,
+  ExportCallingsSummary,
+  ExportFamilySummary,
+  ExportMeetingBreakdownItem,
+  ExportQualityStats,
+} from '../reports/types';
+
 export interface ExcelSummaryData {
   unitName: string;
   periodLabel: string;
   totalMembers: number;
   averageAttendance: number;
+  averageDifference?: number | null;
+  uniqueParticipants?: number;
   totalEligibleMeetings: number;
   maxAttendance: number;
   maxAttendanceDate: string;
+  maxAttendanceDateIso?: string | null;
 }
 
 export interface ExcelParticipantData {
   name: string;
   organization: string;
   age: string;
+  ageNumber?: number | null;
   presentMeetings: number;
   totalMeetings: number;
   percentage: number;
   lastPresence: string;
+  lastPresenceIso?: string | null;
   classification: string;
+  phone?: string;
 }
 
 export interface ExcelAttendanceHistoryData {
@@ -50,15 +64,22 @@ export interface ExcelFollowUpData {
   organization: string;
   category: string;
   participation: string;
+  presentMeetings?: number;
+  eligibleMeetings?: number;
+  percentage?: number;
+  phone?: string;
 }
 
 export interface ExcelNewMemberData {
   name: string;
   baptismDate: string;
+  baptismDateIso?: string | null;
   organization: string;
   status: string;
   lastPresence: string;
+  lastPresenceIso?: string | null;
   consideredPresences: string;
+  aaronicStatus?: string;
 }
 
 export interface ExcelRetentionCohortData {
@@ -81,10 +102,22 @@ export interface ExcelRetentionSummaryData {
   cohorts: ExcelRetentionCohortData[];
 }
 
+export interface ExcelEvolutionPoint {
+  dateLabel: string;
+  dateIso?: string;
+  members: number;
+  visitors: number;
+  online: number;
+  total: number;
+}
+
 export interface ExcelReportData {
   unitName: string;
   periodLabel: string;
+  includeContactInfo?: boolean;
+  unclassifiedCount?: number;
   summary: ExcelSummaryData;
+  evolution?: ExcelEvolutionPoint[];
   participants: ExcelParticipantData[];
   attendanceHistory: {
     dates: string[];
@@ -94,4 +127,9 @@ export interface ExcelReportData {
   organizations: ExcelOrganizationData[];
   followUp: ExcelFollowUpData[];
   retention?: ExcelRetentionSummaryData;
+  meetingBreakdown?: ExportMeetingBreakdownItem[];
+  qualityStats?: ExportQualityStats;
+  familySummary?: ExportFamilySummary | null;
+  callingsSummary?: ExportCallingsSummary | null;
+  aaronicPriesthood?: ExportAaronicPriesthoodSummary | null;
 }

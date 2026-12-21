@@ -1,4 +1,5 @@
 import { Member, MemberUnitHistoryEntry, UnitCalling, StakeCalling, UnitProfile } from '../types';
+import { formatLocalDate } from '../utils/local-date';
 
 /**
  * Normaliza qualquer formato de data (YYYY-MM-DD ou ISO com horário) para apenas YYYY-MM-DD.
@@ -107,7 +108,7 @@ export function recordMemberUnitTransfer(
 
   const effectiveDate = options?.effectiveDate
     ? normalizeDateOnly(options.effectiveDate)
-    : normalizeDateOnly(new Date().toISOString());
+    : formatLocalDate(new Date());
 
   const currentHistory = getMemberUnitHistory(member);
   const updatedHistory: MemberUnitHistoryEntry[] = [];
@@ -145,6 +146,7 @@ export function recordMemberUnitTransfer(
   return {
     ...member,
     unitId: targetUnitId,
+    assignedGroupId: undefined,
     unitHistory: updatedHistory,
     updatedAt: now,
   };
