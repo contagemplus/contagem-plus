@@ -52,7 +52,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (isLoading || !user) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-background p-4 text-center">
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-background p-4 text-center">
         {showAuthLoading && (
           <div className="t-skeleton-fade-in flex flex-col items-center">
             <div className="flex flex-col items-center gap-3 mb-2">
@@ -93,11 +93,22 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           isStake && "theme-estaca"
         )}
       >
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:inline-flex focus:items-center focus:min-h-[44px] focus:px-4 focus:rounded-xl focus:bg-primary focus:text-on-primary focus:text-sm focus:font-semibold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-on-primary focus:ring-offset-2 focus:ring-offset-primary"
+        >
+          Pular para o conteúdo principal
+        </a>
         <TopBar />
-        <div data-app-scroll-container="true" className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain relative">
+        <div
+          data-app-scroll-container="true"
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain relative scroll-pt-[64px] scroll-pb-[88px]"
+        >
           <main
+            id="main-content"
+            tabIndex={-1}
             className={cn(
-              "w-full max-w-5xl mx-auto p-4 md:p-6 md:pb-8 min-w-0",
+              "w-full max-w-5xl mx-auto p-4 md:p-6 md:pb-8 min-w-0 focus:outline-none",
               isMissionaryCoordinationOnlyUser(user, user?.stakeId) ? "pb-8" : "pb-28"
             )}
           >

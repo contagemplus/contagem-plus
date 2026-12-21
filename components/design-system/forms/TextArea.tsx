@@ -9,10 +9,12 @@ export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
 }
 
 export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
-  ({ className, label, helperText, error, disabled, required, id, autoGrow = false, ...props }, ref) => {
+  ({ className, label, helperText, error, disabled, required, id, autoGrow = false, 'aria-describedby': ariaDescribedBy, ...props }, ref) => {
     const generatedId = useId();
     const textAreaId = id || generatedId;
     const hasError = !!error;
+    const messageId = helperText || error ? `${textAreaId}-message` : undefined;
+    const describedBy = [ariaDescribedBy, messageId].filter(Boolean).join(' ') || undefined;
     const replicatedValue = String(props.value ?? props.defaultValue ?? '');
 
     return (
@@ -39,6 +41,8 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
             id={textAreaId}
             disabled={disabled}
             required={required}
+            aria-invalid={hasError || undefined}
+            aria-describedby={describedBy}
             className={cn(
               "w-full p-3 rounded-xl border transition-all duration-200 outline-none",
               autoGrow
@@ -55,6 +59,8 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
         </div>
         {(helperText || error) && (
           <p 
+            id={messageId}
+            role={hasError ? 'alert' : undefined}
             className={cn(
               "text-xs font-medium",
               hasError ? "text-error" : "text-on-surface-variant",

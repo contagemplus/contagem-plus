@@ -34,7 +34,7 @@ export default function Home() {
   }, [user, isLoading, router]);
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-background p-4 text-center">
+    <div className="min-h-dvh flex flex-col items-center justify-center bg-background p-4 text-center">
       {showLoader && (
         <div role="status" aria-live="polite" className="t-skeleton-fade-in flex flex-col items-center gap-3 mb-2">
           <MatrixLoader variant="scan" size="md" className="text-primary" label="Carregando Contagem+" />

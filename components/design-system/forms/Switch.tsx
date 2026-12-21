@@ -52,6 +52,7 @@ export const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
         >
           <input 
             type="checkbox" 
+            role="switch"
             className="peer sr-only" 
             disabled={disabled}
             id={switchId}

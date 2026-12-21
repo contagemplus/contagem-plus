@@ -13,10 +13,12 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ className, label, helperText, error, disabled, required, iconLeft, iconRight, id, ...props }, ref) => {
+  ({ className, label, helperText, error, disabled, required, iconLeft, iconRight, id, 'aria-describedby': ariaDescribedBy, ...props }, ref) => {
     const generatedId = useId();
     const inputId = id || generatedId;
     const hasError = !!error;
+    const messageId = helperText || error ? `${inputId}-message` : undefined;
+    const describedBy = [ariaDescribedBy, messageId].filter(Boolean).join(' ') || undefined;
     const [isShaking, setIsShaking] = useState(false);
     const prevErrorRef = useRef<string | undefined>(error);
 
@@ -61,6 +63,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             disabled={disabled}
             required={required}
             aria-invalid={hasError || undefined}
+            aria-describedby={describedBy}
             className={cn(
               "t-input-control w-full h-11 px-3 py-2 rounded-xl border transition-[border-color,box-shadow,background-color] duration-150 outline-none",
               "bg-surface text-on-surface placeholder:text-on-surface-variant/60 text-base sm:text-sm",
@@ -89,6 +92,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         </div>
         {(helperText || error) && (
           <p 
+            id={messageId}
+            role={hasError ? 'alert' : undefined}
             className={cn(
               "text-xs font-medium",
               hasError ? "text-error" : "text-on-surface-variant",

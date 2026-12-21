@@ -174,13 +174,13 @@ export function SlidingTabs({
         )}
       />
 
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const isActive = item.id === activeId;
         const sharedClassName = cn(
-          't-tab relative z-10 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+          't-tab relative z-10 inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
           fullWidth && 'flex-1',
           isActive
-            ? 'text-primary'
+            ? 'text-primary-hover'
             : 'text-on-surface-variant hover:text-on-surface'
         );
 
@@ -206,14 +206,35 @@ export function SlidingTabs({
           );
         }
 
+        const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+          if (!onChange || items.length < 2) return;
+          let targetIdx = -1;
+          if (e.key === 'ArrowRight') {
+            targetIdx = (idx + 1) % items.length;
+          } else if (e.key === 'ArrowLeft') {
+            targetIdx = (idx - 1 + items.length) % items.length;
+          } else if (e.key === 'Home') {
+            targetIdx = 0;
+          } else if (e.key === 'End') {
+            targetIdx = items.length - 1;
+          }
+          if (targetIdx < 0) return;
+          e.preventDefault();
+          onChange(items[targetIdx].id);
+          const tabButtons = containerRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+          tabButtons?.[targetIdx]?.focus();
+        };
+
         return (
           <button
             key={item.id}
             type="button"
             role="tab"
             aria-selected={isActive}
+            tabIndex={isActive ? 0 : -1}
             data-tab-active={isActive ? 'true' : 'false'}
             onClick={() => onChange?.(item.id)}
+            onKeyDown={handleTabKeyDown}
             className={sharedClassName}
           >
             {content}

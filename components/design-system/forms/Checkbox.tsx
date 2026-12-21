@@ -32,7 +32,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             data-checked={props.checked ? 'true' : undefined}
             className={cn(
               "t-check w-5 h-5 rounded border bg-surface flex items-center justify-center",
-              "border-outline-variant group-hover:border-outline peer-focus:border-primary peer-focus:ring-2 peer-focus:ring-primary/20",
+              "border-outline-variant group-hover:border-outline peer-focus-visible:border-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2",
               "peer-checked:bg-primary peer-checked:border-primary",
               disabled ? "bg-surface-container-low" : "",
               className

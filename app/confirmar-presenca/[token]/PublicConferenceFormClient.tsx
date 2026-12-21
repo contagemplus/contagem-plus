@@ -976,7 +976,7 @@ export function PublicConferenceFormClient({
     <div
       data-theme="estaca"
       style={themeVars as React.CSSProperties}
-      className="min-h-screen bg-background py-6 px-3 sm:px-4 flex flex-col items-center transition-colors"
+      className="min-h-dvh bg-background py-6 px-3 sm:px-4 flex flex-col items-center transition-colors"
     >
       <div
         className="w-full max-w-2xl space-y-4 pb-10"

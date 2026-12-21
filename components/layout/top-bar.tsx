@@ -74,7 +74,7 @@ function TopBarComponent() {
   const switchInfo = getUserAccessSwitchInfo(user);
 
   return (
-    <header className="relative z-30 shrink-0 w-full bg-surface/95 backdrop-blur-md border-b border-outline-variant/30">
+    <header className="relative z-30 shrink-0 w-full bg-surface/95 backdrop-blur-md border-b border-outline-variant/30 pt-[env(safe-area-inset-top)]">
       <div className="flex py-1.5 px-4 items-center justify-between relative min-h-[52px]">
         <Link
           href={isMissionaryOnly ? '/unidade/membros/missao' : '/'}

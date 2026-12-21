@@ -25,6 +25,7 @@ function BottomNavComponent() {
 
   return (
     <nav 
+      aria-label="Navegação inferior"
       className={cn(
         "fixed left-0 right-0 bg-surface border-t border-outline-variant/30 pt-1 z-40 md:hidden transition-transform duration-300 ease-in-out",
         (!isFocusMode || showBottomNavInFocus) ? "translate-y-0" : "translate-y-full"

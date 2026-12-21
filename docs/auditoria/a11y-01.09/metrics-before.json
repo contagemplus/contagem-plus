@@ -1,0 +1,362 @@
+{
+  "phase": "before",
+  "timestamp": "2026-12-21T20:02:11.434Z",
+  "viewports": [
+    "320x568",
+    "390x844",
+    "430x932",
+    "844x390",
+    "390x500",
+    "768x1024",
+    "1024x768",
+    "1280x800"
+  ],
+  "overflowFailures": [],
+  "errorFailures": [],
+  "wcagChecks": [
+    {
+      "route": "/login",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": true,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/login",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": true,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/dashboard",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [
+        "fixed left-0 right-0 bg-surface border-t border-outline-vari"
+      ],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/dashboard",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/frequencia",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [
+        "fixed left-0 right-0 bg-surface border-t border-outline-vari"
+      ],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/frequencia",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/frequencia/sess_0109_01",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [
+        "fixed left-0 right-0 bg-surface border-t border-outline-vari"
+      ],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/frequencia/sess_0109_01",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/membros",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [
+        "fixed left-0 right-0 bg-surface border-t border-outline-vari"
+      ],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/membros",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/atas",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [
+        "fixed left-0 right-0 bg-surface border-t border-outline-vari"
+      ],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/atas",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/unidade/dados",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [
+        "fixed left-0 right-0 bg-surface border-t border-outline-vari"
+      ],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": [
+        {
+          "tag": "BUTTON",
+          "text": "Visão geral",
+          "ratio": 4.44,
+          "min": 4.5,
+          "fg": "rgb(15, 118, 110)",
+          "bg": "rgb(226,232,240)",
+          "fontSize": 12
+        }
+      ]
+    },
+    {
+      "route": "/unidade/dados",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": [
+        {
+          "tag": "BUTTON",
+          "text": "Visão geral",
+          "ratio": 4.44,
+          "min": 4.5,
+          "fg": "rgb(15, 118, 110)",
+          "bg": "rgb(226,232,240)",
+          "fontSize": 14
+        }
+      ]
+    },
+    {
+      "route": "/estaca/inicio",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [
+        "fixed left-0 right-0 bg-surface border-t border-outline-vari"
+      ],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/estaca/inicio",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/estaca/dados",
+      "viewport": "390x844",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [
+        "fixed left-0 right-0 bg-surface border-t border-outline-vari"
+      ],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    },
+    {
+      "route": "/estaca/dados",
+      "viewport": "1280x800",
+      "htmlLang": "pt-BR",
+      "mainCount": 1,
+      "hasMainContentId": false,
+      "hasSkipLink": false,
+      "unnamedNavs": [],
+      "imgsNoAlt": 0,
+      "positiveTabIndex": 0,
+      "unnamedControls": [],
+      "unnamedControlCount": 0,
+      "contrastFailures": []
+    }
+  ],
+  "mediaPreferences": {
+    "darkEmulated": true,
+    "bgColor": "rgb(248, 250, 252)",
+    "bgLuminance": 0.954,
+    "staysLightFirst": true,
+    "reducedMotionMatched": true,
+    "skelAnim": "none",
+    "dotAnim": "none"
+  },
+  "keyboardFlows": {
+    "skipLink": {
+      "firstTab": {
+        "tag": "A",
+        "href": "/",
+        "text": "Contagem+Ala Horizonte Sintética"
+      },
+      "afterEnter": {
+        "id": "",
+        "hash": "",
+        "insideMain": false
+      }
+    },
+    "appDialog": {
+      "opened": true,
+      "initialInside": false,
+      "escapedTrap": true,
+      "closedByEsc": true,
+      "focusRestored": false
+    },
+    "appBottomSheet": {
+      "opened": true,
+      "staysOpenOnBackdrop": true,
+      "closedByEsc": true
+    },
+    "slidingTabs": {
+      "count": 4,
+      "firstLabel": "Visão geral",
+      "firstSelected": "true",
+      "afterRight": {
+        "secondSelected": "false",
+        "activeText": "Visão geral",
+        "secondText": "Frequência"
+      },
+      "afterLeft": {
+        "firstSelected": "true"
+      }
+    },
+    "loginValidation": {
+      "found": true,
+      "hasAlert": true,
+      "alertId": "",
+      "passwordAriaInvalid": "true",
+      "passwordDescribedBy": "",
+      "alertLinkedToInput": false
+    }
+  }
+}

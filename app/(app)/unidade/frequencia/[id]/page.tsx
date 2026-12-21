@@ -1167,7 +1167,7 @@ export default function FrequenciaForm() {
   return (
     <div
       className={cn(
-        "flex flex-col min-h-screen transition-[padding] duration-200 -mt-4 md:-mt-6",
+        "flex flex-col min-h-dvh transition-[padding] duration-200 -mt-4 md:-mt-6",
         showBottomNavInFocus ? "pb-36" : "pb-28",
         "md:pb-24"
       )}

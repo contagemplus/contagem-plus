@@ -9,10 +9,12 @@ export interface DateInputProps extends Omit<InputHTMLAttributes<HTMLInputElemen
 }
 
 export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(
-  ({ className, label, description, error, disabled, required, id, placeholder = "DD/MM/AAAA", ...props }, ref) => {
+  ({ className, label, description, error, disabled, required, id, placeholder = "DD/MM/AAAA", 'aria-describedby': ariaDescribedBy, ...props }, ref) => {
     const generatedId = useId();
     const inputId = id || generatedId;
     const hasError = !!error;
+    const messageId = description || error ? `${inputId}-message` : undefined;
+    const describedBy = [ariaDescribedBy, messageId].filter(Boolean).join(' ') || undefined;
 
     return (
       <div className="flex flex-col gap-1.5 w-full">
@@ -39,6 +41,8 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(
             id={inputId}
             disabled={disabled}
             required={required}
+            aria-invalid={hasError || undefined}
+            aria-describedby={describedBy}
             placeholder={placeholder}
             className={cn(
               "w-full h-11 px-3 py-2 pl-10 rounded-xl border transition-all duration-200 outline-none",
@@ -53,6 +57,8 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(
         </div>
         {(description || error) && (
           <p 
+            id={messageId}
+            role={hasError ? 'alert' : undefined}
             className={cn(
               "text-xs font-medium",
               hasError ? "text-error" : "text-on-surface-variant",

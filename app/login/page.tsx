@@ -232,6 +232,7 @@ export default function Login() {
                 <form onSubmit={handleLogin} noValidate className="space-y-4">
                   {error && (
                     <div
+                      id="login-error-alert"
                       role="alert"
                       aria-live="polite"
                       className="p-3.5 bg-error-container border border-error-border text-on-error-container rounded-xl text-sm font-medium flex items-center gap-2.5 t-route-enter"
@@ -258,6 +259,7 @@ export default function Login() {
                       enterKeyHint="next"
                       required
                       aria-invalid={invalidField === 'username' || undefined}
+                      aria-describedby={error && invalidField === 'username' ? 'login-error-alert' : undefined}
                       placeholder="Digite seu usuário"
                       value={username}
                       onFocus={handleFieldFocus}
@@ -289,7 +291,7 @@ export default function Login() {
                       <Link
                         href="/esqueci-senha"
                         id="link-esqueci-senha"
-                        className="text-xs font-semibold text-primary hover:underline inline-flex items-center min-h-[28px]"
+                        className="text-xs font-semibold text-primary hover:underline inline-flex items-center min-h-[44px] px-1 -mr-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         Esqueceu a senha?
                       </Link>
@@ -303,6 +305,7 @@ export default function Login() {
                       enterKeyHint="done"
                       required
                       aria-invalid={invalidField === 'password' || undefined}
+                      aria-describedby={error && invalidField === 'password' ? 'login-error-alert' : undefined}
                       placeholder="Sua senha"
                       value={password}
                       onFocus={handleFieldFocus}
@@ -321,7 +324,7 @@ export default function Login() {
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
                           aria-pressed={showPassword}
-                          className="min-w-[44px] min-h-[44px] text-on-surface-variant hover:text-on-surface transition-colors flex items-center justify-center rounded-lg cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] text-on-surface-variant hover:text-on-surface transition-colors flex items-center justify-center rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           title={showPassword ? 'Ocultar senha' : 'Ver senha'}
                           aria-label={showPassword ? 'Ocultar senha' : 'Ver senha'}
                         >

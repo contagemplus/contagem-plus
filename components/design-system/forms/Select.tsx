@@ -16,10 +16,12 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
-  ({ className, label, helperText, error, disabled, required, options, children, id, ...props }, ref) => {
+  ({ className, label, helperText, error, disabled, required, options, children, id, 'aria-describedby': ariaDescribedBy, ...props }, ref) => {
     const generatedId = useId();
     const selectId = id || generatedId;
     const hasError = !!error;
+    const messageId = helperText || error ? `${selectId}-message` : undefined;
+    const describedBy = [ariaDescribedBy, messageId].filter(Boolean).join(' ') || undefined;
     
     const isAutoWidth = className?.includes('w-auto') || className?.includes('w-fit');
 
@@ -44,6 +46,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             id={selectId}
             disabled={disabled}
             required={required}
+            aria-invalid={hasError || undefined}
+            aria-describedby={describedBy}
             className={cn(
               "appearance-none w-full h-11 pl-3.5 pr-9 py-2 rounded-xl border transition-[border-color,box-shadow,background-color] duration-150 outline-none",
               "bg-surface text-on-surface text-base sm:text-sm",
@@ -70,6 +74,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         </div>
         {(helperText || error) && (
           <p 
+            id={messageId}
+            role={hasError ? 'alert' : undefined}
             className={cn(
               "text-xs font-medium",
               hasError ? "text-error" : "text-on-surface-variant",
