@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  AppBottomSheet, Card, ConfirmDialog, Input, PrimaryButton, SecondaryButton, Select, toast, BackButton,
+  AppBottomSheet, ConfirmDialog, EmptyState, Input, PrimaryButton, RouteLoadingView, SecondaryButton, Select, toast, BackButton,
 } from '@/components/design-system';
 import { ManagedUnitOverview } from '@/components/stake/management/managed-unit-overview';
 import { ManagedGroups } from '@/components/stake/management/managed-groups';
@@ -92,12 +92,23 @@ export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) 
     >
       <div className="space-y-5">
       <BackButton href="/estaca/gestao/unidades" />
-      {mounted && !details ? (
-        <Card className="p-6">
-          <h1 className="text-xl font-semibold text-on-surface">Unidade indisponível</h1>
-          <p className="text-sm text-on-surface-variant mt-2">Não foi possível encontrar esta unidade na Estaca.</p>
-        </Card>
-      ) : details ? (
+      {!mounted ? (
+        <RouteLoadingView variant="detail" title="Carregando unidade..." />
+      ) : !details ? (
+        <EmptyState
+          icon="search_off"
+          title="Unidade não encontrada"
+          description="Não foi possível encontrar esta unidade na Estaca."
+          action={
+            <Link
+              href="/estaca/gestao/unidades"
+              className="inline-flex items-center justify-center min-h-[44px] px-6 rounded-xl bg-surface-container text-on-surface text-sm font-medium hover:bg-surface-container-high transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              Voltar para Unidades
+            </Link>
+          }
+        />
+      ) : (
         <>
           <ManagedUnitOverview
             details={details}
@@ -119,7 +130,7 @@ export default function ManagedUnitDetailClient({ unitId }: { unitId: string }) 
             onChanged={() => refresh(value => value + 1)}
           />
         </>
-      ) : <p className="text-sm text-on-surface-variant">Carregando unidade...</p>}
+      )}
 
       <AppBottomSheet
         isOpen={editing !== null}

@@ -9,11 +9,11 @@ import { cn } from '@/lib/utils';
  * ==================================================
  */
 
-export const DEFAULT_LOADING_DELAY_MS = 1000;
+export const DEFAULT_LOADING_DELAY_MS = 250;
 
 /**
  * useDelayedVisibility — mantém carregamento oculto enquanto durar menos que `delayMs`
- * (padrão 1000ms), evitando piscadas em navegações ou leituras rápidas.
+ * (padrão 250ms), evitando piscadas em navegações ou leituras rápidas.
  */
 export function useDelayedVisibility(
   active: boolean,
@@ -50,7 +50,7 @@ interface DelayedFallbackProps {
 
 /**
  * DelayedFallback — atrasa a exibição de indicadores de fallback (como dynamic() loading)
- * até ultrapassar `delayMs` (1000ms por padrão), mantendo opcionalmente um espaço neutro.
+ * até ultrapassar `delayMs` (250ms por padrão), mantendo opcionalmente um espaço neutro.
  */
 export function DelayedFallback({
   delayMs = DEFAULT_LOADING_DELAY_MS,
@@ -201,7 +201,7 @@ export function MatrixLoader({
 /**
  * SkeletonReveal — exibe o placeholder durante carregamento e revela o conteúdo real
  * com cross-fade e cross-blur suaves (14-skeleton-reveal), sem salto de layout.
- * Aguarda `delayMs` (1000ms por padrão) antes de exibir o skeleton para não piscar.
+ * Aguarda `delayMs` (250ms por padrão) antes de exibir o skeleton para não piscar.
  */
 interface SkeletonRevealProps {
   isLoading: boolean;
@@ -281,7 +281,10 @@ export function SkeletonReveal({
  */
 export function SkeletonCard({ className = '' }: SkeletonProps) {
   return (
-    <div className={`bg-surface p-4 rounded-xl border border-outline-variant/30 ${className}`}>
+    <div
+      aria-hidden="true"
+      className={`bg-surface p-4 rounded-xl border border-outline-variant/30 ${className}`}
+    >
       <div className="flex items-center gap-4 mb-4">
         <SkeletonPulse className="w-12 h-12 rounded-full" />
         <div className="flex-1 space-y-2">
@@ -302,7 +305,7 @@ export function SkeletonCard({ className = '' }: SkeletonProps) {
  */
 export function SkeletonList({ items = 3 }: { items?: number }) {
   return (
-    <div className="flex flex-col gap-3">
+    <div aria-hidden="true" className="flex flex-col gap-3">
       {Array.from({ length: items }).map((_, i) => (
         <div key={i} className="flex items-center gap-4 p-3 bg-surface rounded-xl border border-outline-variant/30">
           <SkeletonPulse className="w-10 h-10 rounded-full" />
@@ -323,7 +326,7 @@ interface SkeletonPageProps extends SkeletonProps {
 
 /**
  * SkeletonPage - Padrão para carregamento de páginas inteiras
- * Aguarda `delayMs` (1000ms por padrão) para evitar piscar em carregamentos rápidos.
+ * Aguarda `delayMs` (250ms por padrão) para evitar piscar em carregamentos rápidos.
  */
 export function SkeletonPage({
   className = '',
@@ -335,31 +338,37 @@ export function SkeletonPage({
 
   return (
     <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
       className={cn(
-        'p-4 md:p-6 space-y-6',
+        'w-full max-w-5xl mx-auto space-y-6',
         delayMs > 0 && 't-skeleton-fade-in',
         className
       )}
     >
-      <div className="flex items-center justify-between mb-8">
-        <div className="space-y-2 w-1/3 min-w-[160px]">
-          <SkeletonPulse className="h-8 w-full" />
-          <SkeletonPulse className="h-4 w-2/3 bg-surface-container" />
+      <span className="sr-only">Carregando conteúdo</span>
+      <div aria-hidden="true" className="space-y-6">
+        <div className="flex items-center justify-between mb-8">
+          <div className="space-y-2 w-1/3 min-w-[160px]">
+            <SkeletonPulse className="h-8 w-full" />
+            <SkeletonPulse className="h-4 w-2/3 bg-surface-container" />
+          </div>
+          <SkeletonPulse className="w-10 h-10 rounded-full" />
         </div>
-        <SkeletonPulse className="w-10 h-10 rounded-xl" />
-      </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <SkeletonCard />
-        <SkeletonCard className="hidden sm:block" />
-        <SkeletonCard className="hidden lg:block" />
-      </div>
-
-      <div className="mt-8">
-        <div className="mb-4">
-          <SkeletonPulse className="h-6 w-1/4 min-w-[120px]" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <SkeletonCard />
+          <SkeletonCard className="hidden sm:block" />
+          <SkeletonCard className="hidden lg:block" />
         </div>
-        <SkeletonList items={4} />
+
+        <div className="mt-8">
+          <div className="mb-4">
+            <SkeletonPulse className="h-6 w-1/4 min-w-[120px]" />
+          </div>
+          <SkeletonList items={4} />
+        </div>
       </div>
     </div>
   );
@@ -368,7 +377,7 @@ export function SkeletonPage({
 /**
  * RouteLoadingView — tela de carregamento estruturada para troca de página (sem spinner circular).
  * Combina um aviso discreto com MatrixLoader + ShimmerText e esqueleto fiel ao layout.
- * Aguarda `delayMs` (1000ms por padrão) para não piscar a tela em trocas rápidas.
+ * Aguarda `delayMs` (250ms por padrão) para não piscar a tela em trocas rápidas.
  */
 interface RouteLoadingViewProps {
   title?: string;
@@ -396,6 +405,7 @@ export function RouteLoadingView({
       )}
       role="status"
       aria-live="polite"
+      aria-busy="true"
     >
       <div className="flex items-center gap-2.5 px-1 text-sm font-medium text-on-surface-variant">
         <MatrixLoader variant="scan" size="sm" className="text-primary" />
@@ -410,7 +420,7 @@ export function RouteLoadingView({
           <SkeletonList items={3} />
         </div>
       ) : (
-        <SkeletonPage className="!p-0" delayMs={0} />
+        <SkeletonPage className="" delayMs={0} />
       )}
     </div>
   );

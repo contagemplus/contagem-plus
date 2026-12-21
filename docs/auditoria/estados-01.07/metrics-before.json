@@ -1,0 +1,578 @@
+{
+  "phase": "before",
+  "timestamp": "2026-12-21T18:04:55.946Z",
+  "networkProfile": "Slow 4G (latency=150ms, down=204800B/s, up=93750B/s, cacheDisabled=true)",
+  "clsRoutes": [
+    {
+      "route": "login",
+      "path": "/login",
+      "viewport": "390x844",
+      "url": "/login",
+      "readyState": "interactive",
+      "fontsStatus": "loading",
+      "cls": 0.00007,
+      "shiftCount": 1,
+      "topShifts": [
+        {
+          "value": 0.00007,
+          "startTime": 2987,
+          "sources": [
+            ""
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "login",
+      "path": "/login",
+      "viewport": "1280x800",
+      "url": "/login",
+      "readyState": "interactive",
+      "fontsStatus": "loading",
+      "cls": 0.00024,
+      "shiftCount": 2,
+      "topShifts": [
+        {
+          "value": 0.00015,
+          "startTime": 3156,
+          "sources": [
+            "",
+            ""
+          ]
+        },
+        {
+          "value": 0.00009,
+          "startTime": 3084,
+          "sources": [
+            ""
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-dashboard",
+      "path": "/unidade/dashboard",
+      "viewport": "390x844",
+      "url": "/unidade/dashboard",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0.00004,
+      "shiftCount": 1,
+      "topShifts": [
+        {
+          "value": 0.00004,
+          "startTime": 5182,
+          "sources": [
+            "span.text-xs.text-on-surface-variant.font-medium"
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-dashboard",
+      "path": "/unidade/dashboard",
+      "viewport": "1280x800",
+      "url": "/unidade/dashboard",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0.00435,
+      "shiftCount": 2,
+      "topShifts": [
+        {
+          "value": 0.00433,
+          "startTime": 2971,
+          "sources": [
+            "main.w-full.max-w-5xl.mx-auto"
+          ]
+        },
+        {
+          "value": 0.00002,
+          "startTime": 4633,
+          "sources": [
+            "span.text-xs.text-on-surface-variant.font-medium",
+            ""
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-frequencia",
+      "path": "/unidade/frequencia",
+      "viewport": "390x844",
+      "url": "/unidade/frequencia",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0,
+      "shiftCount": 0,
+      "topShifts": [],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-frequencia",
+      "path": "/unidade/frequencia",
+      "viewport": "1280x800",
+      "url": "/unidade/frequencia",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0,
+      "shiftCount": 0,
+      "topShifts": [],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-frequencia-form",
+      "path": "/unidade/frequencia/sess_0107_01",
+      "viewport": "390x844",
+      "url": "/unidade/frequencia/sess_0107_01",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0.00473,
+      "shiftCount": 1,
+      "topShifts": [
+        {
+          "value": 0.00473,
+          "startTime": 8160,
+          "sources": [
+            "div.block.w-full.rounded-xl",
+            "div.block.w-full.rounded-xl",
+            "div.block.w-full.rounded-xl"
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-frequencia-form",
+      "path": "/unidade/frequencia/sess_0107_01",
+      "viewport": "1280x800",
+      "url": "/unidade/frequencia/sess_0107_01",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0,
+      "shiftCount": 0,
+      "topShifts": [],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-frequencia-detalhes",
+      "path": "/unidade/frequencia/sess_0107_01/detalhes",
+      "viewport": "390x844",
+      "url": "/unidade/frequencia/sess_0107_01/detalhes",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0,
+      "shiftCount": 0,
+      "topShifts": [],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-frequencia-detalhes",
+      "path": "/unidade/frequencia/sess_0107_01/detalhes",
+      "viewport": "1280x800",
+      "url": "/unidade/frequencia/sess_0107_01/detalhes",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0,
+      "shiftCount": 0,
+      "topShifts": [],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-membros",
+      "path": "/unidade/membros",
+      "viewport": "390x844",
+      "url": "/unidade/membros",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0,
+      "shiftCount": 0,
+      "topShifts": [],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-membros",
+      "path": "/unidade/membros",
+      "viewport": "1280x800",
+      "url": "/unidade/membros",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0,
+      "shiftCount": 0,
+      "topShifts": [],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-atas",
+      "path": "/unidade/atas",
+      "viewport": "390x844",
+      "url": "/unidade/atas",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0.00008,
+      "shiftCount": 1,
+      "topShifts": [
+        {
+          "value": 0.00008,
+          "startTime": 7653,
+          "sources": [
+            "span.inline-flex.items-center.rounded-full"
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-atas",
+      "path": "/unidade/atas",
+      "viewport": "1280x800",
+      "url": "/unidade/atas",
+      "readyState": "complete",
+      "fontsStatus": "loading",
+      "cls": 0.0001,
+      "shiftCount": 2,
+      "topShifts": [
+        {
+          "value": 0.00008,
+          "startTime": 6991,
+          "sources": [
+            "div.grid.grid-cols-[auto_minmax(0,1fr)_auto].sm:flex",
+            "p.text-xs.sm:text-sm.font-semibold"
+          ]
+        },
+        {
+          "value": 0.00002,
+          "startTime": 7105,
+          "sources": [
+            "span.inline-flex.items-center.rounded-full"
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "estaca-inicio",
+      "path": "/estaca/inicio",
+      "viewport": "390x844",
+      "url": "/estaca/inicio",
+      "readyState": "interactive",
+      "fontsStatus": "loading",
+      "cls": 0.00015,
+      "shiftCount": 3,
+      "topShifts": [
+        {
+          "value": 0.00009,
+          "startTime": 8747,
+          "sources": [
+            ""
+          ]
+        },
+        {
+          "value": 0.00004,
+          "startTime": 7524,
+          "sources": [
+            "span.text-xs.font-medium.text-on-surface-variant",
+            "span.text-xs.font-semibold.text-on-info-container"
+          ]
+        },
+        {
+          "value": 0.00002,
+          "startTime": 8697,
+          "sources": [
+            "span"
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "estaca-inicio",
+      "path": "/estaca/inicio",
+      "viewport": "1280x800",
+      "url": "/estaca/inicio",
+      "readyState": "interactive",
+      "fontsStatus": "loading",
+      "cls": 0.00011,
+      "shiftCount": 3,
+      "topShifts": [
+        {
+          "value": 0.00007,
+          "startTime": 7527,
+          "sources": [
+            "",
+            "span.inline-flex.items-center.rounded-full"
+          ]
+        },
+        {
+          "value": 0.00002,
+          "startTime": 6926,
+          "sources": [
+            "",
+            "span.text-xs.font-semibold.text-on-info-container"
+          ]
+        },
+        {
+          "value": 0.00002,
+          "startTime": 7113,
+          "sources": [
+            "span.text-xs.text-on-surface-variant",
+            "",
+            "span"
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "estaca-dados",
+      "path": "/estaca/dados",
+      "viewport": "390x844",
+      "url": "/estaca/dados",
+      "readyState": "interactive",
+      "fontsStatus": "loading",
+      "cls": 0,
+      "shiftCount": 0,
+      "topShifts": [],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "estaca-dados",
+      "path": "/estaca/dados",
+      "viewport": "1280x800",
+      "url": "/estaca/dados",
+      "readyState": "interactive",
+      "fontsStatus": "loading",
+      "cls": 0.00004,
+      "shiftCount": 3,
+      "topShifts": [
+        {
+          "value": 0.00002,
+          "startTime": 7153,
+          "sources": [
+            "div.flex.items-center.gap-1",
+            "div.absolute.right-3.top-1/2"
+          ]
+        },
+        {
+          "value": 0.00002,
+          "startTime": 7213,
+          "sources": [
+            "div.inline-flex.shrink-0.rounded-full",
+            "div.absolute.right-3.top-1/2"
+          ]
+        },
+        {
+          "value": 0,
+          "startTime": 7100,
+          "sources": [
+            ""
+          ]
+        }
+      ],
+      "spinners": 0,
+      "rawPulse": 0,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    }
+  ],
+  "missingStateChecks": [
+    {
+      "name": "frequencia-detalhes-inexistente",
+      "path": "/unidade/frequencia/inexistente_0107/detalhes",
+      "finalPath": "/unidade/frequencia/inexistente_0107/detalhes",
+      "excerpt": "Contagem+ Ala Horizonte Sintética more_vert search_off Registro não encontrado A frequência que você tentou acessar não existe ou foi removida. Voltar para Histórico home Início ca",
+      "stuckLoading": false,
+      "spinners": 0,
+      "hasBackAction": true,
+      "backActionHeight": 44,
+      "backActionText": "Voltar para Histórico",
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "name": "unidade-estaca-inexistente",
+      "path": "/estaca/gestao/unidades/inexistente_0107",
+      "finalPath": "/estaca/gestao/unidades/inexistente_0107",
+      "excerpt": "Contagem+ Estaca Sintética 0107 more_vert arrow_back Unidade indisponível Não foi possível encontrar esta unidade na Estaca. home Início groups Conselho admin_panel_settings Gestão",
+      "stuckLoading": false,
+      "spinners": 0,
+      "hasBackAction": true,
+      "backActionHeight": 48,
+      "backActionText": "home\nInício",
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "name": "conferencia-confirmacoes-inexistente",
+      "path": "/estaca/sumo/conferencias/inexistente_0107/confirmacoes",
+      "finalPath": "/estaca/sumo/conferencias/inexistente_0107/confirmacoes",
+      "excerpt": "Contagem+ Estaca Sintética 0107 more_vert arrow_back Carregando confirmações da conferência... home Início groups Conselho admin_panel_settings Gestão bar_chart Indicadores",
+      "stuckLoading": true,
+      "spinners": 0,
+      "hasBackAction": true,
+      "backActionHeight": 48,
+      "backActionText": "home\nInício",
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "name": "reuniao-sumo-inexistente",
+      "path": "/estaca/sumo/reunioes/inexistente_0107",
+      "finalPath": "/estaca/sumo/reunioes",
+      "excerpt": "Contagem+ Estaca Sintética 0107 more_vert arrow_back Reuniões do Sumo Conselho Planejamento de atas do Sumo Conselho da Estaca. add Nova Ata / Reunião calendar_month Programação Re",
+      "stuckLoading": false,
+      "spinners": 0,
+      "hasBackAction": true,
+      "backActionHeight": 48,
+      "backActionText": "home\nInício",
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "name": "rota-404-inexistente",
+      "path": "/rota-inexistente-0107",
+      "finalPath": "/rota-inexistente-0107",
+      "excerpt": "Página não encontrada A página que você tentou acessar não existe. Voltar para a página inicial",
+      "stuckLoading": false,
+      "spinners": 0,
+      "hasBackAction": true,
+      "backActionHeight": 24,
+      "backActionText": "Voltar para a página inicial",
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [
+          "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        ],
+        "serverErrors": []
+      }
+    }
+  ],
+  "reducedMotionCheck": {
+    "prefersReducedMotionMatched": true,
+    "skelPulseAnimationName": "none",
+    "matrixDotAnimationName": "none"
+  },
+  "doubleClickCheck": {
+    "foundSaveButton": false
+  }
+}

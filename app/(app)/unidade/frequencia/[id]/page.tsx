@@ -4,8 +4,9 @@ import { MaterialSymbol, WardIcon } from '@/components/design-system';
 import { useAuth } from "@/components/auth-provider";
 import { db } from "@/lib/storage";
 import { useDbSubscribe } from "@/lib/hooks/useDbSubscribe";
+import { useAsyncAction } from "@/lib/hooks/useAsyncAction";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
-import { PrimaryButton, AppDialog, IconButton, TextButton, Input, Select, StatusChip, TextSwap } from "@/components/design-system";
+import { PrimaryButton, AppDialog, IconButton, RouteLoadingView, TextButton, Input, Select, StatusChip, TextSwap } from "@/components/design-system";
 import {
   getUnitConferenceForDate,
   getUnitConferenceLabel,
@@ -677,7 +678,7 @@ export default function FrequenciaForm() {
 
   const total = nominalPresentCount + friendsPresentCount + (visitors || 0) + (onlineCount || 0);
 
-  const handleInlineAddMember = () => {
+  const { isPending: isAddingMember, execute: executeInlineAddMember } = useAsyncAction(async () => {
     const formattedName = formatBrazilianPersonName(newMemberName);
     if (!formattedName || !user?.unitId) return;
 
@@ -713,6 +714,10 @@ export default function FrequenciaForm() {
         ? "Visitante adicionado com sucesso."
         : "Membro adicionado com sucesso.",
     );
+  });
+
+  const handleInlineAddMember = () => {
+    void executeInlineAddMember();
   };
 
   const executeSave = (finalDate: string) => {
@@ -949,9 +954,13 @@ export default function FrequenciaForm() {
     setShowConfirmSave(true);
   };
 
-  const executeConfirmedSave = () => {
+  const { isPending: isSaving, execute: runConfirmedSave } = useAsyncAction(async () => {
     setShowConfirmSave(false);
     attemptSaveWithDate(date, isRetroactive, isRetroactive);
+  });
+
+  const executeConfirmedSave = () => {
+    void runConfirmedSave();
   };
 
   // --- Modal Action Handlers ---
@@ -1135,7 +1144,13 @@ export default function FrequenciaForm() {
     }
   };
 
-  if (loading) return null;
+  if (loading) {
+    return (
+      <div className="w-full max-w-5xl mx-auto py-4">
+        <RouteLoadingView variant="list" title="Carregando lista de chamada..." />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1481,7 +1496,12 @@ export default function FrequenciaForm() {
           })()}
 
           <div className="flex flex-col gap-2.5 pt-1">
-            <PrimaryButton onClick={executeConfirmedSave} className="w-full justify-center rounded-xl py-3 font-semibold shadow-xs">
+            <PrimaryButton
+              onClick={executeConfirmedSave}
+              isLoading={isSaving}
+              disabled={isSaving}
+              className="w-full justify-center rounded-xl py-3 font-semibold shadow-xs"
+            >
               Confirmar e salvar
             </PrimaryButton>
             <TextButton onClick={() => setShowConfirmSave(false)} className="w-full justify-center text-xs font-semibold py-2">
@@ -1571,7 +1591,8 @@ export default function FrequenciaForm() {
               <PrimaryButton
                 id="btn-submit-quick-member"
                 className="w-full mt-4"
-                disabled={!newMemberName.trim()}
+                isLoading={isAddingMember}
+                disabled={!newMemberName.trim() || isAddingMember}
                 onClick={handleInlineAddMember}
               >
                 {newMemberIsVisitor ? "Salvar visitante" : "Salvar membro"}

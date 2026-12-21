@@ -14,6 +14,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   Input,
+  RouteLoadingView,
   StatusChip,
 } from '@/components/design-system';
 import { SubpageHeader } from '@/components/design-system/navigation/SubpageHeader';
@@ -180,8 +181,8 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
 
   if (loading) {
     return (
-      <div className="p-8 flex justify-center items-center min-h-[50vh]">
-        <MaterialSymbol name="progress_activity" size={32} className="animate-spin text-primary" />
+      <div className="w-full max-w-5xl mx-auto py-4">
+        <RouteLoadingView variant="detail" title="Carregando detalhes da frequência..." />
       </div>
     );
   }

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { BackButton, MaterialSymbol, RouteLoadingView, toast } from '@/components/design-system';
+import { BackButton, EmptyState, MaterialSymbol, RouteLoadingView, SecondaryButton, toast } from '@/components/design-system';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
 import { CouncilMeetingForm } from '@/components/stake/council/council-meeting-form';
 import { CouncilEditGuard } from '@/components/stake/council/council-edit-guard';
@@ -30,6 +30,7 @@ export default function EditarAtaSumoConselhoPage() {
 
   const [mounted, setMounted] = useState(false);
   const [meeting, setMeeting] = useState<StakeCouncilMeeting | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [allMembers, setAllMembers] = useState<Member[]>([]);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -45,12 +46,13 @@ export default function EditarAtaSumoConselhoPage() {
       const found = getStakeCouncilMeeting(stakeId, meetingId);
       if (found) {
         setMeeting(found);
+        setNotFound(false);
       } else {
-        toast.error('Reunião não encontrada.');
-        router.push('/estaca/sumo/reunioes');
+        setMeeting(null);
+        setNotFound(true);
       }
     }
-  }, [mounted, stakeId, meetingId, router]);
+  }, [mounted, stakeId, meetingId]);
 
   const handleSave = (data: any) => {
     if (!meetingId) return;
@@ -87,6 +89,28 @@ export default function EditarAtaSumoConselhoPage() {
       router.push('/estaca/sumo/reunioes');
     }
   };
+
+  if (notFound) {
+    return (
+      <CouncilEditGuard cardId="reuniao_sumo" backHref="/estaca/sumo/reunioes">
+        <div className="flex flex-col pb-10 gap-3.5 w-full max-w-4xl mx-auto">
+          <div className="pt-1">
+            <BackButton href="/estaca/sumo/reunioes" />
+          </div>
+          <EmptyState
+            icon="event_busy"
+            title="Reunião não encontrada"
+            description="A reunião solicitada não existe ou foi removida."
+            action={
+              <SecondaryButton onClick={() => router.push('/estaca/sumo/reunioes')}>
+                Voltar para Reuniões
+              </SecondaryButton>
+            }
+          />
+        </div>
+      </CouncilEditGuard>
+    );
+  }
 
   if (!mounted || !meeting) {
     return (

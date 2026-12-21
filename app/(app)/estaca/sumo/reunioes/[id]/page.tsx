@@ -5,8 +5,10 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   BackButton,
   ConfirmDialog,
+  EmptyState,
   MaterialSymbol,
   RouteLoadingView,
+  SecondaryButton,
   toast,
 } from '@/components/design-system';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
@@ -38,6 +40,7 @@ export default function AtaSumoConselhoDetalhePage() {
 
   const [mounted, setMounted] = useState(false);
   const [meeting, setMeeting] = useState<StakeCouncilMeeting | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
@@ -51,12 +54,13 @@ export default function AtaSumoConselhoDetalhePage() {
       const found = getStakeCouncilMeeting(stakeId, meetingId);
       if (found) {
         setMeeting(found);
+        setNotFound(false);
       } else {
-        toast.error('Reunião não encontrada.');
-        router.push('/estaca/sumo/reunioes');
+        setMeeting(null);
+        setNotFound(true);
       }
     }
-  }, [mounted, stakeId, meetingId, router, dbTick]);
+  }, [mounted, stakeId, meetingId, dbTick]);
 
   const canManage = user
     ? canEditStakeModuleCard(user, 'conselho', 'reuniao_sumo', stakeId)
@@ -85,6 +89,26 @@ export default function AtaSumoConselhoDetalhePage() {
       toast.error(err?.message || 'Erro ao cancelar reunião.');
     }
   };
+
+  if (notFound) {
+    return (
+      <div className="flex flex-col pb-10 gap-3.5 w-full max-w-4xl mx-auto">
+        <div className="pt-1">
+          <BackButton href="/estaca/sumo/reunioes" />
+        </div>
+        <EmptyState
+          icon="event_busy"
+          title="Reunião não encontrada"
+          description="A reunião solicitada não existe ou foi removida."
+          action={
+            <SecondaryButton onClick={() => router.push('/estaca/sumo/reunioes')}>
+              Voltar para Reuniões
+            </SecondaryButton>
+          }
+        />
+      </div>
+    );
+  }
 
   if (!mounted || !meeting) {
     return (

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { use, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BackButton,
@@ -9,6 +10,7 @@ import {
   Input,
   MaterialSymbol,
   PrimaryButton,
+  RouteLoadingView,
   SecondaryButton,
   Select,
   StatusChip,
@@ -415,15 +417,36 @@ export default function ConferenceConfirmationsPage({
     }
   };
 
-  if (!mounted || !conference) {
+  if (!mounted) {
     return (
       <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
         <div className="pt-1">
           <BackButton href={`/estaca/sumo/conferencias/${conferenceId}`} />
         </div>
-        <Card className="p-8 text-center text-on-surface-variant text-sm">
-          Carregando confirmações da conferência...
-        </Card>
+        <RouteLoadingView variant="detail" title="Carregando confirmações da conferência..." />
+      </div>
+    );
+  }
+
+  if (!conference) {
+    return (
+      <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
+        <div className="pt-1">
+          <BackButton href="/estaca/sumo/conferencias" />
+        </div>
+        <EmptyState
+          icon="search_off"
+          title="Conferência não encontrada"
+          description="A conferência informada não existe ou foi removida."
+          action={
+            <Link
+              href="/estaca/sumo/conferencias"
+              className="inline-flex items-center justify-center min-h-[44px] px-6 rounded-xl bg-surface-container text-on-surface text-sm font-medium hover:bg-surface-container-high transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              Voltar para Conferências
+            </Link>
+          }
+        />
       </div>
     );
   }

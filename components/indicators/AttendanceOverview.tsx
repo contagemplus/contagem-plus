@@ -8,6 +8,7 @@ import {
   FilterChip,
   MaterialSymbol,
   Select,
+  SkeletonPulse,
   StatusChip,
 } from "@/components/design-system";
 import type { AttendanceComparison, AttendanceComparisonRow } from "@/lib/analytics/attendance-comparison";
@@ -17,11 +18,9 @@ import type { AttendanceChartPoint, ChartMode, ChartSeries } from "@/components/
 const AttendanceTrendChart = dynamic(() => import("@/components/unit/AttendanceTrendChart"), {
   ssr: false,
   loading: () => (
-    <div
-      className="h-56 rounded-lg bg-surface-container-low sm:h-64 animate-pulse"
-      role="status"
-      aria-label="Carregando gráfico"
-    />
+    <div role="status" aria-label="Carregando gráfico" className="h-56 sm:h-64 w-full">
+      <SkeletonPulse className="h-full w-full rounded-lg bg-surface-container-low" />
+    </div>
   ),
 });
 

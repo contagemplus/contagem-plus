@@ -9,6 +9,7 @@ import {
   ConfirmDialog,
   MaterialSymbol,
   PrimaryButton,
+  RouteLoadingView,
   SecondaryButton,
   StatusChip,
   toast,
@@ -153,7 +154,7 @@ export function MissionaryMeetingDetailView({
       });
       const copied = await copyToClipboard(text);
       if (copied) {
-        toast.success('Plano de ação copiado para o WhatsApp!');
+        toast.success('Plano de ação copiado para o WhatsApp.');
       } else {
         toast.error('Não foi possível copiar automaticamente.');
       }
@@ -164,9 +165,8 @@ export function MissionaryMeetingDetailView({
 
   if (!mounted) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-3 text-on-surface-variant">
-        <MaterialSymbol name="progress_activity" size={32} className="animate-spin text-primary" />
-        <p className="text-sm font-semibold">Carregando detalhes da reunião...</p>
+      <div className="w-full max-w-4xl mx-auto py-4">
+        <RouteLoadingView variant="detail" title="Carregando detalhes da reunião..." />
       </div>
     );
   }

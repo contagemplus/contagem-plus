@@ -9,6 +9,7 @@ import {
   FilterChip,
   SecondaryButton,
   Select,
+  SkeletonPulse,
   StatusChip,
 } from "@/components/design-system";
 import { BarList, Sparkline, type BarListItem } from "@/components/design-system/charts";
@@ -22,11 +23,9 @@ import type { StakeUnitRetentionSummary } from "@/lib/analytics/new-member-reten
 const AttendanceTrendChart = dynamic(() => import("@/components/unit/AttendanceTrendChart"), {
   ssr: false,
   loading: () => (
-    <div
-      className="h-56 rounded-lg bg-surface-container-low sm:h-64 animate-pulse"
-      role="status"
-      aria-label="Carregando comparação"
-    />
+    <div role="status" aria-label="Carregando comparação" className="h-56 sm:h-64 w-full">
+      <SkeletonPulse className="h-full w-full rounded-lg bg-surface-container-low" />
+    </div>
   ),
 });
 

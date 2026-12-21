@@ -2,17 +2,15 @@
 
 import dynamic from "next/dynamic";
 import React, { useState } from "react";
-import { IconButton, MaterialSymbol } from "@/components/design-system";
+import { IconButton, MaterialSymbol, SkeletonPulse } from "@/components/design-system";
 import type { HistogramBucket } from "./AttendanceHistogramChart";
 
 const AttendanceHistogramChart = dynamic(() => import("./AttendanceHistogramChart"), {
   ssr: false,
   loading: () => (
-    <div
-      className="h-48 sm:h-56 rounded-lg bg-surface-container-low animate-pulse"
-      role="status"
-      aria-label="Carregando histograma"
-    />
+    <div role="status" aria-label="Carregando histograma" className="h-48 sm:h-56 w-full">
+      <SkeletonPulse className="h-full w-full rounded-lg bg-surface-container-low" />
+    </div>
   ),
 });
 

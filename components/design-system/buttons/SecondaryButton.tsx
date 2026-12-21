@@ -28,6 +28,7 @@ export const SecondaryButton = React.forwardRef<HTMLButtonElement, SecondaryButt
       <motion.button
         ref={ref}
         disabled={isDisabled}
+        aria-busy={isLoading || undefined}
         suppressHydrationWarning
         whileTap={isDisabled || prefersReducedMotion ? undefined : { scale: 0.98 }}
         className={cn(
