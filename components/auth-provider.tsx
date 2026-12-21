@@ -86,6 +86,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('auth_user');
       localStorage.removeItem('contagem_stake_user');
+      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        try {
+          navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_SHELL_CACHE' });
+        } catch {
+          // Limpeza best-effort de shell ao sair
+        }
+      }
       void fetch('/api/conference-forms/session', { method: 'DELETE' }).catch(() => {});
     }
   };

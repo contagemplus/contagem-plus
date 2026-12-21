@@ -3,12 +3,14 @@
   "name": "Contagem+",
   "short_name": "Contagem+",
   "description": "Plataforma de registro e análise de frequência",
+  "lang": "pt-BR",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#faf9fd",
-  "theme_color": "#001b35",
-  "orientation": "portrait",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F766E",
+  "orientation": "any",
   "icons": [
     {
       "src": "/favicon.svg",

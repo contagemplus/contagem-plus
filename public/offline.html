@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0F766E" />
+    <title>Sem conexão — Contagem+</title>
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 16px;
+        background-color: #F8FAFC;
+        color: #0F172A;
+        font-family: Roboto, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        width: 100%;
+        max-width: 420px;
+        background-color: #FFFFFF;
+        border: 1px solid #CBD5E1;
+        border-radius: 24px;
+        padding: 28px 24px;
+        text-align: center;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      }
+      .icon-badge {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 16px;
+        border-radius: 9999px;
+        background-color: #FFF4DF;
+        color: #92400E;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 700;
+        color: #0F172A;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 21px;
+        color: #475569;
+      }
+      .note {
+        margin: 0 0 24px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background-color: #E5EDF4;
+        color: #004F92;
+        font-size: 13px;
+        line-height: 19px;
+        text-align: left;
+      }
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      button,
+      a {
+        min-height: 44px;
+        width: 100%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 14px;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        padding: 10px 16px;
+        border: 1px solid transparent;
+      }
+      .btn-primary {
+        background-color: #0F766E;
+        color: #FFFFFF;
+      }
+      .btn-primary:hover {
+        background-color: #115E59;
+      }
+      .btn-secondary {
+        background-color: #FFFFFF;
+        color: #0F766E;
+        border-color: #CBD5E1;
+      }
+      .btn-secondary:hover {
+        background-color: #F1F5F9;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid #0F766E;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="icon-badge" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="1" y1="1" x2="23" y2="23"></line>
+          <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+          <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+          <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+          <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+          <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+          <line x1="12" y1="20" x2="12.01" y2="20"></line>
+        </svg>
+      </div>
+      <h1>Sem conexão com a internet</h1>
+      <p>
+        Esta página ainda não estava salva neste dispositivo para abertura offline.
+      </p>
+      <div class="note">
+        Seus registros já salvos permanecem armazenados localmente neste navegador. Assim que a conexão voltar, você poderá acessar novamente esta rota.
+      </div>
+      <div class="actions">
+        <button type="button" class="btn-primary" onclick="window.location.reload()">
+          Tentar novamente
+        </button>
+        <a href="/" class="btn-secondary">
+          Voltar ao início
+        </a>
+      </div>
+    </main>
+  </body>
+</html>

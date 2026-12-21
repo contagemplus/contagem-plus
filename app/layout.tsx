@@ -23,6 +23,7 @@ export default function RootLayout({
         <title>Contagem+</title>
         <meta name="description" content="Sistema de gestão de frequência" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual" />
+        <meta name="theme-color" content="#0F766E" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="Contagem+" />
@@ -60,12 +61,23 @@ export default function RootLayout({
                   });
                 } else {
                   window.addEventListener('load', function() {
-                    navigator.serviceWorker.register('/sw.js').then(
+                    navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).then(
                       function(registration) {
-                        console.log('ServiceWorker registration successful with scope: ', registration.scope);
+                        if (registration.waiting && navigator.serviceWorker.controller) {
+                          window.dispatchEvent(new CustomEvent('contagem:sw-update-available'));
+                        }
+                        registration.addEventListener('updatefound', function() {
+                          var installing = registration.installing;
+                          if (!installing) return;
+                          installing.addEventListener('statechange', function() {
+                            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                              window.dispatchEvent(new CustomEvent('contagem:sw-update-available'));
+                            }
+                          });
+                        });
                       },
                       function(err) {
-                        console.log('ServiceWorker registration failed: ', err);
+                        console.warn('ServiceWorker registration failed:', err);
                       }
                     );
                   });

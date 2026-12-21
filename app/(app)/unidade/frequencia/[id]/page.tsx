@@ -3,6 +3,13 @@ import { resolveMemberAttendanceGroup } from '@/lib/utils';
 import { MaterialSymbol, WardIcon } from '@/components/design-system';
 import { useAuth } from "@/components/auth-provider";
 import { db } from "@/lib/storage";
+import {
+  buildAttendanceDraftKey,
+  clearAttendanceDraft,
+  loadAttendanceDraft,
+  purgeExpiredAttendanceDrafts,
+  saveAttendanceDraft,
+} from "@/lib/storage/attendance-draft";
 import { useDbSubscribe } from "@/lib/hooks/useDbSubscribe";
 import { useAsyncAction } from "@/lib/hooks/useAsyncAction";
 import { useEffect, useState, useMemo, useRef, useCallback, useDeferredValue } from "react";
@@ -194,8 +201,13 @@ export default function FrequenciaForm() {
     textoObservacao !== initialNotes.textoObservacao;
 
   const isDirty = mainIsDirty || isNotesDirty;
+  const draftBlockedRef = useRef(false);
+  const restoredDraftKeyRef = useRef<string | null>(null);
 
   const setIsDirty = useCallback((value: boolean) => {
+    if (value) {
+      draftBlockedRef.current = false;
+    }
     setMainIsDirty(value);
     if (!value) {
       setInitialNotes({
@@ -401,6 +413,116 @@ export default function FrequenciaForm() {
     isOpen: boolean;
     prevDate: string;
   }>({ isOpen: false, prevDate: "" });
+
+  const draftUnitId = user?.unitId;
+  const draftKey = draftUnitId ? buildAttendanceDraftKey(draftUnitId, sessionId, groupId) : null;
+
+  const latestDraftRef = useRef({
+    date,
+    visitors,
+    numericCount,
+    onlineCount,
+    attendanceMap,
+    justifyingAbsence,
+    textoJustificativa,
+    addingObservation,
+    textoObservacao,
+  });
+
+  useEffect(() => {
+    latestDraftRef.current = {
+      date,
+      visitors,
+      numericCount,
+      onlineCount,
+      attendanceMap,
+      justifyingAbsence,
+      textoJustificativa,
+      addingObservation,
+      textoObservacao,
+    };
+  }, [
+    date,
+    visitors,
+    numericCount,
+    onlineCount,
+    attendanceMap,
+    justifyingAbsence,
+    textoJustificativa,
+    addingObservation,
+    textoObservacao,
+  ]);
+
+  // Restaura rascunho local válido (<= 24h) após recarga ou queda de conexão
+  useEffect(() => {
+    if (loading || !draftKey) return;
+    if (restoredDraftKeyRef.current === draftKey) return;
+    restoredDraftKeyRef.current = draftKey;
+
+    purgeExpiredAttendanceDrafts();
+    const draft = loadAttendanceDraft(draftKey);
+    if (!draft) return;
+
+    if (!isEditing && draft.date) {
+      setDate(draft.date);
+    }
+    setVisitors(draft.visitors);
+    setNumericCount(draft.numericCount);
+    setOnlineCount(draft.onlineCount);
+    setAttendanceMap(draft.attendanceMap);
+    setJustifyingAbsence(draft.justifyingAbsence);
+    setTextoJustificativa(draft.textoJustificativa);
+    setAddingObservation(draft.addingObservation);
+    setTextoObservacao(draft.textoObservacao);
+    draftBlockedRef.current = false;
+    setMainIsDirty(true);
+
+    toast("Rascunho local restaurado após recarga.", {
+      icon: <MaterialSymbol name="history" className="w-5 h-5 text-primary" />,
+    });
+  }, [loading, draftKey, isEditing]);
+
+  // Salva rascunho local automaticamente quando há alterações não salvas
+  useEffect(() => {
+    if (loading || !draftKey || !isDirty || draftBlockedRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      if (!draftBlockedRef.current) {
+        saveAttendanceDraft(draftKey, latestDraftRef.current);
+      }
+    }, 200);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    loading,
+    draftKey,
+    isDirty,
+    date,
+    visitors,
+    numericCount,
+    onlineCount,
+    attendanceMap,
+    justifyingAbsence,
+    textoJustificativa,
+    addingObservation,
+    textoObservacao,
+  ]);
+
+  // Persiste imediatamente em recarga/fechamento da aba
+  useEffect(() => {
+    if (!draftKey) return;
+    const flushDraft = () => {
+      if (isDirty && !draftBlockedRef.current) {
+        saveAttendanceDraft(draftKey, latestDraftRef.current);
+      }
+    };
+    window.addEventListener("pagehide", flushDraft);
+    window.addEventListener("beforeunload", flushDraft);
+    return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      window.removeEventListener("beforeunload", flushDraft);
+    };
+  }, [draftKey, isDirty]);
 
   // Format date helper for UI labels (DD/MM/YYYY)
   const formatBrDate = (dateStr: string) => {
@@ -788,6 +910,8 @@ export default function FrequenciaForm() {
       try {
         db.saveSessionForUnit(session, [], user.unitId);
         lastSavedSessionIdRef.current = newSessionId;
+        draftBlockedRef.current = true;
+        if (draftKey) clearAttendanceDraft(draftKey);
         if (isRetroactive && retroactiveToken) {
           retroactiveConsumedRef.current = true;
           db.markRetroactivePermissionUsed(retroactiveToken);
@@ -860,6 +984,8 @@ export default function FrequenciaForm() {
     try {
       db.saveSessionForUnit(session, records, user.unitId);
       lastSavedSessionIdRef.current = newSessionId;
+      draftBlockedRef.current = true;
+      if (draftKey) clearAttendanceDraft(draftKey);
       if (isRetroactive && retroactiveToken) {
         retroactiveConsumedRef.current = true;
         db.markRetroactivePermissionUsed(retroactiveToken);
@@ -1644,7 +1770,7 @@ export default function FrequenciaForm() {
         onSaveAndFinish={handleSaveVisitors} 
       />
 
-      <AttendanceDialogs groupId={groupId} initBlockAction={initBlockAction} setInitBlockAction={setInitBlockAction} handleAlreadyExistsEdit={handleAlreadyExistsEdit} formatBrDate={formatBrDate} setDate={setDate} router={router} duplicateDateRedirect={duplicateDateRedirect} setDuplicateDateRedirect={setDuplicateDateRedirect} invalidDayModal={invalidDayModal} setInvalidDayModal={setInvalidDayModal} futureDateModal={futureDateModal} setFutureDateModal={setFutureDateModal} pendingPreviousModal={pendingPreviousModal} setPendingPreviousModal={setPendingPreviousModal} attemptSaveWithDate={attemptSaveWithDate} date={date} saveValidation={saveValidation} setSaveValidation={setSaveValidation} handleNotSundayUsePrevious={handleNotSundayUsePrevious} handleNotSundayUseNextAvailable={handleNotSundayUseNextAvailable} handleDuplicateEdit={handleDuplicateEdit} handleDuplicateContinue={handleDuplicateContinue} handleDistantOption={handleDistantOption} handleDistantKeep={handleDistantKeep} summaryData={summaryData} setSummaryData={setSummaryData} showLeaveConfirm={showLeaveConfirm} setShowLeaveConfirm={setShowLeaveConfirm} pendingNavigationTarget={pendingNavigationTarget} setPendingNavigationTarget={setPendingNavigationTarget} isEditing={isEditing} setIsDirty={setIsDirty} />
+      <AttendanceDialogs groupId={groupId} initBlockAction={initBlockAction} setInitBlockAction={setInitBlockAction} handleAlreadyExistsEdit={handleAlreadyExistsEdit} formatBrDate={formatBrDate} setDate={setDate} router={router} duplicateDateRedirect={duplicateDateRedirect} setDuplicateDateRedirect={setDuplicateDateRedirect} invalidDayModal={invalidDayModal} setInvalidDayModal={setInvalidDayModal} futureDateModal={futureDateModal} setFutureDateModal={setFutureDateModal} pendingPreviousModal={pendingPreviousModal} setPendingPreviousModal={setPendingPreviousModal} attemptSaveWithDate={attemptSaveWithDate} date={date} saveValidation={saveValidation} setSaveValidation={setSaveValidation} handleNotSundayUsePrevious={handleNotSundayUsePrevious} handleNotSundayUseNextAvailable={handleNotSundayUseNextAvailable} handleDuplicateEdit={handleDuplicateEdit} handleDuplicateContinue={handleDuplicateContinue} handleDistantOption={handleDistantOption} handleDistantKeep={handleDistantKeep} summaryData={summaryData} setSummaryData={setSummaryData} showLeaveConfirm={showLeaveConfirm} setShowLeaveConfirm={setShowLeaveConfirm} pendingNavigationTarget={pendingNavigationTarget} setPendingNavigationTarget={setPendingNavigationTarget} isEditing={isEditing} setIsDirty={setIsDirty} onDiscardDraft={() => { draftBlockedRef.current = true; if (draftKey) clearAttendanceDraft(draftKey); }} />
     </div>
   );
 }

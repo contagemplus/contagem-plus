@@ -1,11 +1,73 @@
-const CACHE_NAME = 'contagem-plus-v3';
-const ASSETS_TO_CACHE = [
-  '/',
+const CACHE_VERSION = 'v4';
+const SHELL_CACHE = `contagem-plus-shell-${CACHE_VERSION}`;
+const STATIC_CACHE = `contagem-plus-static-${CACHE_VERSION}`;
+const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE];
+
+const PRECACHE_ASSETS = [
+  '/offline.html',
   '/manifest.json',
+  '/favicon.svg',
   '/favicon.ico',
   '/icon-192.png',
+  '/icon-512.png',
   '/icon-maskable-192.png',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png',
 ];
+
+const FORBIDDEN_CACHE_PREFIXES = [
+  '/api/',
+  '/confirmar-presenca/',
+  '/convite/',
+  '/redefinir-senha/',
+];
+
+const SAFE_APP_SHELL_EXACT = new Set(['/', '/login', '/esqueci-senha', '/unidade', '/estaca']);
+const SENSITIVE_QUERY_PARAM_RE = /token|secret|key|auth|password|code|invite/i;
+
+function isForbiddenCachePath(pathname) {
+  if (typeof pathname !== 'string') return true;
+  if (pathname === '/sw.js') return true;
+  return FORBIDDEN_CACHE_PREFIXES.some(
+    (prefix) => pathname === prefix.slice(0, -1) || pathname.startsWith(prefix)
+  );
+}
+
+function isSafeAppShellPath(pathname) {
+  if (typeof pathname !== 'string' || isForbiddenCachePath(pathname)) return false;
+  if (SAFE_APP_SHELL_EXACT.has(pathname)) return true;
+  return pathname.startsWith('/unidade/') || pathname.startsWith('/estaca/');
+}
+
+function hasSensitiveQueryParam(url) {
+  for (const key of url.searchParams.keys()) {
+    if (SENSITIVE_QUERY_PARAM_RE.test(key)) return true;
+  }
+  return false;
+}
+
+function isImmutableStaticAsset(pathname) {
+  if (typeof pathname !== 'string') return false;
+  if (pathname.startsWith('/_next/static/')) return true;
+  if (pathname.startsWith('/icon-')) return true;
+  if (pathname.startsWith('/favicon.')) return true;
+  return (
+    pathname === '/apple-touch-icon.png' ||
+    pathname === '/manifest.json' ||
+    pathname === '/offline.html'
+  );
+}
+
+function isSafeResponseToCache(response) {
+  if (!response || response.status !== 200 || response.type !== 'basic') {
+    return false;
+  }
+  const cacheControl = (response.headers.get('Cache-Control') || '').toLowerCase();
+  if (cacheControl.includes('no-store') || cacheControl.includes('private')) {
+    return false;
+  }
+  return true;
+}
 
 function sanitizeNotificationPath(rawUrl) {
   if (typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
@@ -14,68 +76,123 @@ function sanitizeNotificationPath(rawUrl) {
   return '/';
 }
 
+async function handleStaticAsset(request) {
+  const staticCache = await caches.open(STATIC_CACHE);
+  const cached = await staticCache.match(request);
+  if (cached) {
+    return cached;
+  }
+
+  try {
+    const networkResponse = await fetch(request);
+    if (isSafeResponseToCache(networkResponse)) {
+      await staticCache.put(request, networkResponse.clone());
+    }
+    return networkResponse;
+  } catch {
+    return new Response('Recurso indisponível offline', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+}
+
+async function handleNavigationRequest(request, url) {
+  const shellCache = await caches.open(SHELL_CACHE);
+  const canonicalRequest = new Request(url.pathname, { method: 'GET' });
+
+  try {
+    const networkResponse = await fetch(request);
+    // Rotas autenticadas do Contagem+ são shells "use client" sem dados pessoais no HTML SSR;
+    // Next.js marca rotas dinâmicas ([id]) com private/no-store por padrão, por isso usamos
+    // allowlist explícita de rotas de app shell e bloqueio de query params sensíveis.
+    if (
+      networkResponse &&
+      networkResponse.status === 200 &&
+      networkResponse.type === 'basic' &&
+      isSafeAppShellPath(url.pathname) &&
+      !hasSensitiveQueryParam(url)
+    ) {
+      await shellCache.put(canonicalRequest, networkResponse.clone());
+    }
+    return networkResponse;
+  } catch {
+    const cachedRoute = await shellCache.match(canonicalRequest);
+    if (cachedRoute) {
+      return cachedRoute;
+    }
+
+    const staticCache = await caches.open(STATIC_CACHE);
+    const offlineFallback =
+      (await staticCache.match('/offline.html')) || (await caches.match('/offline.html'));
+    if (offlineFallback) {
+      return offlineFallback;
+    }
+
+    return new Response(
+      '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Sem conexão — Contagem+</title></head><body><h1>Sem conexão com a internet</h1><p>Tente novamente quando a conexão retornar.</p></body></html>',
+      {
+        status: 503,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      }
+    );
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
+    caches.open(STATIC_CACHE).then((cache) => {
+      return cache.addAll(PRECACHE_ASSETS);
     })
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    })
+    caches
+      .keys()
+      .then((cacheNames) => {
+        return Promise.all(
+          cacheNames.map((cacheName) => {
+            if (!ACTIVE_CACHES.includes(cacheName)) {
+              return caches.delete(cacheName);
+            }
+            return undefined;
+          })
+        );
+      })
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests for the same origin
   if (event.request.method !== 'GET' || !event.request.url.startsWith(self.location.origin)) {
     return;
   }
 
-  // Ignorar rotas internas do Next.js (chunks, HMR, assets dinâmicos) e rotas de API
-  if (event.request.url.includes('/_next/') || event.request.url.includes('/api/')) {
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch {
     return;
   }
 
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request)
-        .then((networkResponse) => {
-          // Atualiza o cache silenciosamente em background (Stale-While-Revalidate)
-          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseToCache);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() => {
-          // Offline fallback - retorna cache se existir ou resposta 503 explícita
-          return (
-            cachedResponse ||
-            new Response('Offline e recurso não em cache', {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-            })
-          );
-        });
+  if (isForbiddenCachePath(url.pathname)) {
+    return;
+  }
 
-      return cachedResponse || fetchPromise;
-    })
-  );
+  if (url.pathname.startsWith('/_next/image') || url.pathname.startsWith('/_next/data')) {
+    return;
+  }
+
+  if (isImmutableStaticAsset(url.pathname)) {
+    event.respondWith(handleStaticAsset(event.request));
+    return;
+  }
+
+  if (event.request.mode === 'navigate') {
+    event.respondWith(handleNavigationRequest(event.request, url));
+  }
 });
 
 self.addEventListener('push', (event) => {
@@ -176,7 +293,31 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data || typeof event.data.type !== 'string') return;
+
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+
+  if (event.data.type === 'CLEAR_SHELL_CACHE') {
+    event.waitUntil(
+      caches.delete(SHELL_CACHE).then(() => {
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage({ ok: true });
+        }
+      })
+    );
+    return;
+  }
+
+  if (event.data.type === 'CLEAR_CACHES') {
+    event.waitUntil(
+      Promise.all([caches.delete(SHELL_CACHE), caches.delete(STATIC_CACHE)]).then(() => {
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage({ ok: true });
+        }
+      })
+    );
   }
 });

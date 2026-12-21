@@ -38,6 +38,7 @@ interface AttendanceDialogsProps {
   setPendingNavigationTarget: (val: string | null) => void;
   isEditing: boolean;
   setIsDirty: (val: boolean) => void;
+  onDiscardDraft?: () => void;
 }
 
 export function AttendanceDialogs({
@@ -73,7 +74,8 @@ export function AttendanceDialogs({
   pendingNavigationTarget,
   setPendingNavigationTarget,
   isEditing,
-  setIsDirty
+  setIsDirty,
+  onDiscardDraft
 }: AttendanceDialogsProps) {
   const [showOverlapDetails, setShowOverlapDetails] = useState(false);
 
@@ -654,6 +656,7 @@ export function AttendanceDialogs({
               className="w-full sm:w-auto min-w-[200px] !bg-error !text-on-error hover:!opacity-90 border-error"
               onClick={() => {
                 setShowLeaveConfirm(false);
+                onDiscardDraft?.();
                 setIsDirty(false); // To prevent intercepting again
                 const target = pendingNavigationTarget;
                 setPendingNavigationTarget(null);
