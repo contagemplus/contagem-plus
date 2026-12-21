@@ -8,6 +8,7 @@ import {
   SACRAMENTAL_MINUTES_KEY,
   SACRAMENTAL_WELCOME_TEMPLATES_KEY,
 } from '../storage/keys';
+import { CORRUPTED_ATAS_BACKUP_KEY } from '../storage/validation';
 
 const STORAGE_KEY = SACRAMENTAL_MINUTES_KEY;
 const DEMO_SEED_FLAG_PREFIX = SACRAMENTAL_DEMO_SEED_PREFIX;
@@ -15,9 +16,29 @@ export const SACRAMENTAL_MINUTES_UPDATED_EVENT = 'contagem:sacramental-minutes-u
 
 let cachedMinutesRaw: string | null = null;
 let cachedMinutesList: SacramentalMeetingRecord[] = [];
+let storageListenerAttached = false;
+
+function dispatchStorageError(error: unknown, message: string) {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('contagem_storage_error', { detail: { error, message } }));
+  }
+}
+
+function ensureMinutesStorageListener() {
+  if (typeof window === 'undefined' || storageListenerAttached) return;
+  storageListenerAttached = true;
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) {
+      cachedMinutesRaw = null;
+      cachedMinutesList = [];
+      emitSacramentalMinutesUpdated();
+    }
+  });
+}
 
 function readAllSacramentalMinutes(): SacramentalMeetingRecord[] {
   if (typeof window === 'undefined') return [];
+  ensureMinutesStorageListener();
   const raw = localStorage.getItem(STORAGE_KEY);
   if (!raw) {
     cachedMinutesRaw = null;
@@ -27,10 +48,28 @@ function readAllSacramentalMinutes(): SacramentalMeetingRecord[] {
   if (raw === cachedMinutesRaw) {
     return cachedMinutesList;
   }
-  const parsed: SacramentalMeetingRecord[] = JSON.parse(raw);
-  cachedMinutesRaw = raw;
-  cachedMinutesList = parsed;
-  return cachedMinutesList;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      throw new Error('Formato inválido de atas sacramentais (esperado array).');
+    }
+    cachedMinutesRaw = raw;
+    cachedMinutesList = parsed as SacramentalMeetingRecord[];
+    return cachedMinutesList;
+  } catch (err) {
+    try {
+      localStorage.setItem(CORRUPTED_ATAS_BACKUP_KEY, raw);
+    } catch {
+      // Ignora erro de quota ao preservar cópia bruta
+    }
+    dispatchStorageError(
+      err,
+      'Atas sacramentais corrompidas detectadas. Uma cópia bruta foi preservada para recuperação.'
+    );
+    cachedMinutesRaw = raw;
+    cachedMinutesList = [];
+    return cachedMinutesList;
+  }
 }
 
 function emitSacramentalMinutesUpdated() {
@@ -97,12 +136,34 @@ export const SacramentalMinutesService = {
     return SacramentalMinutesService.getAll(unitId, groupId).find(a => a.date === dateStr);
   },
 
-  save: (record: SacramentalMeetingRecord) => {
+  save: (
+    record: SacramentalMeetingRecord,
+    options?: { expectedVersion?: number; expectedUpdatedAt?: string }
+  ) => {
     if (typeof window === 'undefined') return;
     try {
-      const data = localStorage.getItem(STORAGE_KEY);
-      const atas: SacramentalMeetingRecord[] = data ? JSON.parse(data) : [];
+      const atas = [...readAllSacramentalMinutes()];
       const index = atas.findIndex(a => a.id === record.id);
+      const existing = index >= 0 ? atas[index] : undefined;
+      if (existing) {
+        if (
+          options?.expectedVersion !== undefined &&
+          (existing._version ?? 0) !== options.expectedVersion
+        ) {
+          throw new Error(
+            'CONCURRENCY_CONFLICT: Esta ata foi modificada em outra aba. Recarregue antes de salvar novamente.'
+          );
+        }
+        if (
+          options?.expectedUpdatedAt !== undefined &&
+          existing.updatedAt &&
+          existing.updatedAt !== options.expectedUpdatedAt
+        ) {
+          throw new Error(
+            'CONCURRENCY_CONFLICT: Esta ata foi modificada em outra aba. Recarregue antes de salvar novamente.'
+          );
+        }
+      }
       const recordGroupId = record.groupId || null;
       const duplicate = atas.find(
         a =>
@@ -114,14 +175,25 @@ export const SacramentalMinutesService = {
       if (duplicate) {
         throw new Error('Já existe uma ata sacramental cadastrada para este domingo.');
       }
+      const savedRecord: SacramentalMeetingRecord = {
+        ...record,
+        _version: (existing?._version ?? 0) + 1,
+        updatedAt: new Date().toISOString(),
+      };
       if (index >= 0) {
-        atas[index] = { ...record, updatedAt: new Date().toISOString() };
+        atas[index] = savedRecord;
       } else {
-        atas.push({ ...record, updatedAt: new Date().toISOString() });
+        atas.push(savedRecord);
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(atas));
+      const serialized = JSON.stringify(atas);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      cachedMinutesRaw = serialized;
+      cachedMinutesList = atas;
       emitSacramentalMinutesUpdated();
     } catch (e) {
+      if (!(e instanceof Error) || !e.message.startsWith('CONCURRENCY_CONFLICT')) {
+        dispatchStorageError(e, 'Falha ao salvar ata sacramental no armazenamento local.');
+      }
       console.error(e);
       throw e;
     }
@@ -130,14 +202,18 @@ export const SacramentalMinutesService = {
   delete: (id: string) => {
     if (typeof window === 'undefined') return;
     try {
-      const data = localStorage.getItem(STORAGE_KEY);
-      if (!data) return;
-      const atas: SacramentalMeetingRecord[] = JSON.parse(data);
+      const atas = readAllSacramentalMinutes();
+      if (atas.length === 0) return;
       const filtered = atas.filter(a => a.id !== id);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+      const serialized = JSON.stringify(filtered);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      cachedMinutesRaw = serialized;
+      cachedMinutesList = filtered;
       emitSacramentalMinutesUpdated();
     } catch (e) {
+      dispatchStorageError(e, 'Falha ao excluir ata sacramental do armazenamento local.');
       console.error(e);
+      throw e;
     }
   },
 
@@ -577,10 +653,33 @@ export const WelcomeMemberTemplatesService = {
     try {
       const data = localStorage.getItem(TEMPLATES_STORAGE_KEY);
       if (!data) return defaultTemplates;
-      const templates = JSON.parse(data);
-      return { ...defaultTemplates, ...(templates[unitId] || {}) };
-    } catch (e) {
+      const templates: unknown = JSON.parse(data);
+      if (!templates || typeof templates !== 'object' || Array.isArray(templates)) {
+        return defaultTemplates;
+      }
+      const record = (templates as Record<string, Partial<import('../types').WelcomeMemberTemplates>>)[unitId];
+      return { ...defaultTemplates, ...(record || {}) };
+    } catch {
       return defaultTemplates;
+    }
+  },
+
+  getAllForUnits: (unitIds: ReadonlySet<string>): Record<string, import('../types').WelcomeMemberTemplates> => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const data = localStorage.getItem(TEMPLATES_STORAGE_KEY);
+      if (!data) return {};
+      const parsed: unknown = JSON.parse(data);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const out: Record<string, import('../types').WelcomeMemberTemplates> = {};
+      for (const [uid, tpl] of Object.entries(parsed as Record<string, import('../types').WelcomeMemberTemplates>)) {
+        if (unitIds.has(uid) && tpl && typeof tpl === 'object') {
+          out[uid] = tpl;
+        }
+      }
+      return out;
+    } catch {
+      return {};
     }
   },
 
@@ -588,11 +687,19 @@ export const WelcomeMemberTemplatesService = {
     if (typeof window === 'undefined') return;
     try {
       const data = localStorage.getItem(TEMPLATES_STORAGE_KEY);
-      const allTemplates = data ? JSON.parse(data) : {};
+      let allTemplates: Record<string, import('../types').WelcomeMemberTemplates> = {};
+      if (data) {
+        const parsed: unknown = JSON.parse(data);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          allTemplates = parsed as Record<string, import('../types').WelcomeMemberTemplates>;
+        }
+      }
       allTemplates[templates.unitId] = templates;
       localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(allTemplates));
     } catch (e) {
+      dispatchStorageError(e, 'Falha ao salvar modelos de boas-vindas no armazenamento local.');
       console.error(e);
+      throw e;
     }
   }
 };

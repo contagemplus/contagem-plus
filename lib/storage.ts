@@ -60,6 +60,7 @@ import { getMembersForUnitAtDate as filterMembersForUnitAtDate, getMemberUnitAtD
 import { DB_KEY, readStorageItem, removeStorageItem, writeStorageItem } from './storage/keys';
 import { migrateDbData } from './storage/migrations';
 import { hydrateUnitProfileLeadership, prepareUnitProfileForSave } from './storage/profile-sync';
+import { CORRUPTED_DB_BACKUP_KEY, validateDbDataSnapshot } from './storage/validation';
 
 export { DB_KEY };
 
@@ -266,8 +267,32 @@ class LocalStorageDB {
       this.isBrowserCached = true;
       return initial as DbData;
     }
-    const parsed = JSON.parse(raw);
-    const { data: migratedData, migrated } = migrateDbData(parsed);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Formato raiz inválido em contagem_plus_data_v3.');
+      }
+    } catch (err) {
+      try {
+        writeStorageItem(CORRUPTED_DB_BACKUP_KEY, raw);
+      } catch {
+        // Ignora se quota estiver esgotada ao preservar cópia bruta
+      }
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('contagem_storage_error', {
+          detail: {
+            error: err,
+            message: 'Dados locais corrompidos detectados. Uma cópia bruta foi preservada para recuperação.',
+          },
+        }));
+      }
+      const fallback = seedDemoData();
+      this.memoryData = fallback;
+      this.isBrowserCached = true;
+      return fallback as DbData;
+    }
+    const { data: migratedData, migrated } = migrateDbData(parsed as DbData);
     if (migrated) {
       writeStorageItem(DB_KEY, JSON.stringify(migratedData));
     }
@@ -293,6 +318,24 @@ class LocalStorageDB {
 
     const prevMemory = this.memoryData;
     const prevVersion = prevMemory?._version ?? newData._version ?? 0;
+
+    if (typeof window !== 'undefined') {
+      try {
+        const currentRaw = localStorage.getItem(DB_KEY);
+        if (currentRaw) {
+          const currentParsed = JSON.parse(currentRaw) as { _version?: number };
+          if (
+            typeof currentParsed?._version === 'number' &&
+            currentParsed._version > prevVersion
+          ) {
+            console.warn('CONCURRENCY_CONFLICT: Operação sobrescrevendo versão local mais recente.');
+          }
+        }
+      } catch {
+        // Ignora leitura auxiliar de versão se armazenamento estiver indisponível ou corrompido
+      }
+    }
+
     newData._version = prevVersion + 1;
 
     this.memoryData = newData;
@@ -2052,7 +2095,13 @@ class LocalStorageDB {
   }
 
   restoreRawData(newData: DbData): void {
-    this.data = newData;
+    const validation = validateDbDataSnapshot(newData);
+    if (!validation.valid) {
+      throw new Error(`Dados de restauração inválidos: ${validation.errors.join('; ')}`);
+    }
+    const clone = JSON.parse(JSON.stringify(newData)) as DbData;
+    const { data: migratedData } = migrateDbData(clone);
+    this.data = migratedData;
   }
 
   readRawSnapshot(): string | null {

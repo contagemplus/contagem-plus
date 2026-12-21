@@ -37,6 +37,12 @@ export async function POST(request: NextRequest) {
     } else {
       const body = (await request.json()) as { dataUrl?: string };
       const dataUrl = body?.dataUrl || '';
+      if (typeof dataUrl !== 'string' || dataUrl.length > Math.ceil(MAX_UPLOAD_BYTES * 1.4)) {
+        return NextResponse.json(
+          { error: 'Tamanho de imagem inválido (máximo 1,5 MB).' },
+          { status: 400 }
+        );
+      }
       const match = /^data:image\/(?:jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
       if (!match) {
         return NextResponse.json(

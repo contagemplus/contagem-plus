@@ -923,6 +923,7 @@ export interface SacramentalMeetingRecord {
   date: string;
   createdAt: string;
   updatedAt: string;
+  _version?: number;
 
   // Aba 1: Informações
   time?: string;

@@ -570,6 +570,15 @@ export function validateConferenceFormSubmission(
         : typeof rawVal === 'string' && rawVal.trim()
         ? [rawVal.trim()]
         : [];
+      if (list.length > 30 || list.some((item) => item.length > 200)) {
+        return {
+          valid: false,
+          error: `Seleção inválida ou longa demais no campo: ${field.label}.`,
+          selectedSessionIds: [],
+          memberName: '',
+          sanitizedAnswers: {},
+        };
+      }
       if (field.required && list.length === 0) {
         return {
           valid: false,
@@ -620,6 +629,16 @@ export function validateConferenceFormSubmission(
       const textVal = Array.isArray(rawVal)
         ? String(rawVal[0] || '').trim()
         : String(rawVal || '').trim();
+      const maxLen = field.type === 'paragraph' ? 2000 : 500;
+      if (textVal.length > maxLen) {
+        return {
+          valid: false,
+          error: `O campo "${field.label}" excede o limite de ${maxLen} caracteres.`,
+          selectedSessionIds: [],
+          memberName: '',
+          sanitizedAnswers: {},
+        };
+      }
       if (field.required && !textVal) {
         return {
           valid: false,
@@ -647,6 +666,15 @@ export function validateConferenceFormSubmission(
     return {
       valid: false,
       error: 'Informe seu nome completo para confirmar a presença.',
+      selectedSessionIds: [],
+      memberName: '',
+      sanitizedAnswers: {},
+    };
+  }
+  if (memberName.length > 160) {
+    return {
+      valid: false,
+      error: 'O nome completo deve ter no máximo 160 caracteres.',
       selectedSessionIds: [],
       memberName: '',
       sanitizedAnswers: {},

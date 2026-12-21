@@ -20,6 +20,7 @@ import { useDbSubscribe } from "@/lib/hooks/useDbSubscribe";
 import { formatLocalDate } from "@/lib/attendance-utils";
 import { db } from "@/lib/storage";
 import { CONTAGEM_STAKE_ID } from "@/lib/services/stakes";
+import { buildStakeUnifiedBackup } from "@/lib/services/local-backup";
 import { canAccessStakeModuleCard, canEditStakeModuleCard } from "@/lib/services/account-permissions";
 import {
   DEFAULT_ACTIVITY_MEETINGS_WINDOW,
@@ -150,16 +151,7 @@ export default function BaseDadosBackupPage() {
       return;
     }
     try {
-      const activeUnits = db.getUnitsByStake(stakeId);
-      const unitIds = new Set(activeUnits.map((u) => u.id));
-      const payload = {
-        exportedAt: new Date().toISOString(),
-        stake: stake || db.getStake(stakeId),
-        indicatorSettings: getStakeIndicatorSettings(stakeId),
-        units: activeUnits,
-        members: db.getMembers().filter((m) => unitIds.has(m.unitId)),
-        sessions: activeUnits.flatMap((u) => db.getAllSessionsForUnit(u.id)),
-      };
+      const payload = buildStakeUnifiedBackup(stakeId);
 
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: "application/json",

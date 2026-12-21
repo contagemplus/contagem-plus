@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns';
 import { normalizeUnitSlug } from '../utils/string';
 import { ptBR } from 'date-fns/locale';
 import { formatarTelefoneBrasil } from '../utils/phone';
+import { sanitizeExcelString } from './excel/preparers';
 
 interface ExportOptions {
   includeNotes: boolean;
@@ -110,7 +111,7 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
   const titleRow2 = addRow(['Relatório de Frequência da Reunião Sacramental']);
   titleRow2.getCell(1).font = { color: { argb: colors.primaryDark }, bold: true, name: 'Calibri', size: 15 };
   
-  const titleRow3 = addRow(['Unidade:', unitName]);
+  const titleRow3 = addRow(['Unidade:', sanitizeExcelString(unitName)]);
   titleRow3.getCell(1).font = { color: { argb: colors.onSurfaceVariant }, bold: true, name: 'Calibri', size: 10 };
   titleRow3.getCell(2).font = { color: { argb: colors.onSurface }, bold: true, name: 'Calibri', size: 10 };
   
@@ -355,7 +356,7 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
   if (options.includeNotes && report.notes) {
     const obsTitle = addRow(['8. OBSERVAÇÕES DA REUNIÃO']);
     createSectionTitleStyle(obsTitle.getCell(1));
-    const obsRow = addRow([report.notes]);
+    const obsRow = addRow([sanitizeExcelString(report.notes)]);
     obsRow.getCell(1).font = { color: { argb: colors.onSurface }, name: 'Calibri', size: 10 };
     obsRow.getCell(1).alignment = { vertical: 'top', horizontal: 'left', wrapText: true };
     wsResumo.mergeCells(obsRow.number, 1, obsRow.number, 5);
@@ -442,9 +443,13 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
       const sortedList = [...membersList].sort((a, b) => a.name.localeCompare(b.name));
       
       sortedList.forEach((m, idx) => {
-        const rowVals: any[] = [idx + 1, m.name, m.organization && m.organization !== 'Não definido' ? m.organization : ''];
+        const rowVals: any[] = [
+          idx + 1,
+          sanitizeExcelString(m.name),
+          m.organization && m.organization !== 'Não definido' ? sanitizeExcelString(m.organization) : '',
+        ];
         if (options.includePhone) {
-          rowVals.push(m.phone ? formatarTelefoneBrasil(m.phone) || m.phone : '');
+          rowVals.push(m.phone ? sanitizeExcelString(formatarTelefoneBrasil(m.phone) || m.phone) : '');
         }
         
         const row = ws.addRow(rowVals);
@@ -533,13 +538,13 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
 
     const rowData: any[] = [
       indicador,
-      person.name,
-      person.organization && person.organization !== 'Não definido' ? person.organization : '',
-      person.context || '',
+      sanitizeExcelString(person.name),
+      person.organization && person.organization !== 'Não definido' ? sanitizeExcelString(person.organization) : '',
+      sanitizeExcelString(person.context || ''),
       lastDate
     ];
     if (options.includePhone) {
-      rowData.push(person.phone ? formatarTelefoneBrasil(person.phone) || person.phone : '');
+      rowData.push(person.phone ? sanitizeExcelString(formatarTelefoneBrasil(person.phone) || person.phone) : '');
     }
     
     const row = wsAcomp.addRow(rowData);
@@ -627,9 +632,14 @@ export async function generateAttendanceExcel(report: AttendanceReportData, opti
     const sortedAmigos = [...report.friendsOfChurch.people].sort((a, b) => a.name.localeCompare(b.name));
     
     sortedAmigos.forEach((f, idx) => {
-      const rowVals: any[] = [idx + 1, f.name, f.organization || '—', f.howMet || '—'];
+      const rowVals: any[] = [
+        idx + 1,
+        sanitizeExcelString(f.name),
+        sanitizeExcelString(f.organization || '—'),
+        sanitizeExcelString(f.howMet || '—'),
+      ];
       if (options.includePhone) {
-        rowVals.push(f.phone ? formatarTelefoneBrasil(f.phone) || f.phone : '');
+        rowVals.push(f.phone ? sanitizeExcelString(formatarTelefoneBrasil(f.phone) || f.phone) : '');
       }
       
       const row = wsAmigos.addRow(rowVals);
