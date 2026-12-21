@@ -26,7 +26,7 @@ export function CouncilMemberProfile({ member }: { member: CouncilMemberResponsi
     </section>
     {sections.filter(s=>s.items.length).map(s=><section key={s.title} className="rounded-3xl border border-outline-variant bg-surface p-5">
       <div className="flex items-center gap-2"><MaterialSymbol name={s.icon} size={22} className="text-management"/><h3 className="font-semibold text-management">{s.title}</h3></div>
-      <div className="mt-3 flex flex-wrap gap-2">{s.items.map(i=><span key={i} className="rounded-full bg-surface-variant px-3 py-1 text-sm">{i}</span>)}</div>
+      <div className="mt-3 flex flex-wrap gap-2">{s.items.map(i=><span key={i} className="rounded-full bg-neutral-container text-on-neutral-container px-3 py-1 text-sm">{i}</span>)}</div>
     </section>)}
   </div>
 }

@@ -464,7 +464,7 @@ export default function EditarAtaPage() {
         <Card className="p-4 bg-primary/5 border border-primary/20 rounded-2xl shadow-none">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                 <MaterialSymbol name="auto_fix_high" size={22} />
               </div>
               <div>

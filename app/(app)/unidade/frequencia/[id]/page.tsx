@@ -710,8 +710,8 @@ export default function FrequenciaForm() {
     setNewMemberIsVisitor(false);
     toast(
       newMemberIsVisitor
-        ? "Visitante adicionado com sucesso!"
-        : "Membro adicionado com sucesso!",
+        ? "Visitante adicionado com sucesso."
+        : "Membro adicionado com sucesso.",
     );
   };
 
@@ -1121,7 +1121,7 @@ export default function FrequenciaForm() {
       }
     });
     if (savedCount > 0)
-      toast(`${savedCount} visitante(s) salvo(s) com sucesso!`);
+      toast(`${savedCount} visitante(s) salvo(s) com sucesso.`);
 
     setIsDirty(false);
     setVisitorForms({});
@@ -1140,8 +1140,8 @@ export default function FrequenciaForm() {
   return (
     <div
       className={cn(
-        "flex flex-col min-h-screen transition-all duration-300 -mt-4 md:-mt-6",
-        showBottomNavInFocus ? "pb-32" : "pb-20",
+        "flex flex-col min-h-screen transition-[padding] duration-200 -mt-4 md:-mt-6",
+        showBottomNavInFocus ? "pb-36" : "pb-28",
         "md:pb-24"
       )}
     >
@@ -1227,7 +1227,7 @@ export default function FrequenciaForm() {
                       className="text-primary shrink-0"
                     />
                   )}
-                  <span className="text-xs font-semibold text-primary uppercase tracking-wider">
+                  <span className="text-xs font-semibold text-primary">
                     {meetingName}
                   </span>
                 </div>
@@ -1242,15 +1242,15 @@ export default function FrequenciaForm() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-3.5 border-t border-outline-variant/20 pt-3 md:flex-row md:flex-wrap md:items-center md:justify-center md:gap-x-6 lg:gap-x-8 md:gap-y-2.5">
-            <div className="flex items-center justify-between gap-2 sm:max-w-lg sm:mx-auto sm:w-full md:contents">
+          <div className="flex flex-col gap-3 border-t border-outline-variant/20 pt-3 md:flex-row md:flex-wrap md:items-center md:justify-center md:gap-x-6 lg:gap-x-8 md:gap-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:max-w-lg sm:mx-auto sm:w-full md:contents">
               <button
                 type="button"
                 id="btn-filter-attendance-presence"
                 onClick={cyclePresenceFilter}
                 aria-label={filterConfig.ariaLabel}
                 className={cn(
-                  "min-h-[44px] px-2.5 sm:px-3.5 rounded-full border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-95 cursor-pointer shrink-0 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                  "min-h-[44px] px-3 sm:px-3.5 rounded-full border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-[background-color,color,border-color,transform] duration-150 active:scale-[0.98] cursor-pointer shrink-0 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                   filterConfig.buttonClass
                 )}
               >
@@ -1269,8 +1269,8 @@ export default function FrequenciaForm() {
                 </span>
               </button>
 
-              <div className="flex items-center gap-1.5 min-[360px]:gap-2.5 shrink-0">
-                <span className="text-[10px] min-[360px]:text-xs font-bold text-on-surface uppercase tracking-wide whitespace-nowrap">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-xs font-semibold text-on-surface whitespace-nowrap">
                   Visitantes
                 </span>
                 <button
@@ -1278,18 +1278,18 @@ export default function FrequenciaForm() {
                   aria-label="Diminuir visitantes"
                   onClick={() => { setVisitors(Math.max(0, visitors - 1)); setIsDirty(true); }}
                   disabled={visitors <= 0}
-                  className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 rounded-full flex items-center justify-center bg-surface-container-high text-on-surface hover:bg-surface-container-highest disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-90 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center bg-surface-container-high text-on-surface hover:bg-surface-container-highest disabled:opacity-30 disabled:pointer-events-none transition-colors active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <MaterialSymbol name="remove" size={18} />
                 </button>
-                <span className="w-6 min-[360px]:w-7 text-center font-bold text-on-surface text-lg sm:text-xl tabular-nums">
+                <span className="min-w-[24px] text-center font-bold text-on-surface text-lg tabular-nums">
                   {visitors}
                 </span>
                 <button
                   type="button"
                   aria-label="Aumentar visitantes"
                   onClick={() => { setVisitors(visitors + 1); setIsDirty(true); }}
-                  className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 rounded-full flex items-center justify-center bg-primary text-on-primary hover:bg-primary/90 transition-all active:scale-90 cursor-pointer shadow-xs"
+                  className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center bg-primary text-on-primary hover:bg-primary-hover transition-colors active:scale-95 cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <MaterialSymbol name="add" size={18} />
                 </button>
@@ -1298,15 +1298,18 @@ export default function FrequenciaForm() {
 
             <div className="hidden lg:block h-6 w-px bg-outline-variant/30" aria-hidden="true" />
 
-            <div className="flex items-center justify-between text-xs sm:text-sm sm:max-w-lg sm:mx-auto sm:w-full md:contents">
-              <div className="flex items-center gap-2 text-xs sm:text-sm">
-                <span className="font-medium text-on-surface-variant">Transmissão:</span>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs sm:text-sm sm:max-w-lg sm:mx-auto sm:w-full md:contents">
+              <div className="flex items-center gap-2">
+                <label htmlFor="input-online-count" className="font-medium text-on-surface-variant whitespace-nowrap">
+                  Transmissão
+                </label>
                 <input
+                  id="input-online-count"
                   type="number"
                   min={0}
                   step={1}
                   inputMode="numeric"
-                  className="w-14 h-8 bg-surface-container-low border border-outline-variant/30 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-center px-1 font-bold text-sm tabular-nums transition-colors"
+                  className="w-16 min-h-[44px] bg-surface-container-low border border-outline-variant/40 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-center px-1.5 font-semibold text-base sm:text-sm tabular-nums transition-colors"
                   value={onlineCount === 0 ? "" : onlineCount}
                   placeholder="0"
                   onKeyDown={(e) => {
@@ -1322,14 +1325,17 @@ export default function FrequenciaForm() {
                 />
               </div>
 
-              <div className="flex items-center gap-2 text-xs sm:text-sm">
-                <span className="font-medium text-on-surface-variant">Cont. manual:</span>
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="input-manual-count" className="font-medium text-on-surface-variant whitespace-nowrap">
+                  Cont. manual
+                </label>
                 <input
+                  id="input-manual-count"
                   type="number"
                   min={0}
                   step={1}
                   inputMode="numeric"
-                  className="w-14 h-8 bg-surface-container-low border border-outline-variant/30 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-center px-1 font-bold text-sm tabular-nums transition-colors"
+                  className="w-16 min-h-[44px] bg-surface-container-low border border-outline-variant/40 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-center px-1.5 font-semibold text-base sm:text-sm tabular-nums transition-colors"
                   value={numericCount === 0 ? "" : numericCount}
                   placeholder="0"
                   onKeyDown={(e) => {
@@ -1347,27 +1353,24 @@ export default function FrequenciaForm() {
                   type="button"
                   onClick={() => setActivePopover("info")}
                   aria-label="Mais informações sobre contagem"
-                  className="text-primary hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full p-1 -mr-1"
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-primary hover:bg-primary-container/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full -mr-1.5 cursor-pointer"
                 >
-                  <MaterialSymbol name="info" size={18} />
+                  <MaterialSymbol name="info" size={20} />
                 </button>
               </div>
             </div>
           </div>
 
-          <div className="mt-3 border-t border-outline-variant/20 pt-2 flex justify-center">
+          <div className="mt-2.5 border-t border-outline-variant/20 pt-2 flex justify-center">
             <button
               type="button"
               onClick={() => openNotesSheet()}
-              className="w-full flex items-center justify-center gap-2 py-2 px-3 text-xs sm:text-sm font-semibold text-primary hover:bg-primary/5 rounded-xl transition-colors active:scale-95 cursor-pointer"
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 text-xs sm:text-sm font-semibold text-primary hover:bg-primary-container/30 rounded-xl transition-colors active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               {(justifyingAbsence && textoJustificativa.trim().length > 0) ||
               (addingObservation && textoObservacao.trim().length > 0) ? (
                 <>
-                  <span className="relative flex h-2 w-2 mr-0.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-secondary"></span>
-                  </span>
+                  <span className="inline-flex rounded-full h-2 w-2 bg-primary shrink-0" aria-hidden="true"></span>
                   <MaterialSymbol name="note" size={18} />
                   <span>Notas adicionadas</span>
                 </>
@@ -1463,14 +1466,14 @@ export default function FrequenciaForm() {
             }
 
             return (
-              <div className="p-3 rounded-xl bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 text-xs sm:text-sm flex items-start gap-2.5">
-                <MaterialSymbol name="info" size={18} className="shrink-0 text-amber-900 dark:text-amber-200 mt-0.5" />
+              <div className="p-3 rounded-xl bg-warning-container text-on-warning-container border border-warning-border text-xs sm:text-sm flex items-start gap-2.5">
+                <MaterialSymbol name="info" size={18} className="shrink-0 text-on-warning-container mt-0.5" />
                 <div className="space-y-0.5">
                   <div className="font-semibold">
                     Diferença de {diff} {diff === 1 ? 'pessoa' : 'pessoas'} ({diffPct}%)
                   </div>
-                  <div className="text-xs text-amber-900/80 dark:text-amber-300/80">
-                    Contagem física apurada: {physicalSum} | Contagem manual: {numericCount}
+                  <div className="text-xs text-on-warning-container tabular-nums">
+                    Contagem física apurada: {physicalSum} · Contagem manual: {numericCount}
                   </div>
                 </div>
               </div>
@@ -1530,9 +1533,9 @@ export default function FrequenciaForm() {
       >
         <div className="space-y-6">
             <div className="space-y-4">
-              <div className="flex bg-surface-container-low p-1 rounded-full">
-                <button type="button" className={cn("flex-1 py-1.5 text-sm font-semibold rounded-full transition-colors", !newMemberIsVisitor ? "bg-surface shadow-sm text-on-surface" : "text-on-surface-variant")} onClick={() => setNewMemberIsVisitor(false)}>Membro</button>
-                <button type="button" className={cn("flex-1 py-1.5 text-sm font-semibold rounded-full transition-colors", newMemberIsVisitor ? "bg-surface shadow-sm text-on-surface" : "text-on-surface-variant")} onClick={() => setNewMemberIsVisitor(true)}>Visitante</button>
+              <div className="flex bg-surface-container-low p-1 rounded-full" role="group" aria-label="Tipo de cadastro">
+                <button type="button" aria-pressed={!newMemberIsVisitor} className={cn("flex-1 min-h-[44px] py-2 text-sm font-semibold rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", !newMemberIsVisitor ? "bg-surface shadow-sm text-on-surface" : "text-on-surface-variant")} onClick={() => setNewMemberIsVisitor(false)}>Membro</button>
+                <button type="button" aria-pressed={newMemberIsVisitor} className={cn("flex-1 min-h-[44px] py-2 text-sm font-semibold rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", newMemberIsVisitor ? "bg-surface shadow-sm text-on-surface" : "text-on-surface-variant")} onClick={() => setNewMemberIsVisitor(true)}>Visitante</button>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-on-surface mb-1">
@@ -1568,9 +1571,10 @@ export default function FrequenciaForm() {
               <PrimaryButton
                 id="btn-submit-quick-member"
                 className="w-full mt-4"
+                disabled={!newMemberName.trim()}
                 onClick={handleInlineAddMember}
               >
-                Salvar Membro
+                {newMemberIsVisitor ? "Salvar visitante" : "Salvar membro"}
               </PrimaryButton>
             </div>
         </div>

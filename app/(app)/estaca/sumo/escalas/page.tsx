@@ -228,8 +228,8 @@ export default function StakeSpeakingSchedulesPage() {
                   <div
                     className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${
                       isGeneralConference
-                        ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300'
-                        : 'bg-purple-100 text-purple-900 dark:bg-purple-950/70 dark:text-purple-300'
+                        ? 'bg-warning-container text-on-warning-container'
+                        : 'bg-friend-container text-on-friend-container'
                     }`}
                   >
                     <MaterialSymbol
@@ -324,7 +324,7 @@ export default function StakeSpeakingSchedulesPage() {
 
                             <div className="pt-1">
                               {assign.isWardConference ? (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-warning-container text-on-warning-container border border-warning-border">
                                   <MaterialSymbol name="event_busy" size={14} />
                                   Conferência da Ala (Sem orador da Estaca)
                                 </span>
@@ -375,7 +375,7 @@ export default function StakeSpeakingSchedulesPage() {
                               </td>
                               <td className="py-3 px-4">
                                 {assign.isWardConference ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-warning-container text-on-warning-container border border-warning-border">
                                     <MaterialSymbol name="event_busy" size={14} />
                                     Conferência da Ala (Sem orador da Estaca)
                                   </span>

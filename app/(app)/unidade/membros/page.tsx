@@ -16,6 +16,7 @@ const MemberFilters = dynamic(
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
 import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import { useListScrollRestoration } from '@/lib/hooks/useListScrollRestoration';
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { MemberRow } from '@/components/members/MemberRow';
 import { MemberSubnav } from '@/components/members/MemberSubnav';
@@ -48,6 +49,7 @@ export default function MembrosList() {
   
   const unitId = user?.unitId;
   const dbTick = useDbSubscribe();
+  useListScrollRestoration('unidade-membros', !isLoading && Boolean(unitId));
 
   useEffect(() => {
     if (unitId) {

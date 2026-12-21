@@ -49,32 +49,32 @@ export function MemberAttendanceEvolutionCard({
     if (rate >= 75) {
       return {
         label: 'Frequência Alta',
-        textColor: 'text-emerald-700 dark:text-emerald-400',
-        bgBadge: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20',
-        barColor: 'bg-emerald-600 dark:bg-emerald-500',
+        textColor: 'text-on-success-container',
+        bgBadge: 'bg-success-container text-on-success-container border-success-border',
+        barColor: 'bg-success',
       };
     }
     if (rate >= 50) {
       return {
         label: 'Frequência Regular',
-        textColor: 'text-sky-700 dark:text-sky-400',
-        bgBadge: 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20',
-        barColor: 'bg-sky-600 dark:bg-sky-500',
+        textColor: 'text-on-info-container',
+        bgBadge: 'bg-info-container text-on-info-container border-info-border',
+        barColor: 'bg-info',
       };
     }
     if (rate > 0) {
       return {
         label: 'Frequência Baixa',
-        textColor: 'text-amber-700 dark:text-amber-400',
-        bgBadge: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20',
-        barColor: 'bg-amber-500',
+        textColor: 'text-on-warning-container',
+        bgBadge: 'bg-warning-container text-on-warning-container border-warning-border',
+        barColor: 'bg-warning',
       };
     }
     return {
       label: 'Sem Presenças',
-      textColor: 'text-rose-700 dark:text-rose-400',
-      bgBadge: 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20',
-      barColor: 'bg-rose-500',
+      textColor: 'text-on-error-container',
+      bgBadge: 'bg-error-container text-on-error-container border-error-border',
+      barColor: 'bg-error',
     };
   };
 
@@ -138,7 +138,7 @@ export function MemberAttendanceEvolutionCard({
         {/* Presença */}
         <div className="flex flex-col justify-between p-2.5 sm:p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/20">
           <div className="flex items-center gap-1 text-on-surface-variant mb-1">
-            <MaterialSymbol name="check_circle" size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <MaterialSymbol name="check_circle" size={14} className="text-on-success-container shrink-0" />
             <span className="text-xs font-semibold text-on-surface">Presenças</span>
           </div>
           <span className="text-xl font-bold text-on-surface">
@@ -201,8 +201,8 @@ export function MemberAttendanceEvolutionCard({
                   <div
                     className={`h-7 w-full max-w-[48px] rounded-lg flex items-center justify-center transition-colors ${
                       item.present
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 font-bold'
-                        : 'bg-surface-container-highest text-on-surface-variant/70 border border-outline-variant/30'
+                        ? 'bg-success-container text-on-success-container border border-success-border font-bold'
+                        : 'bg-neutral-container text-on-neutral-container border border-neutral-border'
                     }`}
                     title={`${dateLabel}: ${item.present ? 'Presente' : 'Ausente'}${isLast ? ' (Última reunião)' : ''}`}
                   >

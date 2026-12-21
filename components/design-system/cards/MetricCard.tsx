@@ -68,7 +68,7 @@ export function MetricCard({
           {label}
         </span>
         {icon && (
-          <div className="w-8 h-8 rounded-full bg-primary-container/50 flex items-center justify-center">
+          <div className="w-8 h-8 rounded-full bg-primary-container/50 flex items-center justify-center shrink-0">
             <MaterialSymbol
               name={icon}
               size={20}
@@ -81,7 +81,7 @@ export function MetricCard({
       <div>
         <span
           className={cn(
-            "text-xl font-bold text-on-surface tracking-tight",
+            "text-xl font-bold text-on-surface tracking-tight tabular-nums",
             valueClassName
           )}
         >

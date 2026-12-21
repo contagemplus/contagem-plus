@@ -314,7 +314,7 @@ export function MemberProfileSheet({ member, onClose, user, onUpdate, summaryDat
                     href={getGoogleMapsUrl(member.address)!}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="shrink-0 flex items-center justify-center p-2 rounded-full bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-500 transition-colors"
+                    className="shrink-0 flex items-center justify-center min-w-[44px] min-h-[44px] p-2 rounded-full bg-info-container text-on-info-container hover:opacity-90 transition-opacity"
                     aria-label="Abrir no Google Maps"
                     tabIndex={-1}
                   >

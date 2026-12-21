@@ -230,12 +230,13 @@ describe('Regressões Bug Hunter (01.03) — dados 100% sintéticos', () => {
   it('BH-05: Escritas concorrentes em conference-forms-store.ts não perdem confirmações nem colidem tmpFile', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-store-lock-'));
     try {
+      const projectRoot = path.resolve(process.cwd()).replace(/\\/g, '/');
       fs.writeFileSync(
         path.join(tmpDir, 'tsconfig.json'),
         JSON.stringify({
           compilerOptions: {
-            baseUrl: process.cwd(),
-            paths: { '@/*': ['./*'] },
+            baseUrl: projectRoot,
+            paths: { '@/*': [`${projectRoot}/*`] },
           },
         })
       );
@@ -603,10 +604,13 @@ describe('Regressões Bug Hunter (01.03) — dados 100% sintéticos', () => {
     assert.equal(Number.isNaN(quick.previousMonthAverage), false);
 
     // BH-14: Total Consolidado da planilha de frequência aponta para a própria linha total
+    const excelSunday =
+      seed.sundays.find((d) => d !== prevMonthSunday && d !== curMonthSunday) ??
+      seed.sundays[seed.sundays.length - 1];
     const attSession: AttendanceSession = {
       id: 's_excel_formula',
       unitId: seed.unit.id,
-      sessionDate: seed.sundays[0],
+      sessionDate: excelSunday,
       status: 'completed',
       visitorsCount: 1,
       onlineCount: 0,

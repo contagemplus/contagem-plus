@@ -60,6 +60,7 @@ function getPastSundays(count: number): string[] {
 
 export function createIsolatedBrowserEnv(): IsolatedBrowserEnv {
   const store = new Map<string, string>();
+  const sessionStore = new Map<string, string>();
   const listeners = new Map<string, Set<EventListener>>();
   const capturedStorageErrors: CapturedStorageError[] = [];
   let quotaExceeded = false;
@@ -67,7 +68,30 @@ export function createIsolatedBrowserEnv(): IsolatedBrowserEnv {
   const prevWindow = (globalThis as Record<string, unknown>).window;
   const prevDocument = (globalThis as Record<string, unknown>).document;
   const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const prevSessionStorage = (globalThis as Record<string, unknown>).sessionStorage;
   const prevCustomEvent = (globalThis as Record<string, unknown>).CustomEvent;
+
+  const mockSessionStorage: Storage = {
+    get length() {
+      return sessionStore.size;
+    },
+    clear() {
+      sessionStore.clear();
+    },
+    getItem(key: string): string | null {
+      return sessionStore.has(key) ? (sessionStore.get(key) ?? null) : null;
+    },
+    key(index: number): string | null {
+      const keys = Array.from(sessionStore.keys());
+      return keys[index] ?? null;
+    },
+    removeItem(key: string) {
+      sessionStore.delete(key);
+    },
+    setItem(key: string, value: string) {
+      sessionStore.set(key, String(value));
+    },
+  };
 
   const mockLocalStorage: Storage = {
     get length() {
@@ -105,6 +129,8 @@ export function createIsolatedBrowserEnv(): IsolatedBrowserEnv {
   }
 
   const mockWindow = {
+    localStorage: mockLocalStorage,
+    sessionStorage: mockSessionStorage,
     location: {
       origin: 'http://127.0.0.1:3199',
       pathname: '/',
@@ -153,6 +179,7 @@ export function createIsolatedBrowserEnv(): IsolatedBrowserEnv {
   (globalThis as Record<string, unknown>).window = mockWindow;
   (globalThis as Record<string, unknown>).document = mockDocument;
   (globalThis as Record<string, unknown>).localStorage = mockLocalStorage;
+  (globalThis as Record<string, unknown>).sessionStorage = mockSessionStorage;
   (globalThis as Record<string, unknown>).CustomEvent = SyntheticCustomEvent;
 
   db.invalidateCache();
@@ -440,6 +467,7 @@ export function createIsolatedBrowserEnv(): IsolatedBrowserEnv {
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
+    (globalThis as Record<string, unknown>).sessionStorage = prevSessionStorage;
     (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
   };
 

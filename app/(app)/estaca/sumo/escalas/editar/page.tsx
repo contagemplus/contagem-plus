@@ -267,8 +267,8 @@ export default function EditStakeSpeakingSchedulePage() {
                 <span className="leading-tight">{mName}</span>
                 {isGC && (
                   <span
-                    className={`text-[10px] mt-0.5 font-medium ${
-                      isSelected ? 'text-white/90' : 'text-amber-600 dark:text-amber-400'
+                    className={`text-xs mt-0.5 font-medium ${
+                      isSelected ? 'text-white/90' : 'text-on-warning-container'
                     }`}
                   >
                     Conf. Geral
@@ -276,8 +276,8 @@ export default function EditStakeSpeakingSchedulePage() {
                 )}
                 {isSC && (
                   <span
-                    className={`text-[10px] mt-0.5 font-medium ${
-                      isSelected ? 'text-white/90' : 'text-purple-600 dark:text-purple-400'
+                    className={`text-xs mt-0.5 font-medium ${
+                      isSelected ? 'text-white/90' : 'text-on-friend-container'
                     }`}
                   >
                     Conf. Estaca
@@ -577,7 +577,7 @@ export default function EditStakeSpeakingSchedulePage() {
                     {/* Seleção de Orador (anti-zoom text-sm, min-h-[48px]) */}
                     <div className="flex-1 md:max-w-md w-full">
                       {assign.isWardConference ? (
-                        <div className="min-h-[44px] p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-2">
+                        <div className="min-h-[44px] p-2.5 rounded-xl bg-warning-container border border-warning-border text-xs text-on-warning-container font-semibold flex items-center gap-2">
                           <MaterialSymbol name="event_busy" size={16} className="shrink-0" />
                           <span>Conferência da Ala — Sem orador da Estaca</span>
                         </div>

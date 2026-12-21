@@ -325,7 +325,7 @@ export default function EditarGuiaCoordenacaoMissionariaPage() {
           <BackButton href="/estaca/sumo/coordenacao-missionaria/guia" />
           {isDirty && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container text-[11px] font-bold border border-warning-border">
-              <span className="w-1.5 h-1.5 rounded-full bg-warning animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true" />
               Alterações não salvas
             </span>
           )}
@@ -476,7 +476,7 @@ export default function EditarGuiaCoordenacaoMissionariaPage() {
                       <MaterialSymbol
                         name={topic.visible !== false ? 'visibility' : 'visibility_off'}
                         size={14}
-                        className={topic.visible !== false ? 'text-management' : 'text-outline'}
+                        className={topic.visible !== false ? 'text-management' : 'text-on-surface-variant'}
                       />
                       <span>{topic.visible !== false ? 'Visível' : 'Oculto'}</span>
                     </button>

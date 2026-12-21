@@ -59,7 +59,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
       }, unitName);
       
       handleClose();
-      toast.success('Relatório em PDF gerado com sucesso!');
+      toast.success('Relatório em PDF gerado com sucesso.');
     } catch (error) {
       console.error('Erro ao gerar PDF de frequência:', error);
       toast.error('Não foi possível gerar o arquivo PDF. Tente novamente.');
@@ -80,7 +80,7 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
       }, unitName);
       
       handleClose();
-      toast.success('Planilha Excel gerada com sucesso!');
+      toast.success('Planilha Excel gerada com sucesso.');
     } catch (error) {
       console.error('Erro ao gerar planilha Excel de frequência:', error);
       toast.error('Não foi possível gerar a planilha Excel. Tente novamente.');
@@ -120,17 +120,17 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
             <button
               type="button"
               onClick={() => setFormat('pdf')}
-              className="group flex flex-col text-left p-4.5 bg-surface border border-outline-variant/30 rounded-2xl hover:border-primary/50 hover:bg-surface-container-lowest transition-all active:scale-[0.98] cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="group flex flex-col text-left p-4 bg-surface border border-outline-variant/30 rounded-2xl hover:border-primary/50 hover:bg-surface-container-lowest transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <div className="flex items-center justify-between w-full mb-3">
-                <div className="w-12 h-12 rounded-xl bg-error/10 text-error flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <MaterialSymbol name="picture_as_pdf" size={30} />
+              <div className="flex items-center justify-between w-full mb-3 gap-2">
+                <div className="w-12 h-12 rounded-full bg-error-container text-on-error-container flex items-center justify-center shrink-0">
+                  <MaterialSymbol name="picture_as_pdf" size={28} />
                 </div>
-                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 rounded-full bg-error/10 text-error">
-                  A4 Diagramado
+                <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-error-container text-on-error-container">
+                  A4 diagramado
                 </span>
               </div>
-              <h3 className="font-bold text-on-surface text-base mb-1 group-hover:text-primary transition-colors">
+              <h3 className="font-semibold text-on-surface text-base mb-1 group-hover:text-primary transition-colors">
                 Relatório em PDF
               </h3>
               <p className="text-xs text-on-surface-variant leading-relaxed">
@@ -142,17 +142,17 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
             <button
               type="button"
               onClick={() => setFormat('excel')}
-              className="group flex flex-col text-left p-4.5 bg-surface border border-outline-variant/30 rounded-2xl hover:border-success/50 hover:bg-surface-container-lowest transition-all active:scale-[0.98] cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-success"
+              className="group flex flex-col text-left p-4 bg-surface border border-outline-variant/30 rounded-2xl hover:border-success/50 hover:bg-surface-container-lowest transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-success"
             >
-              <div className="flex items-center justify-between w-full mb-3">
-                <div className="w-12 h-12 rounded-xl bg-success/10 text-success flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <MaterialSymbol name="table_view" size={30} />
+              <div className="flex items-center justify-between w-full mb-3 gap-2">
+                <div className="w-12 h-12 rounded-full bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+                  <MaterialSymbol name="table_view" size={28} />
                 </div>
-                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 rounded-full bg-success/10 text-success">
-                  5 Abas • .XLSX
+                <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-success-container text-on-success-container">
+                  5 abas · .xlsx
                 </span>
               </div>
-              <h3 className="font-bold text-on-surface text-base mb-1 group-hover:text-success transition-colors">
+              <h3 className="font-semibold text-on-surface text-base mb-1 group-hover:text-success transition-colors">
                 Planilha em Excel
               </h3>
               <p className="text-xs text-on-surface-variant leading-relaxed">
@@ -176,20 +176,20 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
       {format === 'pdf' && (
         <div className="flex flex-col space-y-4">
           {/* Header do Formato com Botão de Troca Rápida */}
-          <div className="flex items-center justify-between p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/20">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-error/10 text-error rounded-xl flex items-center justify-center shrink-0">
-                <MaterialSymbol name="picture_as_pdf" size={24} />
+          <div className="flex items-center justify-between p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/20 gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 bg-error-container text-on-error-container rounded-full flex items-center justify-center shrink-0">
+                <MaterialSymbol name="picture_as_pdf" size={22} />
               </div>
-              <div>
-                <h3 className="font-bold text-on-surface text-sm sm:text-base leading-tight">Relatório Executivo A4</h3>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-on-surface text-sm sm:text-base leading-tight">Relatório Executivo A4</h3>
                 <p className="text-xs text-on-surface-variant">Pronto para visualização, impressão ou envio</p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setFormat('none')}
-              className="text-xs font-semibold text-primary hover:underline px-2 py-1 rounded-md cursor-pointer"
+              className="min-h-[44px] text-xs font-semibold text-primary hover:underline px-2.5 py-1 rounded-lg cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Trocar
             </button>
@@ -281,20 +281,20 @@ export function ExportAttendanceSheet({ isOpen, onClose, reportData, unitName }:
       {format === 'excel' && (
         <div className="flex flex-col space-y-4">
           {/* Header do Formato */}
-          <div className="flex items-center justify-between p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/20">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-success/10 text-success rounded-xl flex items-center justify-center shrink-0">
-                <MaterialSymbol name="table_view" size={24} />
+          <div className="flex items-center justify-between p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/20 gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 bg-success-container text-on-success-container rounded-full flex items-center justify-center shrink-0">
+                <MaterialSymbol name="table_view" size={22} />
               </div>
-              <div>
-                <h3 className="font-bold text-on-surface text-sm sm:text-base leading-tight">Planilha Analítica Excel</h3>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-on-surface text-sm sm:text-base leading-tight">Planilha Analítica Excel</h3>
                 <p className="text-xs text-on-surface-variant">Formato .xlsx com fórmulas e autofiltros</p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setFormat('none')}
-              className="text-xs font-semibold text-primary hover:underline px-2 py-1 rounded-md cursor-pointer"
+              className="min-h-[44px] text-xs font-semibold text-primary hover:underline px-2.5 py-1 rounded-lg cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Trocar
             </button>

@@ -30,7 +30,7 @@ export function FamilyCard({ familyDetails, onEdit }: FamilyCardProps) {
 
           {leader && (
             <div className="flex items-center gap-1.5 mt-1 text-xs text-on-surface-variant">
-              <MaterialSymbol name="star" size={15} className="text-amber-700 dark:text-amber-400 fill-current" />
+              <MaterialSymbol name="star" size={15} className="text-on-warning-container fill-current" />
               <span>
                 Líder da Família: <strong className="text-on-surface font-semibold">{leader.fullName}</strong>
               </span>
@@ -105,12 +105,12 @@ export function FamilyCard({ familyDetails, onEdit }: FamilyCardProps) {
                 <span
                   className={`text-xs font-medium px-2 py-0.5 rounded-lg border ${
                     role === 'pai'
-                      ? 'bg-blue-500/10 text-blue-800 dark:text-blue-300 border-blue-500/20'
+                      ? 'bg-info-container text-on-info-container border-info-border'
                       : role === 'mae'
-                      ? 'bg-rose-500/10 text-rose-800 dark:text-rose-300 border-rose-500/20'
+                      ? 'bg-error-container text-on-error-container border-error-border'
                       : role === 'filho'
-                      ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/20'
-                      : 'bg-surface-container text-on-surface-variant border-outline-variant/30'
+                      ? 'bg-success-container text-on-success-container border-success-border'
+                      : 'bg-neutral-container text-on-neutral-container border-neutral-border'
                   }`}
                 >
                   {roleLabel}

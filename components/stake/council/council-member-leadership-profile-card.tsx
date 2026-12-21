@@ -15,12 +15,12 @@ export function CouncilMemberLeadershipProfileCard({ member }: { member: Council
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 text-sm">
-        <div className="rounded-2xl bg-surface-variant p-3">
+        <div className="rounded-2xl bg-neutral-container text-on-neutral-container p-3">
           <strong>Unidade de origem</strong>
           <p>{member.originUnit || 'Não informado'}</p>
         </div>
 
-        <div className="rounded-2xl bg-surface-variant p-3">
+        <div className="rounded-2xl bg-neutral-container text-on-neutral-container p-3">
           <strong>Presidência responsável</strong>
           <p>{member.supportedBy || 'Não informado'}</p>
         </div>
@@ -37,7 +37,7 @@ export function CouncilMemberLeadershipProfileCard({ member }: { member: Council
 
       <div className="flex gap-2 flex-wrap">
         {member.assignedUnits.map(unit => (
-          <span key={unit} className="rounded-full bg-surface-variant px-3 py-1 text-sm">
+          <span key={unit} className="rounded-full bg-neutral-container text-on-neutral-container px-3 py-1 text-sm">
             Unidade: {unit}
           </span>
         ))}

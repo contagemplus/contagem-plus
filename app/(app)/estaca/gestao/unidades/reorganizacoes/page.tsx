@@ -295,7 +295,7 @@ export default function HistoricoReorganizacoesPage() {
                         </span>
                         <strong className="text-on-surface truncate">{item.fullName}</strong>
                         {item.familyName && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] bg-secondary/10 text-secondary border border-secondary/20">
+                          <span className="px-2 py-0.5 rounded-full text-xs bg-info-container text-on-info-container border border-info-border">
                             Família {item.familyName}
                           </span>
                         )}

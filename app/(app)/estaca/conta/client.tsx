@@ -20,12 +20,12 @@ export default function EstacaContaClient() {
 
       <Card className="p-6">
         <div className="flex items-center gap-4 mb-6 pb-6 border-b border-surface-border">
-          <div className="w-16 h-16 bg-primary-fixed rounded-full flex items-center justify-center text-on-primary-fixed">
+          <div className="w-16 h-16 bg-primary-container rounded-full flex items-center justify-center text-on-primary-container shrink-0">
             <MaterialSymbol name="person" size={32} />
           </div>
           <div>
             <h2 className="text-xl font-bold text-on-surface">{user.username}</h2>
-            <div className="flex items-center gap-1.5 text-sm font-medium text-primary-deep mt-1 bg-primary-fixed/20 w-fit px-3 py-1 rounded-full border border-primary-fixed-dim/30">
+            <div className="flex items-center gap-1.5 text-sm font-medium text-on-primary-container mt-1 bg-primary-container w-fit px-3 py-1 rounded-full border border-primary/20">
               <MaterialSymbol name="shield" size={14} />
               Usuário da Estaca
             </div>

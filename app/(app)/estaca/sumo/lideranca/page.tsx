@@ -394,7 +394,7 @@ export default function StakeLeadershipPage() {
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {calling.isCustom && (
-              <span className="text-[10px] font-semibold text-primary dark:text-primary-soft bg-primary/10 border border-primary/20 rounded px-1.5 py-0.5">
+              <span className="text-xs font-semibold text-primary bg-primary-container border border-primary/20 rounded-full px-2 py-0.5">
                 Chamado Personalizado
               </span>
             )}
@@ -435,7 +435,7 @@ export default function StakeLeadershipPage() {
                   {responsibilitiesList.map((resp, rIdx) => (
                     <span
                       key={rIdx}
-                      className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-secondary-container/50 text-secondary border border-secondary/30"
+                      className="text-xs font-semibold px-2 py-0.5 rounded-full bg-info-container text-on-info-container border border-info-border"
                     >
                       {resp}
                     </span>
@@ -564,10 +564,10 @@ export default function StakeLeadershipPage() {
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={cn(
-                        'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
+                        'w-10 h-10 rounded-full flex items-center justify-center shrink-0',
                         group.isGestaoTopic
-                          ? 'bg-management/15 text-management'
-                          : 'bg-primary/10 text-primary'
+                          ? 'bg-management-container text-on-management-container'
+                          : 'bg-primary-container text-on-primary-container'
                       )}
                     >
                       <MaterialSymbol name={topicIcon} size={22} />
@@ -760,7 +760,7 @@ export default function StakeLeadershipPage() {
         >
           <div className="space-y-4">
             <Card className="p-4 bg-management/5 border border-management/20 rounded-2xl flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-management/10 text-management flex items-center justify-center shrink-0 mt-0.5">
+              <div className="w-10 h-10 rounded-full bg-management-container text-on-management-container flex items-center justify-center shrink-0 mt-0.5">
                 <MaterialSymbol name="admin_panel_settings" size={24} />
               </div>
               <div className="space-y-1 min-w-0 flex-1">
@@ -777,7 +777,7 @@ export default function StakeLeadershipPage() {
               <div className="flex justify-between items-center text-xs">
                 <span className="text-on-surface-variant font-medium">Situação:</span>
                 {gestaoLeaderSheet.calling.memberName ? (
-                  <span className="font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                  <span className="font-semibold text-on-success-container bg-success-container px-2.5 py-0.5 rounded-full">
                     Ativo na Gestão
                   </span>
                 ) : (
@@ -818,7 +818,7 @@ export default function StakeLeadershipPage() {
                           {gestaoLeaderSheet.calling.subtopic.split(',').map((resp, idx) => (
                             <span
                               key={idx}
-                              className="text-xs font-bold px-2 py-0.5 rounded-md bg-secondary-container/60 text-secondary border border-secondary/30"
+                              className="text-xs font-semibold px-2 py-0.5 rounded-full bg-info-container text-on-info-container border border-info-border"
                             >
                               {resp.trim()}
                             </span>

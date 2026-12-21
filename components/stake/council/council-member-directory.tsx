@@ -28,7 +28,7 @@ export function CouncilMemberDirectory() {
           <p className="text-sm text-on-surface-variant">{member.originUnit}</p>
           <div className="mt-3 flex flex-wrap gap-2 text-sm">
             {member.responsibilities.map((item) => (
-              <span key={item} className="rounded-full bg-surface-variant px-3 py-1">{item}</span>
+              <span key={item} className="rounded-full bg-neutral-container text-on-neutral-container px-3 py-1">{item}</span>
             ))}
           </div>
         </Link>

@@ -22,6 +22,11 @@ import { format, parseISO } from 'date-fns';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
 import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import {
+  readSessionFilter,
+  writeSessionFilter,
+  useListScrollRestoration,
+} from '@/lib/hooks/useListScrollRestoration';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 
 import Link from 'next/link';
@@ -115,7 +120,9 @@ export default function FrequenciaList() {
   const { user } = useAuth();
   const [actionFlow, setActionFlow] = useState<NewFrequencyAction | null>(null);
 
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(() =>
+    readSessionFilter<string | null>('contagem_filter:frequencia:groupId', null)
+  );
   const unitId = user?.unitId;
   const dbTick = useDbSubscribe();
 
@@ -224,8 +231,26 @@ export default function FrequenciaList() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   
-  const [selectedMonth, setSelectedMonth] = useState(format(new Date(), 'MM'));
-  const [selectedYear, setSelectedYear] = useState(format(new Date(), 'yyyy'));
+  const [selectedMonth, setSelectedMonth] = useState(() =>
+    readSessionFilter<string>('contagem_filter:frequencia:month', format(new Date(), 'MM'))
+  );
+  const [selectedYear, setSelectedYear] = useState(() =>
+    readSessionFilter<string>('contagem_filter:frequencia:year', format(new Date(), 'yyyy'))
+  );
+
+  useEffect(() => {
+    writeSessionFilter('contagem_filter:frequencia:groupId', selectedGroupId);
+  }, [selectedGroupId]);
+
+  useEffect(() => {
+    writeSessionFilter('contagem_filter:frequencia:month', selectedMonth);
+  }, [selectedMonth]);
+
+  useEffect(() => {
+    writeSessionFilter('contagem_filter:frequencia:year', selectedYear);
+  }, [selectedYear]);
+
+  useListScrollRestoration('unidade-frequencia', mounted && Boolean(user?.unitId));
 
   // Modals state
   const handleNewClick = handleNewFrequencyGuard;
@@ -282,7 +307,7 @@ export default function FrequenciaList() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col pb-8 gap-3.5 max-w-5xl mx-auto w-full">
       <FadeIn>
         <PageHeader
           title={availableGroups.length > 0 ? "Histórico de Frequência" : "Frequência"}
@@ -291,7 +316,7 @@ export default function FrequenciaList() {
             <PrimaryButton
               onClick={handleNewClick}
               disabled={!canLaunchFrequency}
-              className="rounded-xl shadow-xs active:scale-95 transition-transform font-semibold"
+              className="rounded-xl shadow-xs font-semibold"
               iconLeft="add"
             >
               Lançar frequência
@@ -335,31 +360,34 @@ export default function FrequenciaList() {
 
         <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3 items-center">
           <div className="flex-1 min-w-0">
-            <Select 
-              value={selectedMonth} 
+            <Select
+              aria-label="Mês"
+              value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
               options={months}
-              className="bg-surface-container-lowest/80 border-outline-variant/30 font-medium text-sm"
+              className="bg-surface-container-lowest/80 border-outline-variant/30 font-medium"
             />
           </div>
           <div className="w-full sm:w-36">
-            <Select 
-              value={selectedYear} 
+            <Select
+              aria-label="Ano"
+              value={selectedYear}
               onChange={(e) => setSelectedYear(e.target.value)}
               options={years.map(y => ({ value: y, label: y }))}
-              className="bg-surface-container-lowest/80 border-outline-variant/30 font-medium text-sm"
+              className="bg-surface-container-lowest/80 border-outline-variant/30 font-medium"
             />
           </div>
         </div>
 
         {availableGroups.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 pt-0.5" id="meeting-history-selector">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5" id="meeting-history-selector" role="group" aria-label="Filtrar por reunião">
             <button
               type="button"
               id="btn-history-main-meeting"
+              aria-pressed={selectedGroupId === null}
               onClick={() => setSelectedGroupId(null)}
               className={cn(
-                "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border active:scale-95",
+                "min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-[background-color,color,border-color,transform] duration-150 flex items-center gap-2 select-none shrink-0 cursor-pointer border active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 selectedGroupId === null
                   ? "bg-primary text-on-primary border-primary shadow-xs"
                   : "bg-surface text-on-surface-variant border-outline-variant/30 hover:bg-surface-container-low hover:text-on-surface"
@@ -380,9 +408,10 @@ export default function FrequenciaList() {
                   key={group.id}
                   type="button"
                   id={`btn-history-group-${group.id}`}
+                  aria-pressed={isSelected}
                   onClick={() => setSelectedGroupId(group.id)}
                   className={cn(
-                    "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 select-none shrink-0 cursor-pointer border active:scale-95",
+                    "min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-[background-color,color,border-color,transform] duration-150 flex items-center gap-2 select-none shrink-0 cursor-pointer border active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                     isSelected
                       ? "bg-primary text-on-primary border-primary shadow-xs"
                       : "bg-surface text-on-surface-variant border-outline-variant/30 hover:bg-surface-container-low hover:text-on-surface"
@@ -397,10 +426,10 @@ export default function FrequenciaList() {
                   {isInactive && (
                     <span
                       className={cn(
-                        "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                        "text-xs px-2 py-0.5 rounded-full font-semibold",
                         isSelected
                           ? "bg-white/20 text-white"
-                          : "bg-surface-variant text-on-surface-variant"
+                          : "bg-neutral-container text-on-neutral-container"
                       )}
                     >
                       Encerrado
@@ -467,20 +496,20 @@ export default function FrequenciaList() {
                     className={cn(
                       "group block p-3.5 sm:p-4 rounded-2xl bg-surface border border-outline-variant/25 shadow-xs",
                       "hover:bg-surface-container-lowest hover:border-primary/30 hover:shadow-sm",
-                      "active:scale-[0.99] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      "active:scale-[0.99] transition-[background-color,border-color,box-shadow,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     )}
                   >
                     <div className="flex items-center gap-3.5">
                       <div
                         className={cn(
-                          "w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 transition-transform group-hover:scale-105",
+                          "w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0",
                           isConferenceSession
                             ? "bg-attention-container text-on-attention-container"
                             : isCompletedSession
-                            ? "bg-primary-fixed text-on-primary-fixed"
+                            ? "bg-primary-container text-on-primary-container"
                             : isNoMeetingForSession
-                            ? "bg-error-container/40 text-error"
-                            : "bg-surface-container-high text-on-surface-variant"
+                            ? "bg-error-container text-on-error-container"
+                            : "bg-neutral-container text-on-neutral-container"
                         )}
                       >
                         <MaterialSymbol
@@ -498,8 +527,8 @@ export default function FrequenciaList() {
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider truncate">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                          <span className="text-xs font-medium text-on-surface-variant">
                             {dateStr}
                           </span>
                           <div className="flex items-center gap-1.5 flex-wrap shrink-0">
@@ -520,26 +549,28 @@ export default function FrequenciaList() {
                               />
                             )}
                             {isNoMeetingForSession && (
-                              <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-error/10 text-error">
-                                Sem reunião
-                              </span>
+                              <StatusChip
+                                size="sm"
+                                variant="error"
+                                label="Sem reunião"
+                              />
                             )}
                           </div>
                         </div>
 
                         {isCompletedSession ? (
                           <div className="mt-0.5">
-                            <div className="text-sm sm:text-base font-bold text-on-surface tracking-tight">
+                            <div className="text-sm sm:text-base font-semibold text-on-surface tracking-tight tabular-nums">
                               {total} participantes
                             </div>
-                            <div className="text-xs text-on-surface-variant mt-0.5 truncate">
+                            <div className="text-xs text-on-surface-variant mt-0.5 leading-snug break-words tabular-nums">
                               {isConferenceSession && present === 0
                                 ? conferenceSubtitle
                                 : `${present} membros · ${visitors} ${visitors === 1 ? 'amigo da igreja' : 'amigos da igreja'}${online > 0 ? ` · ${online} transmissão` : ''}`}
                             </div>
                           </div>
                         ) : isNoMeetingForSession ? (
-                          <div className="text-xs text-on-surface-variant italic mt-1 line-clamp-1">
+                          <div className="text-xs text-on-surface-variant mt-1 leading-snug break-words">
                             {session.justificationReason ? session.justificationReason : 'Sem justificativa detalhada'}
                           </div>
                         ) : (
@@ -549,7 +580,7 @@ export default function FrequenciaList() {
                         )}
                       </div>
 
-                      <div className="shrink-0 text-on-surface-variant/60 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
+                      <div className="shrink-0 text-on-surface-variant group-hover:text-primary transition-colors">
                         <MaterialSymbol name="chevron_right" size={22} />
                       </div>
                     </div>

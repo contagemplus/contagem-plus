@@ -578,7 +578,7 @@ export default function EstacaDadosClient() {
               const next = parseInt(e.target.value, 10);
               startTransition(() => setYear(next));
             }}
-            className="w-auto text-sm font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
+            className="w-auto font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
           >
             {analytics.availableYears.map((y) => (
               <option key={y} value={y}>
@@ -594,7 +594,7 @@ export default function EstacaDadosClient() {
               const next = e.target.value as StakePeriodType;
               startTransition(() => setPeriodType(next));
             }}
-            className="w-auto text-sm font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
+            className="w-auto font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
           >
             <option value="year">Ano Inteiro</option>
             <option value="quarter">Trimestre</option>
@@ -610,7 +610,7 @@ export default function EstacaDadosClient() {
                   const next = parseInt(e.target.value, 10);
                   startTransition(() => setQuarter(next));
                 }}
-                className="w-auto text-sm font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
+                className="w-auto font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
               >
                 {QUARTERS.map((q) => (
                   <option key={q.value} value={q.value}>
@@ -636,7 +636,7 @@ export default function EstacaDadosClient() {
                 const next = parseInt(e.target.value, 10);
                 startTransition(() => setMonth(next));
               }}
-              className="w-auto text-sm font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
+              className="w-auto font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
             >
               {MONTHS.map((m, i) => (
                 <option key={i} value={i}>
@@ -653,7 +653,7 @@ export default function EstacaDadosClient() {
               const next = e.target.value;
               startTransition(() => setSelectedUnitId(next));
             }}
-            className="w-full sm:w-auto text-sm font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
+            className="w-full sm:w-auto font-semibold min-h-11 max-w-full pl-3.5 pr-9 bg-surface-container-low border-surface-container shrink-0 cursor-pointer"
           >
             <option value="all">
               {hasFullUnitAccess

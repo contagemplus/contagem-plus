@@ -437,7 +437,7 @@ export function StakeCallingEditSheet({
         )}
 
         {calling?.isCustom && mode === 'edit' && (
-          <div className="p-2.5 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-xl text-xs flex items-center gap-1.5">
+          <div className="p-2.5 bg-warning-container text-on-warning-container border border-warning-border rounded-xl text-xs flex items-center gap-1.5">
             <MaterialSymbol name="star" size={16} className="shrink-0" />
             <span>Chamado Personalizado: pode ser excluído pelo líder quando necessário.</span>
           </div>

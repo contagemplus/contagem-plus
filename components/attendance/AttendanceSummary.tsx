@@ -24,7 +24,7 @@ export function AttendanceSummary({
   return (
     <div
       className={cn(
-        "attendance-summary-bar fixed left-0 right-0 bg-surface/95 backdrop-blur-md shadow-[0_-4px_24px_rgba(0,0,0,0.08)] px-4 py-3 border-t border-outline-variant/20 z-40 transition-all duration-300 ease-in-out md:!bottom-0",
+        "attendance-summary-bar fixed left-0 right-0 bg-surface/95 backdrop-blur-md shadow-[0_-4px_24px_rgba(0,0,0,0.08)] px-4 py-3 border-t border-outline-variant/20 z-40 transition-[bottom] duration-200 ease-out md:!bottom-0",
         "pb-[max(env(safe-area-inset-bottom),12px)]"
       )}
       style={{
@@ -34,8 +34,10 @@ export function AttendanceSummary({
       }}
     >
       {/* Botão de alternar exibição da barra (exclusivo para mobile onde a navbar disputa espaço inferior) */}
-      <button 
-        className="md:hidden absolute bottom-full left-1/2 -translate-x-1/2 flex items-center justify-center bg-surface border-t border-x border-outline-variant/20 w-12 h-6 rounded-t-full shadow-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-95"
+      <button
+        type="button"
+        aria-expanded={showBottomNavInFocus}
+        className="md:hidden absolute bottom-full left-1/2 -translate-x-1/2 flex items-center justify-center bg-surface border-t border-x border-outline-variant/20 w-12 h-6 rounded-t-full shadow-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-95 after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1 cursor-pointer"
         onClick={() => setShowBottomNavInFocus(!showBottomNavInFocus)}
         aria-label={showBottomNavInFocus ? "Ocultar barra inferior" : "Mostrar barra inferior"}
       >
@@ -43,14 +45,14 @@ export function AttendanceSummary({
       </button>
 
       <div className="flex items-center justify-between w-full max-w-5xl mx-auto gap-3">
-        <div 
+        <div
           className="flex items-baseline gap-1.5 shrink-0 whitespace-nowrap"
           id="text-total-attendance"
         >
           <span className="text-3xl font-extrabold text-primary leading-none tabular-nums">
             <SubtleNumber value={total} />
           </span>
-          <span className="text-sm sm:text-base font-semibold text-on-surface-variant">
+          <span className="text-sm sm:text-base font-semibold text-on-surface-variant tabular-nums">
             de {nominalMembersLength}
           </span>
         </div>

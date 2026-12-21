@@ -206,7 +206,7 @@ export function CouncilMemberSearchInput({
                           'text-[10px] font-bold px-1.5 py-0.2 rounded shrink-0',
                           leader.group === 'presidencia'
                             ? 'bg-primary/10 text-primary border border-primary/20'
-                            : 'bg-secondary-container/60 text-secondary border border-secondary/30'
+                            : 'bg-info-container text-on-info-container border border-info-border'
                         )}
                       >
                         {leader.callingTitle}

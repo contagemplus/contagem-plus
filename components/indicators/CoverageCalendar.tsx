@@ -100,7 +100,7 @@ export function CoverageCalendar({ units }: CoverageCalendarProps) {
               id={inlineMonthId}
               value={selectedMonth}
               onChange={(event) => setMonth(event.target.value)}
-              className="w-auto min-h-11 text-xs sm:text-sm font-medium"
+              className="w-auto min-h-11 font-medium"
             >
               {months.map((key) => (
                 <option key={key} value={key}>

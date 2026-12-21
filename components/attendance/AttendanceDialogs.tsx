@@ -124,7 +124,7 @@ export function AttendanceDialogs({
                     className="w-full flex items-center justify-between p-3.5 rounded-xl border border-surface-border bg-surface hover:bg-surface-container-low transition-colors text-left group cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-primary-fixed text-on-primary-fixed shrink-0 group-hover:scale-105 transition-transform">
+                      <div className="w-10 h-10 rounded-full flex items-center justify-center bg-primary-container text-on-primary-container shrink-0">
                         {m.isMain ? (
                           <WardIcon size={20} />
                         ) : (
@@ -143,7 +143,7 @@ export function AttendanceDialogs({
                     <MaterialSymbol
                       name="chevron_right"
                       size={20}
-                      className="text-on-surface-variant group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0 ml-2"
+                      className="text-on-surface-variant group-hover:text-primary transition-colors shrink-0 ml-2"
                     />
                   </button>
                 ))}
@@ -558,7 +558,7 @@ export function AttendanceDialogs({
                           className="flex items-center justify-between py-1 border-b border-surface-border/30 last:border-0"
                         >
                           <span className="font-medium text-on-surface">{m.memberName}</span>
-                          <span className="text-[11px] text-outline px-1.5 py-0.5 rounded bg-surface-container">
+                          <span className="text-xs text-on-neutral-container px-2 py-0.5 rounded-full bg-neutral-container">
                             {m.attributedMeetingName}
                           </span>
                         </div>

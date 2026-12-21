@@ -26,7 +26,7 @@ export function FilterChip({
   className,
 }: FilterChipProps) {
   const baseStyles =
-    'inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[36px] rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 select-none';
+    'inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 select-none';
 
   const stateStyles = isSelected
     ? 'bg-primary-container text-on-primary-container border border-primary/35 font-bold'

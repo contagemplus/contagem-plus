@@ -107,7 +107,7 @@ export default function StakeUnitAttendanceDetailClient({ unitId }: { unitId: st
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-management/10 text-management flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-full bg-management-container text-on-management-container flex items-center justify-center shrink-0">
               <MaterialSymbol name="apartment" size={26} />
             </div>
             <div>
@@ -313,7 +313,7 @@ export default function StakeUnitAttendanceDetailClient({ unitId }: { unitId: st
                     className="flex items-center justify-between p-3.5 sm:px-4 hover:bg-surface-container-low/40 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-surface-container text-management flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-full bg-neutral-container text-management flex items-center justify-center shrink-0">
                         <MaterialSymbol name="calendar_today" size={18} />
                       </div>
                       <div>

@@ -350,7 +350,7 @@ export function AttendanceOverview({
                       id={seriesId}
                       value={activeSeries}
                       onChange={(event) => setActiveSeries(event.target.value as ChartSeries)}
-                      className="w-auto min-h-11 text-sm font-medium"
+                      className="w-auto min-h-11 font-medium"
                     >
                       {Object.entries(series).map(([value, label]) => (
                         <option key={value} value={value}>

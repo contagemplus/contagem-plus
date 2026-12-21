@@ -1,0 +1,780 @@
+{
+  "phase": "before",
+  "timestamp": "2026-12-21T17:02:36.738Z",
+  "routes": [
+    {
+      "route": "/unidade/frequencia",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 766,
+      "smallInputsCount": 2,
+      "smallInputs": [
+        {
+          "tag": "SELECT",
+          "id": "_r_0_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_1_",
+          "type": "select-one",
+          "fontSize": 14
+        }
+      ],
+      "smallTargetsCount": 2,
+      "smallTargets": [
+        {
+          "tag": "BUTTON",
+          "id": "btn-history-main-meeting",
+          "label": "Ala Horizonte Sintética",
+          "w": 178,
+          "h": 34
+        },
+        {
+          "tag": "BUTTON",
+          "id": "btn-history-group-grp_0106_1",
+          "label": "groupsGrupo Serra Sintético",
+          "w": 172,
+          "h": 36
+        }
+      ],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/frequencia",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 766,
+      "smallInputsCount": 2,
+      "smallInputs": [
+        {
+          "tag": "SELECT",
+          "id": "_r_0_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_1_",
+          "type": "select-one",
+          "fontSize": 14
+        }
+      ],
+      "smallTargetsCount": 2,
+      "smallTargets": [
+        {
+          "tag": "BUTTON",
+          "id": "btn-history-main-meeting",
+          "label": "Ala Horizonte Sintética",
+          "w": 178,
+          "h": 34
+        },
+        {
+          "tag": "BUTTON",
+          "id": "btn-history-group-grp_0106_1",
+          "label": "groupsGrupo Serra Sintético",
+          "w": 172,
+          "h": 36
+        }
+      ],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/frequencia",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 766,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/frequencia/sess_0106_01",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 963,
+      "smallInputsCount": 2,
+      "smallInputs": [
+        {
+          "tag": "INPUT",
+          "id": "",
+          "type": "number",
+          "fontSize": 14
+        },
+        {
+          "tag": "INPUT",
+          "id": "",
+          "type": "number",
+          "fontSize": 14
+        }
+      ],
+      "smallTargetsCount": 5,
+      "smallTargets": [
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "Diminuir visitantes",
+          "w": 32,
+          "h": 32
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "Aumentar visitantes",
+          "w": 32,
+          "h": 32
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "Mais informações sobre contagem",
+          "w": 26,
+          "h": 30
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "edit_noteAdicionar justificativa e notas",
+          "w": 264,
+          "h": 34
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "Mostrar barra inferior",
+          "w": 48,
+          "h": 24
+        }
+      ],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/frequencia/sess_0106_01",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 963,
+      "smallInputsCount": 2,
+      "smallInputs": [
+        {
+          "tag": "INPUT",
+          "id": "",
+          "type": "number",
+          "fontSize": 14
+        },
+        {
+          "tag": "INPUT",
+          "id": "",
+          "type": "number",
+          "fontSize": 14
+        }
+      ],
+      "smallTargetsCount": 5,
+      "smallTargets": [
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "Diminuir visitantes",
+          "w": 36,
+          "h": 36
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "Aumentar visitantes",
+          "w": 36,
+          "h": 36
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "Mais informações sobre contagem",
+          "w": 26,
+          "h": 30
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "edit_noteAdicionar justificativa e notas",
+          "w": 304,
+          "h": 34
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "label": "Mostrar barra inferior",
+          "w": 48,
+          "h": 24
+        }
+      ],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/frequencia/sess_0106_01",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 877,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/frequencia/sess_0106_01/detalhes",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 595,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/frequencia/sess_0106_01/detalhes",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 595,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/frequencia/sess_0106_01/detalhes",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 595,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/login",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 422,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/login",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 422,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/login",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 538,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/dashboard",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 1208,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/dashboard",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 1208,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/dashboard",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 1250,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/membros",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 1687,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/membros",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 1687,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/membros",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 1923,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/atas",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 1269,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/atas",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 1269,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/unidade/atas",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 1269,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/inicio",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 1741,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/inicio",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 1741,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/inicio",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 1741,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/dashboard",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 1741,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/dashboard",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 1741,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/dashboard",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 1741,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/dados",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 1912,
+      "smallInputsCount": 5,
+      "smallInputs": [
+        {
+          "tag": "SELECT",
+          "id": "_r_0_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_1_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_2_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_3_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_6_",
+          "type": "select-one",
+          "fontSize": 14
+        }
+      ],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/dados",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 1918,
+      "smallInputsCount": 5,
+      "smallInputs": [
+        {
+          "tag": "SELECT",
+          "id": "_r_0_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_1_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_2_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_3_",
+          "type": "select-one",
+          "fontSize": 14
+        },
+        {
+          "tag": "SELECT",
+          "id": "_r_6_",
+          "type": "select-one",
+          "fontSize": 14
+        }
+      ],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/dados",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 1948,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/gestao/unidades",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 1583,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/gestao/unidades",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 1583,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/gestao/unidades",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 1583,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/sumo/escalas",
+      "viewport": "320x720",
+      "overflow": 0,
+      "textLen": 750,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/sumo/escalas",
+      "viewport": "360x800",
+      "overflow": 0,
+      "textLen": 750,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "/estaca/sumo/escalas",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "textLen": 706,
+      "smallInputsCount": 0,
+      "smallInputs": [],
+      "smallTargetsCount": 0,
+      "smallTargets": [],
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    }
+  ],
+  "interactiveChecks": {
+    "selectableListKeyboard": {
+      "found": true,
+      "initial": "true",
+      "afterSpace": "true",
+      "afterEnter": "true",
+      "toggledBySpace": false,
+      "toggledByEnter": false
+    },
+    "scrollAndFilterRestoration": {
+      "hadScrollerAttr": false,
+      "maxScroll": 0,
+      "targetScroll": 0,
+      "clickedLink": true,
+      "restoredScrollTop": 0,
+      "groupPressed": false
+    }
+  }
+}

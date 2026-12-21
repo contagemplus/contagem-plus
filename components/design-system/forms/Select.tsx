@@ -45,7 +45,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             disabled={disabled}
             required={required}
             className={cn(
-              "appearance-none w-full h-11 pl-3.5 pr-9 py-2 rounded-xl border transition-all duration-200 outline-none",
+              "appearance-none w-full h-11 pl-3.5 pr-9 py-2 rounded-xl border transition-[border-color,box-shadow,background-color] duration-150 outline-none",
               "bg-surface text-on-surface text-base sm:text-sm",
               !hasError && !disabled && "border-outline-variant hover:border-outline focus:border-primary focus:ring-2 focus:ring-primary/20",
               hasError && !disabled && "border-error text-error focus:border-error focus:ring-2 focus:ring-error/20",

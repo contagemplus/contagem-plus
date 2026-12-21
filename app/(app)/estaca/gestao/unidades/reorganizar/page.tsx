@@ -462,7 +462,7 @@ export default function ReorganizarUnidadesPage() {
       {/* ETAPA 1: CONFIGURAÇÃO DE DESTINO, ORIGEM E DATA */}
       <Card className="p-6 border border-outline-variant/30 rounded-2xl shadow-sm space-y-6">
         <div className="flex items-center gap-3 border-b border-outline-variant/20 pb-4">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
             <MaterialSymbol name="tune" size={22} />
           </div>
           <div>
@@ -577,7 +577,7 @@ export default function ReorganizarUnidadesPage() {
         <Card className="p-6 border border-outline-variant/30 rounded-2xl shadow-sm space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-outline-variant/20 pb-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                 <MaterialSymbol name="person_search" size={22} />
               </div>
               <div>
@@ -696,10 +696,10 @@ export default function ReorganizarUnidadesPage() {
 
           {/* ALERTA DE FAMÍLIAS PARCIALMENTE SELECIONADAS */}
           {familyIssues.length > 0 && (
-            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 space-y-3">
+            <div className="p-4 rounded-xl bg-warning-container border border-warning-border text-on-warning-container space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2 font-bold text-sm">
-                  <MaterialSymbol name="warning" size={20} className="text-amber-600 shrink-0" />
+                  <MaterialSymbol name="warning" size={20} className="text-on-warning-container shrink-0" />
                   <span>
                     Atenção: {familyIssues.length} família(s) estão com seleção parcial
                   </span>
@@ -707,7 +707,7 @@ export default function ReorganizarUnidadesPage() {
                 <button
                   type="button"
                   onClick={() => handleIncludeMissingFamilyMembers()}
-                  className="px-3 py-1 rounded-lg text-xs font-bold bg-amber-600 text-white hover:bg-amber-700 transition-colors shrink-0 shadow-sm"
+                  className="px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-bold bg-warning text-on-warning hover:opacity-90 transition-opacity shrink-0 shadow-sm cursor-pointer"
                   id="btn-incluir-todas-familias"
                 >
                   Incluir todos os familiares ausentes (+{getMissingFamilyMemberIds(familyIssues).length})
@@ -718,7 +718,7 @@ export default function ReorganizarUnidadesPage() {
                 {familyIssues.map((issue) => (
                   <div
                     key={issue.familyId}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg bg-surface/80 border border-amber-500/20 text-xs"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg bg-surface border border-warning-border text-xs"
                   >
                     <div>
                       <span className="font-bold text-on-surface">
@@ -727,14 +727,14 @@ export default function ReorganizarUnidadesPage() {
                       <span className="text-on-surface-variant">
                         {issue.selectedMemberIds.length} de {issue.totalMembersCount} selecionados.
                       </span>{" "}
-                      <span className="text-amber-800 dark:text-amber-300 font-medium">
+                      <span className="text-on-warning-container font-medium">
                         Faltam: {issue.missingMembers.map((m) => m.fullName).join(", ")}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleIncludeMissingFamilyMembers(issue.familyId)}
-                      className="text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline shrink-0 text-left sm:text-right"
+                      className="text-xs font-bold text-on-warning-container hover:underline shrink-0 text-left sm:text-right min-h-[44px] cursor-pointer"
                     >
                       + Incluir restante da família
                     </button>
@@ -794,12 +794,12 @@ export default function ReorganizarUnidadesPage() {
                             {m.fullName}
                           </span>
                           {m.isFriendOfChurch && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                            <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-warning-container text-on-warning-container border border-warning-border">
                               Amigo da Igreja
                             </span>
                           )}
                           {m.familyName && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-secondary/10 text-secondary border border-secondary/20">
+                            <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-info-container text-on-info-container border border-info-border">
                               Família {m.familyName} {m.familyRole && `(${m.familyRole})`}
                             </span>
                           )}
@@ -887,7 +887,7 @@ export default function ReorganizarUnidadesPage() {
                                 </span>
                               )}
                               {isAllSelected && !isExplicit && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-warning-container text-on-warning-container border border-warning-border">
                                   Integrantes Individuais
                                 </span>
                               )}
@@ -917,7 +917,7 @@ export default function ReorganizarUnidadesPage() {
                             <button
                               type="button"
                               onClick={() => handleIncludeMissingFamilyMembers(family.id)}
-                              className="text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline"
+                              className="text-xs font-bold text-on-warning-container hover:underline min-h-[44px] cursor-pointer"
                             >
                               + Incluir restante da família
                             </button>
@@ -971,14 +971,14 @@ export default function ReorganizarUnidadesPage() {
       {selectedMemberIds.length > 0 && destinationUnitId && (
         <>
           {blockingAccountIssues.length > 0 && (
-            <Card className="p-5 border border-red-500/40 bg-red-500/10 rounded-2xl space-y-3">
+            <Card className="p-5 border border-error-border bg-error-container rounded-2xl space-y-3">
               <div className="flex items-start gap-3">
-                <MaterialSymbol name="lock" size={24} className="text-red-600 shrink-0" />
+                <MaterialSymbol name="lock" size={24} className="text-on-error-container shrink-0" />
                 <div className="space-y-1 flex-1">
-                  <h3 className="text-sm font-bold text-red-900 dark:text-red-200">
+                  <h3 className="text-sm font-bold text-on-error-container">
                     Ação Bloqueada: {blockingAccountIssues.length} membro(s) possuem contas com privilégios na unidade de origem
                   </h3>
-                  <p className="text-xs text-red-800 dark:text-red-300 leading-relaxed">
+                  <p className="text-xs text-on-error-container leading-relaxed">
                     Para resguardar a segurança dos dados da unidade anterior, os acessos administrativos de liderança não podem migrar automaticamente para outra unidade. Trate essas contas em Gerenciamento de Contas antes de concluir a reorganização.
                   </p>
                   <div className="pt-2 space-y-1.5">
@@ -1010,13 +1010,13 @@ export default function ReorganizarUnidadesPage() {
           )}
 
           {preservedStakeAccountIssues.length > 0 && (
-            <Card className="p-4 border border-blue-500/30 bg-blue-500/5 rounded-2xl flex items-start gap-3">
-              <MaterialSymbol name="info" size={22} className="text-blue-600 shrink-0" />
-              <div className="text-xs text-blue-900 dark:text-blue-200 space-y-1">
+            <Card className="p-4 border border-info-border bg-info-container rounded-2xl flex items-start gap-3">
+              <MaterialSymbol name="info" size={22} className="text-on-info-container shrink-0" />
+              <div className="text-xs text-on-info-container space-y-1">
                 <div className="font-bold">
                   {preservedStakeAccountIssues.length} membro(s) possuem acesso administrativo à Estaca
                 </div>
-                <p className="text-blue-800 dark:text-blue-300">
+                <p className="text-on-info-container">
                   Os privilégios de acesso na Estaca serão preservados integralmente. Apenas a unidade de residência do membro será atualizada no cadastro.
                 </p>
               </div>
@@ -1108,9 +1108,9 @@ export default function ReorganizarUnidadesPage() {
         className="max-w-2xl"
       >
         <div className="space-y-6">
-          <div className="p-4 bg-amber-50 dark:bg-amber-900/20 text-amber-900 dark:text-amber-100 rounded-xl border border-amber-200 dark:border-amber-700/50">
+          <div className="p-4 bg-warning-container text-on-warning-container rounded-xl border border-warning-border">
             <h3 className="font-bold flex items-center gap-2 mb-2">
-              <MaterialSymbol name="info" size={20} className="text-amber-600 dark:text-amber-400" />
+              <MaterialSymbol name="info" size={20} className="text-on-warning-container" />
               Transferência Parcial de Integrantes Familiares
             </h3>
             <p className="text-sm">

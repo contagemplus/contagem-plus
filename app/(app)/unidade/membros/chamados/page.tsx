@@ -740,7 +740,7 @@ export default function ChamadosPage() {
               className="w-full flex items-center justify-between p-3.5 sm:p-4 text-left hover:bg-surface-container-low/50 active:bg-surface-container-low transition-colors select-none cursor-pointer"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-management/10 text-management flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-management-container text-on-management-container flex items-center justify-center shrink-0">
                   <MaterialSymbol name="corporate_fare" size={22} />
                 </div>
                 <div className="flex flex-col min-w-0">
@@ -803,7 +803,7 @@ export default function ChamadosPage() {
                                   {c.responsibilities.map((resp, rIdx) => (
                                     <span
                                       key={rIdx}
-                                      className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-secondary-container/50 text-secondary border border-secondary/30"
+                                      className="text-xs font-semibold px-2 py-0.5 rounded-full bg-info-container text-on-info-container border border-info-border"
                                     >
                                       {resp}
                                     </span>

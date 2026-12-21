@@ -155,14 +155,17 @@ function TopBarComponent() {
                       ? { opacity: 0, transition: { duration: 0 } }
                       : { opacity: 0, scale: 0.99, transition: transitions.dropdownExit }
                   }
+                  role="menu"
+                  aria-label="Opções da conta"
                   style={{ transformOrigin: 'top right' }}
                   className="absolute right-0 top-full mt-1 w-64 sm:w-72 bg-surface-container-low rounded-xl shadow-floating border border-outline-variant/40 overflow-hidden z-[55] flex flex-col py-2"
                 >
                   {user?.role === 'unidade' && (
                     <Link 
                       href="/unidade/perfil"
+                      role="menuitem"
                       onClick={() => setIsMenuOpen(false)}
-                      className="flex items-center gap-3 px-4 py-3 text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
+                      className="flex items-center gap-3 px-4 py-3 min-h-[44px] text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
                     >
                       <UnitIcon size={22} className="text-primary" />
                       <span className="text-sm font-medium">Perfil da Unidade</span>
@@ -174,6 +177,8 @@ function TopBarComponent() {
                     <>
                       {switchInfo.isDirectSwitch ? (
                         <button
+                          type="button"
+                          role="menuitem"
                           onClick={() => {
                             setIsMenuOpen(false);
                             if (switchInfo.directActionType === 'to_stake') {
@@ -182,7 +187,7 @@ function TopBarComponent() {
                               switchActiveUnit(switchInfo.singleUnitId);
                             }
                           }}
-                          className="flex items-center gap-3 px-4 py-3 text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
+                          className="flex items-center gap-3 px-4 py-3 min-h-[44px] text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
                           id="btn-menu-switch-unit"
                         >
                           <MaterialSymbol
@@ -195,8 +200,9 @@ function TopBarComponent() {
                       ) : (
                         <Link
                           href={switchInfo.targetHref}
+                          role="menuitem"
                           onClick={() => setIsMenuOpen(false)}
-                          className="flex items-center gap-3 px-4 py-3 text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
+                          className="flex items-center gap-3 px-4 py-3 min-h-[44px] text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
                           id="btn-menu-switch-unit"
                         >
                           <MaterialSymbol name="swap_horiz" size={22} className="text-primary" />
@@ -207,11 +213,13 @@ function TopBarComponent() {
                       {/* Opção para voltar para a Estaca se for líder de estaca visitando unidade com múltiplas unidades */}
                       {!switchInfo.isDirectSwitch && switchInfo.isVisitingUnit && (
                         <button
+                          type="button"
+                          role="menuitem"
                           onClick={() => {
                             setIsMenuOpen(false);
                             switchActiveToStake();
                           }}
-                          className="flex items-center gap-3 px-4 py-3 text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
+                          className="flex items-center gap-3 px-4 py-3 min-h-[44px] text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
                           id="btn-menu-back-to-stake"
                         >
                           <MaterialSymbol name="admin_panel_settings" size={22} className="text-primary" />
@@ -224,6 +232,7 @@ function TopBarComponent() {
                   {user?.role === 'estaca' && (
                     <Link
                       href="/estaca/notificacoes"
+                      role="menuitem"
                       onClick={() => setIsMenuOpen(false)}
                       id="btn-menu-notificacoes"
                       className={cn(
@@ -244,6 +253,7 @@ function TopBarComponent() {
                   {user?.role === 'unidade' && !isMissionaryOnly && (
                     <Link
                       href="/unidade/notificacoes"
+                      role="menuitem"
                       onClick={() => setIsMenuOpen(false)}
                       id="btn-menu-notificacoes"
                       className={cn(
@@ -263,12 +273,14 @@ function TopBarComponent() {
 
                   <div className="h-px bg-outline-variant/30 my-1 mx-4" />
 
-                  <button 
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
                       setIsMenuOpen(false);
                       logout();
                     }}
-                    className="flex items-center gap-3 px-4 py-3 text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
+                    className="flex items-center gap-3 px-4 py-3 min-h-[44px] text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:bg-surface-container w-full text-left"
                   >
                     <MaterialSymbol name="logout" size={22} className="text-primary" />
                     <span className="text-sm font-medium">Sair</span>

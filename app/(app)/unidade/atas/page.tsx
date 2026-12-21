@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
+import { useListScrollRestoration } from '@/lib/hooks/useListScrollRestoration';
 import { SacramentalMinutesService, formatAtaDate } from '@/lib/services/sacramental-minutes';
 import { SacramentalMeetingRecord, Member } from '@/lib/types';
 import {
@@ -97,6 +98,8 @@ export default function AtasPage() {
       setAllMembers(members);
     }
   }, [user]);
+
+  useListScrollRestoration('unidade-atas', Boolean(user?.unitId) && atas.length >= 0);
 
   const userUnitId = user?.unitId;
 

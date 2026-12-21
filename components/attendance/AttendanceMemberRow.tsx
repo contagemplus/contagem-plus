@@ -1,7 +1,7 @@
 import React, { memo } from 'react';
 import { Member } from '@/lib/types';
 import { calculateMemberStatus } from '@/lib/analytics/member-status';
-import { SelectableListItem, StatusChip, MaterialSymbol } from '@/components/design-system';
+import { SelectableListItem, StatusChip } from '@/components/design-system';
 
 interface AttendanceMemberRowProps {
   member: Member;
@@ -21,10 +21,7 @@ export const AttendanceMemberRow = memo(({ member, isPresent, onToggle, isInacti
       {isFriend && <StatusChip label="Amigo da Igreja" variant="friend" />}
       {isNewMember && <StatusChip label="Novo membro" variant="new-member" />}
       {isDesignatedForCurrentGroup && (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-primary/10 text-primary border border-primary/20">
-          <MaterialSymbol name="groups" size={13} className="shrink-0" />
-          <span>Designado</span>
-        </span>
+        <StatusChip size="sm" variant="primary" icon="groups" label="Designado" />
       )}
     </div>
   ) : undefined;

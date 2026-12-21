@@ -347,15 +347,15 @@ export default function UnidadeDashboardClient() {
                 <div>
                   <div className="flex justify-between items-start mb-4">
                     <div className="space-y-1">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-primary bg-primary-container/40 px-2.5 py-0.5 rounded-full inline-block">
-                        Última Reunião
+                      <span className="text-xs font-semibold text-on-primary-container bg-primary-container px-2.5 py-0.5 rounded-full inline-block">
+                        Última reunião
                       </span>
                       <h3 className="text-lg font-bold text-on-surface">Participação total</h3>
                       <p className="text-xs text-on-surface-variant font-medium">
                         {format(parseISO(data.lastSession.date), "dd 'de' MMMM", { locale: ptBR })}
                       </p>
                     </div>
-                    <div className="w-11 h-11 rounded-2xl bg-primary-container flex items-center justify-center shrink-0 text-on-primary-container shadow-xs group-hover:scale-105 transition-transform">
+                    <div className="w-11 h-11 rounded-full bg-primary-container flex items-center justify-center shrink-0 text-on-primary-container shadow-xs">
                       <MaterialSymbol name="event_available" size={24} />
                     </div>
                   </div>
@@ -408,8 +408,8 @@ export default function UnidadeDashboardClient() {
                 <div className="flex justify-between items-start mb-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-primary bg-primary-container/40 px-2.5 py-0.5 rounded-full inline-block">
-                        Próximo Domingo
+                      <span className="text-xs font-semibold text-on-primary-container bg-primary-container px-2.5 py-0.5 rounded-full inline-block">
+                        Próximo domingo
                       </span>
                       {nextSundayUnitConference && (
                         <StatusChip
@@ -425,7 +425,7 @@ export default function UnidadeDashboardClient() {
                       {nextSundayDateStr ? format(parseISO(nextSundayDateStr.includes('T') ? nextSundayDateStr : `${nextSundayDateStr}T12:00:00`), "dd 'de' MMMM", { locale: ptBR }) : 'Próximo domingo'}
                     </p>
                   </div>
-                  <div className="w-11 h-11 rounded-2xl bg-primary-container flex items-center justify-center shrink-0 text-on-primary-container shadow-xs">
+                  <div className="w-11 h-11 rounded-full bg-primary-container flex items-center justify-center shrink-0 text-on-primary-container shadow-xs">
                     <MaterialSymbol name="menu_book" size={24} />
                   </div>
                 </div>
@@ -439,9 +439,7 @@ export default function UnidadeDashboardClient() {
                           Ata registrada
                         </span>
                         {nextSundayAta.isFastAndTestimony && (
-                          <span className="text-[11px] font-extrabold uppercase bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 px-2 py-0.5 rounded-full">
-                            Jejum e Testemunho
-                          </span>
+                          <StatusChip size="sm" variant="warning" label="Jejum e Testemunho" />
                         )}
                       </div>
                       
@@ -529,7 +527,7 @@ export default function UnidadeDashboardClient() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="w-10 h-10 rounded-xl bg-success-container text-success-deep flex items-center justify-center shrink-0 shadow-xs">
+                    <div className="w-10 h-10 rounded-full bg-success-container text-on-success-container flex items-center justify-center shrink-0 shadow-xs">
                       <MaterialSymbol name="waving_hand" size={22} />
                     </div>
                     <span className="text-xs font-bold text-success-deep bg-success-container/80 px-2.5 py-1 rounded-full">
@@ -560,7 +558,7 @@ export default function UnidadeDashboardClient() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="w-10 h-10 rounded-xl bg-info-container text-info-deep flex items-center justify-center shrink-0 shadow-xs">
+                    <div className="w-10 h-10 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0 shadow-xs">
                       <MaterialSymbol name="trending_down" size={22} />
                     </div>
                     <span className="text-xs font-bold text-info-deep bg-info-container/80 px-2.5 py-1 rounded-full">
@@ -591,7 +589,7 @@ export default function UnidadeDashboardClient() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="w-10 h-10 rounded-xl bg-attention-container text-attention-deep flex items-center justify-center shrink-0 shadow-xs">
+                    <div className="w-10 h-10 rounded-full bg-attention-container text-on-attention-container flex items-center justify-center shrink-0 shadow-xs">
                       <MaterialSymbol name="person_off" size={22} />
                     </div>
                     <span className="text-xs font-bold text-attention-deep bg-attention-container/80 px-2.5 py-1 rounded-full">
@@ -851,14 +849,14 @@ export default function UnidadeDashboardClient() {
                       {data.lastSession.total} presentes
                     </span>
                   </div>
-                  <div className="w-12 h-12 rounded-2xl bg-primary-container text-on-primary-container flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                     <MaterialSymbol name="event_available" size={26} />
                   </div>
                 </div>
 
                 {data.lastSession.noSacrament ? (
-                  <div className="bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3">
-                    <MaterialSymbol name="event_busy" size={22} className="shrink-0 mt-0.5 text-amber-900 dark:text-amber-200" />
+                  <div className="bg-warning-container text-on-warning-container border border-warning-border rounded-2xl p-4 flex items-start gap-3">
+                    <MaterialSymbol name="event_busy" size={22} className="shrink-0 mt-0.5 text-on-warning-container" />
                     <div>
                       <h4 className="text-sm font-bold">Sem reunião sacramental</h4>
                       <p className="text-xs mt-0.5">Foi registrado que não houve reunião sacramental nesta data.</p>

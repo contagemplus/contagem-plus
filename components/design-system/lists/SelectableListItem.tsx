@@ -38,6 +38,14 @@ export function SelectableListItem({
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (isDisabled || !onChange) return;
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      onChange(!isSelected);
+    }
+  };
+
   const content = (
     <div 
       id={id}
@@ -54,6 +62,7 @@ export function SelectableListItem({
         className
       )}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
       tabIndex={!isDisabled ? 0 : undefined}
       role="checkbox"
       aria-checked={isSelected}
@@ -72,12 +81,12 @@ export function SelectableListItem({
       </div>
 
       <div className="flex-1 min-w-0 flex flex-col justify-center py-1">
-        <h4 className={cn(
-          "typography-label truncate transition-colors",
+        <span className={cn(
+          "typography-label leading-snug break-words transition-colors",
           isSelected ? "text-primary-hover" : "text-on-surface"
         )}>
           {title}
-        </h4>
+        </span>
         
         {subtitle && (
           <div className="typography-caption text-on-surface-variant truncate mt-0.5">

@@ -400,7 +400,7 @@ export default function Login() {
                       }
                       navigateTo('/estaca/inicio');
                     }}
-                    className="w-full text-left p-3.5 sm:p-4 min-h-[56px] rounded-2xl border border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary transition-all cursor-pointer flex items-center justify-between group shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="w-full text-left p-3.5 sm:p-4 min-h-[56px] rounded-2xl border border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary transition-[background-color,border-color,box-shadow] cursor-pointer flex items-center justify-between group shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     id="card-base-estaca"
                   >
                     <div className="flex items-center gap-3">
@@ -434,7 +434,7 @@ export default function Login() {
                         onClick={() => {
                           switchActiveUnit(unit.id);
                         }}
-                        className="w-full text-left p-3 min-h-[52px] rounded-xl border border-outline-variant/30 hover:border-primary/50 hover:bg-surface-container-low transition-all cursor-pointer flex items-center justify-between group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="w-full text-left p-3 min-h-[52px] rounded-xl border border-outline-variant/30 hover:border-primary/50 hover:bg-surface-container-low transition-[background-color,border-color,box-shadow] cursor-pointer flex items-center justify-between group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         id={`card-unit-${unit.id}`}
                       >
                         <div className="flex items-center gap-3">

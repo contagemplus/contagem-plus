@@ -81,7 +81,7 @@ export function FrequencyLaunchDialog({
                   className="w-full flex items-center justify-between p-3.5 rounded-xl border border-surface-border bg-surface hover:bg-surface-container-low transition-colors text-left group cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-primary-fixed text-on-primary-fixed shrink-0 group-hover:scale-105 transition-transform">
+                    <div className="w-10 h-10 rounded-full flex items-center justify-center bg-primary-container text-on-primary-container shrink-0">
                       {meeting.isMain ? (
                         <WardIcon size={20} />
                       ) : (
@@ -100,7 +100,7 @@ export function FrequencyLaunchDialog({
                   <MaterialSymbol
                     name="chevron_right"
                     size={20}
-                    className="text-on-surface-variant group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0 ml-2"
+                    className="text-on-surface-variant group-hover:text-primary transition-colors shrink-0 ml-2"
                   />
                 </button>
               ))}

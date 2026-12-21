@@ -5,7 +5,7 @@ import { useRouter, useSearchParams, useParams } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
 import { SacramentalMinutesService, formatAtaDate } from '@/lib/services/sacramental-minutes';
 import { SacramentalMeetingRecord } from '@/lib/types';
-import { PrimaryButton, MaterialSymbol, SecondaryButton, EmptyState, AppDialog, toast, FadeIn, SlideUp } from '@/components/design-system';
+import { PrimaryButton, MaterialSymbol, SecondaryButton, EmptyState, AppDialog, toast, FadeIn, SlideUp, StatusChip } from '@/components/design-system';
 import { AppBottomSheet } from '@/components/design-system/sheets/AppBottomSheet';
 import { AnimatePresence, motion } from 'motion/react';
 
@@ -317,7 +317,7 @@ export default function AtaDetalhesPage() {
             >
               <MaterialSymbol name={isPulpitMode ? "record_voice_over" : "podium"} size={18} />
               <span>Púlpito</span>
-              {isPulpitMode && <span className="w-2 h-2 rounded-full bg-primary-container animate-pulse" />}
+              {isPulpitMode && <span className="w-2 h-2 rounded-full bg-primary-container" aria-hidden="true" />}
             </button>
 
             {/* BOTÃO PDF */}
@@ -407,9 +407,7 @@ export default function AtaDetalhesPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {ata.isFastAndTestimony && (
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200">
-                  Domingo de Jejum e Testemunho
-                </span>
+                <StatusChip size="sm" variant="warning" label="Domingo de Jejum e Testemunho" />
               )}
             </div>
 
@@ -449,7 +447,7 @@ export default function AtaDetalhesPage() {
         <SlideUp delay={0.15}>
           <div className="p-4 bg-primary-container/20 border border-primary-container/60 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-on-surface shadow-xs">
             <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-primary-container text-primary flex items-center justify-center shrink-0 mt-0.5">
+              <div className="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0 mt-0.5">
                 <MaterialSymbol name="edit_note" size={22} />
               </div>
               <div>
@@ -953,7 +951,7 @@ export default function AtaDetalhesPage() {
             onClick={() => handleExportPdf('standard')}
             disabled={isGeneratingPdf}
           >
-            <div className="w-11 h-11 rounded-xl bg-primary-container text-primary flex items-center justify-center shrink-0 border border-primary/20 group-hover:scale-105 transition-transform">
+            <div className="w-11 h-11 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0 border border-primary/20">
               <MaterialSymbol name="description" size={24} />
             </div>
             <div className="flex-1 min-w-0">
@@ -971,7 +969,7 @@ export default function AtaDetalhesPage() {
             onClick={() => handleExportPdf('simplified')}
             disabled={isGeneratingPdf}
           >
-            <div className="w-11 h-11 rounded-xl bg-primary-container text-primary flex items-center justify-center shrink-0 border border-primary/20 group-hover:scale-105 transition-transform">
+            <div className="w-11 h-11 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0 border border-primary/20">
               <MaterialSymbol name="record_voice_over" size={24} />
             </div>
             <div className="flex-1 min-w-0">

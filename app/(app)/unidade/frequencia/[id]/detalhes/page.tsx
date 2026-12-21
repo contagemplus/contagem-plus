@@ -14,6 +14,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   Input,
+  StatusChip,
 } from '@/components/design-system';
 import { SubpageHeader } from '@/components/design-system/navigation/SubpageHeader';
 import { SheetMemberRow } from '@/components/design-system/lists/SheetMemberRow';
@@ -265,17 +266,9 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
     let attributionBadge: React.ReactNode = null;
     if (hasMultipleSessionsOnDate && attr && r.present) {
       if (attr.isCountedInConsolidation) {
-        attributionBadge = (
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary whitespace-nowrap">
-            Consolidado
-          </span>
-        );
+        attributionBadge = <StatusChip size="sm" variant="info" label="Consolidado" />;
       } else {
-        attributionBadge = (
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-variant text-on-surface-variant whitespace-nowrap">
-            Outra reunião
-          </span>
-        );
+        attributionBadge = <StatusChip size="sm" variant="neutral" label="Outra reunião" />;
       }
     }
 
@@ -304,7 +297,7 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
   };
 
   return (
-    <div className="space-y-5 -mb-6 md:mb-0">
+    <div className="flex flex-col pb-8 gap-3.5 max-w-5xl mx-auto w-full">
       {/* Cabeçalho Oficial do Design System V2 */}
       <SubpageHeader
         title="Detalhes da Frequência"
@@ -326,8 +319,8 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
       )}
 
       {/* Card Principal de Participação Total */}
-      <MetricCard 
-        label="TOTAL DE PARTICIPANTES"
+      <MetricCard
+        label="Total de participantes"
         value={totalParticipation}
         icon="group"
       />
@@ -403,17 +396,17 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
               setSearchQuery('');
               setListSheetOpen(true);
             }}
-            className="group flex flex-col justify-between p-3.5 sm:p-4 rounded-2xl bg-surface border border-outline-variant/30 shadow-xs hover:border-primary/40 hover:bg-surface-container-lowest transition-all text-left active:scale-[0.98] cursor-pointer"
+            className="group flex flex-col justify-between p-3.5 sm:p-4 rounded-2xl bg-surface border border-outline-variant/30 shadow-xs hover:border-primary/40 hover:bg-surface-container-lowest transition-[background-color,border-color,transform] duration-150 text-left active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <div className="flex items-center justify-between w-full mb-3">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+              <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                 <MaterialSymbol name="group" size={22} />
               </div>
-              <MaterialSymbol name="chevron_right" size={20} className="text-on-surface-variant/60 group-hover:text-primary transition-colors" />
+              <MaterialSymbol name="chevron_right" size={20} className="text-on-surface-variant group-hover:text-primary transition-colors" />
             </div>
             <div>
-              <h3 className="font-bold text-on-surface text-sm sm:text-base leading-tight">Lista Nominal</h3>
-              <p className="text-xs text-on-surface-variant mt-0.5 font-medium truncate">
+              <h3 className="font-semibold text-on-surface text-sm sm:text-base leading-tight">Lista Nominal</h3>
+              <p className="text-xs text-on-surface-variant mt-0.5 font-medium leading-snug break-words tabular-nums">
                 {isConferenceSession && records.length === 0
                   ? 'Sem chamada nominal'
                   : `${nominalCount} presentes · ${absentRecords.length} ausentes`}
@@ -424,17 +417,17 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
           <button
             type="button"
             onClick={() => setIndicatorsSheetOpen(true)}
-            className="group flex flex-col justify-between p-3.5 sm:p-4 rounded-2xl bg-surface border border-outline-variant/30 shadow-xs hover:border-primary/40 hover:bg-surface-container-lowest transition-all text-left active:scale-[0.98] cursor-pointer"
+            className="group flex flex-col justify-between p-3.5 sm:p-4 rounded-2xl bg-surface border border-outline-variant/30 shadow-xs hover:border-primary/40 hover:bg-surface-container-lowest transition-[background-color,border-color,transform] duration-150 text-left active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <div className="flex items-center justify-between w-full mb-3">
-              <div className="w-10 h-10 rounded-xl bg-primary-fixed text-on-primary-fixed flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+              <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                 <MaterialSymbol name="insights" size={22} />
               </div>
-              <MaterialSymbol name="chevron_right" size={20} className="text-on-surface-variant/60 group-hover:text-primary transition-colors" />
+              <MaterialSymbol name="chevron_right" size={20} className="text-on-surface-variant group-hover:text-primary transition-colors" />
             </div>
             <div>
-              <h3 className="font-bold text-on-surface text-sm sm:text-base leading-tight">Indicadores</h3>
-              <p className="text-xs text-on-surface-variant mt-0.5 font-medium truncate">
+              <h3 className="font-semibold text-on-surface text-sm sm:text-base leading-tight">Indicadores</h3>
+              <p className="text-xs text-on-surface-variant mt-0.5 font-medium leading-snug break-words tabular-nums">
                 {observedReturns.length} {observedReturns.length === 1 ? 'retorno observado' : 'retornos observados'}
               </p>
             </div>
@@ -501,9 +494,11 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
                   key={r.memberId}
                   name={r.memberName}
                   badge={
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200">
-                      {r.priorAbsences} domingos ausente
-                    </span>
+                    <StatusChip
+                      size="sm"
+                      variant="warning"
+                      label={`${r.priorAbsences} domingos ausente`}
+                    />
                   }
                   subtitle={`Última presença em ${r.priorParticipation}`}
                   onClick={() => {
@@ -538,11 +533,13 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
           subtitle={`${totalParticipation} participantes · ${records.length} cadastrados`}
         >
           {/* Segmented Control Abas */}
-          <div className="flex p-1 bg-surface-container-low rounded-xl mb-3">
+          <div className="flex p-1 bg-surface-container-low rounded-xl mb-3" role="tablist" aria-label="Filtrar lista nominal">
             <button
               type="button"
+              role="tab"
+              aria-selected={listTab === 'presentes'}
               className={cn(
-                "flex-1 py-2 px-3 text-xs sm:text-sm font-semibold rounded-lg transition-all active:scale-95",
+                "flex-1 min-h-[44px] py-2 px-3 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary tabular-nums",
                 listTab === 'presentes'
                   ? "bg-surface shadow-xs text-on-surface"
                   : "text-on-surface-variant hover:text-on-surface"
@@ -553,8 +550,10 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={listTab === 'ausentes'}
               className={cn(
-                "flex-1 py-2 px-3 text-xs sm:text-sm font-semibold rounded-lg transition-all active:scale-95",
+                "flex-1 min-h-[44px] py-2 px-3 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary tabular-nums",
                 listTab === 'ausentes'
                   ? "bg-surface shadow-xs text-on-surface"
                   : "text-on-surface-variant hover:text-on-surface"
@@ -568,11 +567,11 @@ export default function FrequenciaDetalhesPage({ params }: { params: Promise<{ i
           {/* Campo de Busca em Tempo Real */}
           <div className="mb-3">
             <Input
-              placeholder={`Buscar em ${listTab === 'presentes' ? 'participantes' : 'ausentes'}...`}
+              placeholder={`Buscar em ${listTab === 'presentes' ? 'participantes' : 'ausentes'}`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               iconLeft={<MaterialSymbol name="search" size={20} />}
-              className="bg-surface-container-lowest border-outline-variant/30 rounded-xl text-sm"
+              className="bg-surface-container-lowest border-outline-variant/30 rounded-xl"
             />
           </div>
 

@@ -173,7 +173,7 @@ export function RetentionIndicatorCard({
               aria-label="Janela de retenção"
               value={filterValue}
               onChange={(e) => onFilterChange(e.target.value)}
-              className="w-auto text-xs min-h-11 font-medium bg-surface-container-low border-surface-container"
+              className="w-auto min-h-11 font-medium bg-surface-container-low border-surface-container"
             >
               {filterOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>

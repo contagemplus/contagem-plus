@@ -629,7 +629,7 @@ export default function GestaoUnidadesPage() {
           >
             <Card className="h-full p-5 border border-outline-variant/30 hover:bg-surface-container-low transition-all rounded-2xl flex flex-col shadow-sm">
               <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                   <MaterialSymbol name="domain_add" size={26} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -657,7 +657,7 @@ export default function GestaoUnidadesPage() {
                 </div>
               )}
               <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                   <MaterialSymbol name="swap_horiz" size={26} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -685,7 +685,7 @@ export default function GestaoUnidadesPage() {
                 </div>
               )}
               <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                   <MaterialSymbol name="history_edu" size={26} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -717,7 +717,7 @@ export default function GestaoUnidadesPage() {
           >
             <Card className="h-full p-4 border border-outline-variant/30 hover:bg-surface-container-low transition-all rounded-2xl flex flex-col shadow-sm">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                   <MaterialSymbol name="domain_verification" size={22} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -749,7 +749,7 @@ export default function GestaoUnidadesPage() {
           >
             <Card className="h-full p-4 border border-outline-variant/30 hover:bg-surface-container-low transition-all rounded-2xl flex flex-col shadow-sm">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                   <MaterialSymbol name="groups" size={22} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -782,7 +782,7 @@ export default function GestaoUnidadesPage() {
           >
             <Card className="h-full p-4 border border-outline-variant/30 hover:bg-surface-container-low transition-all rounded-2xl flex flex-col shadow-sm">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                   <MaterialSymbol name="swap_horiz" size={22} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -852,10 +852,10 @@ export default function GestaoUnidadesPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
                       <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
                           isInactive
-                            ? "bg-surface-container-high text-on-surface-variant"
-                            : "bg-primary/10 text-primary"
+                            ? "bg-neutral-container text-on-neutral-container"
+                            : "bg-primary-container text-on-primary-container"
                         }`}
                       >
                         <MaterialSymbol
@@ -880,7 +880,7 @@ export default function GestaoUnidadesPage() {
                         </div>
                         <div className="text-xs text-on-surface-variant mt-1 space-y-0.5">
                           <div className="flex items-center gap-1.5">
-                            <MaterialSymbol name="schedule" size={14} className="text-outline" />
+                            <MaterialSymbol name="schedule" size={14} className="text-on-surface-variant" />
                             <span>
                               {profile?.sacramentMeeting?.time || "Horário a definir"}
                               {profile?.sacramentMeeting?.location
@@ -888,7 +888,7 @@ export default function GestaoUnidadesPage() {
                                 : ""}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2 text-outline">
+                          <div className="flex items-center gap-2 text-on-surface-variant">
                             <span>{membersCount} membros</span>
                             {item.activeGroupCount > 0 && (
                               <>
@@ -1232,7 +1232,7 @@ export default function GestaoUnidadesPage() {
           {/* Cabeçalho do Popup */}
           <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                 <MaterialSymbol name="groups" size={22} />
               </div>
               <div>
@@ -1362,7 +1362,7 @@ export default function GestaoUnidadesPage() {
                                 <MaterialSymbol
                                   name="location_on"
                                   size={16}
-                                  className="text-outline shrink-0 mt-0.5"
+                                  className="text-on-surface-variant shrink-0 mt-0.5"
                                 />
                                 <span className="leading-snug break-words">
                                   {group.location ||
@@ -1630,7 +1630,7 @@ export default function GestaoUnidadesPage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+              <div className="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                 <MaterialSymbol name="swap_horiz" size={22} />
               </div>
               <h2 className="text-lg font-bold text-on-surface">
@@ -1917,7 +1917,7 @@ export default function GestaoUnidadesPage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+              <div className="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
                 <MaterialSymbol name="domain_add" size={22} />
               </div>
               <h2 className="text-lg font-bold text-on-surface">

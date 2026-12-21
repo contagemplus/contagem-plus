@@ -77,34 +77,30 @@ export function JustificationSheet({
       >
         <div className="flex flex-col gap-3.5 pb-2">
           {/* Box Justificativa */}
-          <div 
+          <div
             className={cn(
-              "p-4 rounded-2xl flex flex-col gap-3 cursor-pointer transition-all border shadow-xs",
+              "p-4 rounded-2xl flex flex-col gap-3 transition-colors border shadow-xs",
               justifyingAbsence
                 ? "bg-surface-container-low border-primary/40"
                 : "bg-surface border-outline-variant/30 hover:bg-surface-container-lowest"
             )}
-            onClick={(e) => {
-              e.preventDefault();
-              const newValue = !justifyingAbsence;
-              setJustifyingAbsence(newValue);
-              if (!newValue) {
-                setTextoJustificativa("");
-                setJustificationError(false);
-              }
-            }}
           >
             <Checkbox
               checked={justifyingAbsence}
-              onChange={() => {
-                // Handled by parent onClick
+              onChange={(e) => {
+                const newValue = e.target.checked;
+                setJustifyingAbsence(newValue);
+                if (!newValue) {
+                  setTextoJustificativa("");
+                  setJustificationError(false);
+                }
               }}
               label="Justificar ausência de reunião"
               description="Domingo sem reunião (ex: Conferência de Estaca, Feriado). Neutraliza o cálculo das estatísticas."
             />
-            
+
             {justifyingAbsence && (
-              <div className="pl-7 pt-1 animate-in fade-in slide-in-from-top-1 duration-200" onClick={(e) => e.stopPropagation()}>
+              <div className="pl-7 pt-1 animate-in fade-in slide-in-from-top-1 duration-200">
                 <TextArea
                   placeholder="Informe o motivo da ausência de reunião (obrigatório para encerrar a frequência)..."
                   value={textoJustificativa}
@@ -119,31 +115,27 @@ export function JustificationSheet({
           </div>
 
           {/* Box Observação */}
-          <div 
+          <div
             className={cn(
-              "p-4 rounded-2xl flex flex-col gap-3 cursor-pointer transition-all border shadow-xs",
+              "p-4 rounded-2xl flex flex-col gap-3 transition-colors border shadow-xs",
               addingObservation
                 ? "bg-surface-container-low border-primary/40"
                 : "bg-surface border-outline-variant/30 hover:bg-surface-container-lowest"
             )}
-            onClick={(e) => {
-              e.preventDefault();
-              const newValue = !addingObservation;
-              setAddingObservation(newValue);
-              if (!newValue) setTextoObservacao("");
-            }}
           >
             <Checkbox
               checked={addingObservation}
-              onChange={() => {
-                // Handled by parent onClick
+              onChange={(e) => {
+                const newValue = e.target.checked;
+                setAddingObservation(newValue);
+                if (!newValue) setTextoObservacao("");
               }}
               label="Adicionar observações da reunião"
               description="Anotações gerais e acompanhamento da congregação para este domingo."
             />
-            
+
             {addingObservation && (
-              <div className="pl-7 pt-1 animate-in fade-in slide-in-from-top-1 duration-200" onClick={(e) => e.stopPropagation()}>
+              <div className="pl-7 pt-1 animate-in fade-in slide-in-from-top-1 duration-200">
                 <TextArea
                   placeholder="Escreva anotações ou observações relevantes..."
                   value={textoObservacao}
