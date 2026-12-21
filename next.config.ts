@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   images: {
+    formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       {
         protocol: 'https',
@@ -29,6 +30,7 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   experimental: {
     agentUpgrade: 'security',
+    optimizePackageImports: ['motion'],
   },
 };
 

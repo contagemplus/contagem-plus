@@ -5,7 +5,7 @@ import { useAuth } from "@/components/auth-provider";
 import { db } from "@/lib/storage";
 import { useDbSubscribe } from "@/lib/hooks/useDbSubscribe";
 import { useAsyncAction } from "@/lib/hooks/useAsyncAction";
-import { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import { useEffect, useState, useMemo, useRef, useCallback, useDeferredValue } from "react";
 import { PrimaryButton, AppDialog, IconButton, RouteLoadingView, TextButton, Input, Select, StatusChip, TextSwap } from "@/components/design-system";
 import {
   getUnitConferenceForDate,
@@ -615,27 +615,39 @@ export default function FrequenciaForm() {
     setLoading(false);
   }, [user, isEditing, sessionId, searchParams, router]);
 
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+
+  const inactiveBase = useMemo(() => {
+    const activeIds = new Set(activeMembers.map((a) => a.id));
+    return allUnitMembers.filter((m) => !activeIds.has(m.id));
+  }, [activeMembers, allUnitMembers]);
+
+  const searchedMembers = useMemo(() => {
+    const hasSearch = deferredSearchTerm.trim().length > 0;
+    return {
+      activeList: hasSearch
+        ? activeMembers.filter((m) => matchesNormalizedSearch(m.fullName, deferredSearchTerm))
+        : activeMembers,
+      inactiveList: hasSearch
+        ? inactiveBase.filter((m) => matchesNormalizedSearch(m.fullName, deferredSearchTerm))
+        : [],
+    };
+  }, [activeMembers, inactiveBase, deferredSearchTerm]);
+
   const searchResults = useMemo(() => {
-    const inactiveBase = allUnitMembers.filter(m => !activeMembers.some(a => a.id === m.id));
-    const hasSearch = searchTerm.trim().length > 0;
-
-    let activeList = hasSearch
-      ? activeMembers.filter(m => matchesNormalizedSearch(m.fullName, searchTerm))
-      : activeMembers;
-
-    if (presenceFilter === 'present') {
-      activeList = activeList.filter(m => !!attendanceMap[m.id]);
-    } else if (presenceFilter === 'absent') {
-      activeList = activeList.filter(m => !attendanceMap[m.id]);
+    if (presenceFilter === 'all') {
+      return searchedMembers;
     }
+    const activeList =
+      presenceFilter === 'present'
+        ? searchedMembers.activeList.filter((m) => !!attendanceMap[m.id])
+        : searchedMembers.activeList.filter((m) => !attendanceMap[m.id]);
 
-    const inactiveList =
-      hasSearch && presenceFilter !== 'present'
-        ? inactiveBase.filter(m => matchesNormalizedSearch(m.fullName, searchTerm))
-        : [];
-
-    return { activeList, inactiveList };
-  }, [activeMembers, allUnitMembers, searchTerm, attendanceMap, presenceFilter]);
+    return {
+      activeList,
+      inactiveList: presenceFilter === 'present' ? [] : searchedMembers.inactiveList,
+    };
+  }, [searchedMembers, attendanceMap, presenceFilter]);
 
   const filterConfig = PRESENCE_FILTER_CONFIG[presenceFilter];
 
@@ -1413,7 +1425,7 @@ export default function FrequenciaForm() {
             attendanceMap={attendanceMap}
             handleToggle={handleToggle}
             currentGroupId={groupId}
-            resetKey={`${searchTerm.trim()}::${presenceFilter}`}
+            resetKey={`${deferredSearchTerm.trim()}::${presenceFilter}`}
             emptyTitle={
               !searchTerm.trim() && presenceFilter === 'present'
                 ? 'Nenhum membro marcado'

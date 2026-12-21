@@ -40,7 +40,6 @@ import {
   UnitCallingsCard,
 } from "@/components/indicators/CareIndicatorCards";
 import { FollowUpNowCard } from "@/components/indicators/FollowUpNowCard";
-import { AttentionMembersSheet } from "@/components/indicators/AttentionMembersSheet";
 import { ConstancyCard } from "@/components/indicators/ConstancyCard";
 import { PeriodHalvesCard, type PeriodHalfBucket } from "@/components/indicators/PeriodHalvesCard";
 import { AttendanceHistogramCard } from "@/components/indicators/AttendanceHistogramCard";
@@ -65,11 +64,18 @@ import {
   StatusChip,
   toast,
 } from "@/components/design-system";
-import {
-  ExportStakeIndicatorsSheet,
-  type StakePdfSectionOptions,
-} from "@/components/stake/ExportStakeIndicatorsSheet";
+import type { StakePdfSectionOptions } from "@/components/stake/ExportStakeIndicatorsSheet";
 import type { StakeReportMode } from "@/lib/export/reports/stake-report";
+
+const AttentionMembersSheet = dynamic(
+  () => import("@/components/indicators/AttentionMembersSheet").then((m) => m.AttentionMembersSheet),
+  { ssr: false }
+);
+
+const ExportStakeIndicatorsSheet = dynamic(
+  () => import("@/components/stake/ExportStakeIndicatorsSheet").then((m) => m.ExportStakeIndicatorsSheet),
+  { ssr: false }
+);
 
 function toSafeExportSlug(value: string): string {
   return value
@@ -176,6 +182,7 @@ export default function EstacaDadosClient() {
   } | null>(null);
   const [selectedMemberForProfile, setSelectedMemberForProfile] = useState<Member | null>(null);
   const [isExportSheetOpen, setIsExportSheetOpen] = useState(false);
+  const [hasOpenedExportSheet, setHasOpenedExportSheet] = useState(false);
   const [isExportingAnalyticalPdf, setIsExportingAnalyticalPdf] = useState(false);
   const [isExportingCompactPdf, setIsExportingCompactPdf] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
@@ -672,7 +679,10 @@ export default function EstacaDadosClient() {
         <div className="flex items-center justify-end w-full sm:w-auto shrink-0">
           <SecondaryButton
             iconLeft="download"
-            onClick={() => setIsExportSheetOpen(true)}
+            onClick={() => {
+              setHasOpenedExportSheet(true);
+              setIsExportSheetOpen(true);
+            }}
             className="w-full sm:w-auto min-h-11 px-4 text-sm font-semibold"
           >
             Exportar
@@ -1221,21 +1231,23 @@ export default function EstacaDadosClient() {
       </AppBottomSheet>
 
       {/* Alertas: Para acompanhar agora */}
-      <AttentionMembersSheet
-        mode={isSingleUnitFilter && alerts.nominal ? "nominal" : "by_unit"}
-        category={attentionCategory}
-        onChangeCategory={(cat) => setAttentionCategory(cat)}
-        onClose={() => setAttentionCategory(null)}
-        absentMembers={alerts.nominal?.absent4PlusMembers ?? []}
-        dropMembers={alerts.nominal?.dropMembers ?? []}
-        returnedMembers={alerts.nominal?.returnedMembers ?? []}
-        unitsSummary={visibleAlertsByUnit}
-        onSelectMember={(m) => setSelectedMemberForProfile(m)}
-        onSelectUnit={(unitId) => {
-          startTransition(() => setSelectedUnitId(unitId));
-          setAttentionCategory(null);
-        }}
-      />
+      {attentionCategory !== null && (
+        <AttentionMembersSheet
+          mode={isSingleUnitFilter && alerts.nominal ? "nominal" : "by_unit"}
+          category={attentionCategory}
+          onChangeCategory={(cat) => setAttentionCategory(cat)}
+          onClose={() => setAttentionCategory(null)}
+          absentMembers={alerts.nominal?.absent4PlusMembers ?? []}
+          dropMembers={alerts.nominal?.dropMembers ?? []}
+          returnedMembers={alerts.nominal?.returnedMembers ?? []}
+          unitsSummary={visibleAlertsByUnit}
+          onSelectMember={(m) => setSelectedMemberForProfile(m)}
+          onSelectUnit={(unitId) => {
+            startTransition(() => setSelectedUnitId(unitId));
+            setAttentionCategory(null);
+          }}
+        />
+      )}
 
       {/* Constância por unidade */}
       <AppBottomSheet
@@ -2006,19 +2018,21 @@ export default function EstacaDadosClient() {
       )}
 
       {/* Exportação Analítica da Estaca (PDF e Excel) */}
-      <ExportStakeIndicatorsSheet
-        isOpen={isExportSheetOpen}
-        onClose={() => setIsExportSheetOpen(false)}
-        stakeName={stake.name}
-        periodLabel={exportPeriodLabel}
-        scopeLabel={exportScopeLabel}
-        unitsCount={visibleUnitBreakdown.length}
-        isExportingAnalyticalPdf={isExportingAnalyticalPdf}
-        isExportingCompactPdf={isExportingCompactPdf}
-        isExportingExcel={isExportingExcel}
-        onExportPdf={handleExportStakePdf}
-        onExportExcel={handleExportStakeExcel}
-      />
+      {(hasOpenedExportSheet || isExportSheetOpen) && (
+        <ExportStakeIndicatorsSheet
+          isOpen={isExportSheetOpen}
+          onClose={() => setIsExportSheetOpen(false)}
+          stakeName={stake.name}
+          periodLabel={exportPeriodLabel}
+          scopeLabel={exportScopeLabel}
+          unitsCount={visibleUnitBreakdown.length}
+          isExportingAnalyticalPdf={isExportingAnalyticalPdf}
+          isExportingCompactPdf={isExportingCompactPdf}
+          isExportingExcel={isExportingExcel}
+          onExportPdf={handleExportStakePdf}
+          onExportExcel={handleExportStakeExcel}
+        />
+      )}
     </div>
   );
 }

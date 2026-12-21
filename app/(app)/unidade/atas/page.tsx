@@ -19,7 +19,8 @@ import {
   WardIcon,
   IconButton,
   AppBottomSheet,
-  ContactActionButton
+  ContactActionButton,
+  SkeletonPage,
 } from '@/components/design-system';
 import { format, isSunday, startOfDay, nextSunday, parseISO, isAfter, isBefore, getYear, getMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -55,6 +56,7 @@ export default function AtasPage() {
   const [atas, setAtas] = useState<SacramentalMeetingRecord[]>([]);
   const [unitProfile, setUnitProfile] = useState<any>(null);
   const [allMembers, setAllMembers] = useState<Member[]>([]);
+  const [isDataLoaded, setIsDataLoaded] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [isAtaLaunchOpen, setIsAtaLaunchOpen] = useState(false);
   const [isExportSheetOpen, setIsExportSheetOpen] = useState(false);
@@ -96,10 +98,11 @@ export default function AtasPage() {
       setAtas(SacramentalMinutesService.getAll(user.unitId));
       setUnitProfile(db.getUnitProfile(user.unitId));
       setAllMembers(members);
+      setIsDataLoaded(true);
     }
   }, [user]);
 
-  useListScrollRestoration('unidade-atas', Boolean(user?.unitId) && atas.length >= 0);
+  useListScrollRestoration('unidade-atas', Boolean(user?.unitId) && isDataLoaded);
 
   const userUnitId = user?.unitId;
 
@@ -414,6 +417,7 @@ export default function AtasPage() {
   };
 
   if (!user) return null;
+  if (!isDataLoaded) return <SkeletonPage />;
 
   return (
     <div className="flex flex-col pb-8 gap-3.5 max-w-5xl mx-auto w-full min-w-0">
@@ -440,7 +444,12 @@ export default function AtasPage() {
 
       {/* SELEÇÃO DE UNIDADE/GRUPO (QUANDO HOUVER GRUPOS) */}
       {availableGroups.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 pt-0.5 w-full" id="meeting-ata-unit-selector">
+        <div
+          className="flex items-center gap-2 pt-0.5 w-full overflow-x-auto no-scrollbar"
+          id="meeting-ata-unit-selector"
+          role="group"
+          aria-label="Filtrar atas por reunião"
+        >
           <button
             type="button"
             id="btn-ata-main-meeting"

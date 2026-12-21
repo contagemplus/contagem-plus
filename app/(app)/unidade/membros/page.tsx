@@ -17,7 +17,7 @@ import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
 import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
 import { useListScrollRestoration } from '@/lib/hooks/useListScrollRestoration';
-import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { useEffect, useState, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { MemberRow } from '@/components/members/MemberRow';
 import { MemberSubnav } from '@/components/members/MemberSubnav';
 import { Input, PrimaryButton, SecondaryButton, EmptyState } from '@/components/design-system';
@@ -151,11 +151,18 @@ export default function MembrosList() {
     setMembers(prev => prev.map(m => m.id === member.id ? updatedMember : m));
   }, [unitId]);
 
-  // 5. filteredMembers apenas consulta memberAttendanceSummaryMap.get(m.id)
-  const filteredMembers = useMemo(() => {
-    const query = searchTerm.trim();
+  const deferredSearchTerm = useDeferredValue(searchTerm);
 
-    return members.filter(m => {
+  const sortedMembers = useMemo(
+    () => [...members].sort((a, b) => a.fullName.localeCompare(b.fullName, 'pt-BR')),
+    [members]
+  );
+
+  // 5. filteredMembers apenas consulta memberAttendanceSummaryMap.get(m.id) sobre a lista já ordenada
+  const filteredMembers = useMemo(() => {
+    const query = deferredSearchTerm.trim();
+
+    return sortedMembers.filter(m => {
       if (query && !matchesNormalizedSearch(m.fullName, query)) {
         return false;
       }
@@ -196,8 +203,8 @@ export default function MembrosList() {
       }
 
       return true;
-    }).sort((a, b) => a.fullName.localeCompare(b.fullName, 'pt-BR'));
-  }, [members, searchTerm, orgFilter, listadoFilter, statusFilter, trackingFilter, attendanceFilter, memberAttendanceSummaryMap, membersWithRecords]);
+    });
+  }, [sortedMembers, deferredSearchTerm, orgFilter, listadoFilter, statusFilter, trackingFilter, attendanceFilter, memberAttendanceSummaryMap, membersWithRecords]);
 
   if (isLoading) {
     return <SkeletonPage />;

@@ -106,11 +106,24 @@ export interface DbData {
   _version?: number;
 }
 
+interface DbIndexes {
+  versionRef: DbData;
+  recordsBySessionId: Map<string, AttendanceRecord[]>;
+  recordsByMemberId: Map<string, AttendanceRecord[]>;
+  sessionsById: Map<string, AttendanceSession>;
+  sessionsByUnitId: Map<string, AttendanceSession[]>;
+  membersById: Map<string, Member>;
+  membersByUnitId: Map<string, Member[]>;
+  unitsById: Map<string, Unit>;
+  groupsById: Map<string, UnitGroup>;
+}
+
 class LocalStorageDB {
   private memoryData: DbData | null = null;
   private isBrowserCached = false;
   private inTransaction = false;
   private transactionData: DbData | null = null;
+  private indexes: DbIndexes | null = null;
   private listeners: Set<() => void> = new Set();
 
   constructor() {
@@ -123,9 +136,90 @@ class LocalStorageDB {
     }
   }
 
+  private invalidateIndexes(): void {
+    this.indexes = null;
+  }
+
+  private getIndexes(): DbIndexes | null {
+    if (this.inTransaction) return null;
+    const d = this.data;
+    if (this.indexes && this.indexes.versionRef === d) {
+      return this.indexes;
+    }
+
+    const recordsBySessionId = new Map<string, AttendanceRecord[]>();
+    const recordsByMemberId = new Map<string, AttendanceRecord[]>();
+    for (const r of d.records) {
+      let sessionList = recordsBySessionId.get(r.sessionId);
+      if (!sessionList) {
+        sessionList = [];
+        recordsBySessionId.set(r.sessionId, sessionList);
+      }
+      sessionList.push(r);
+
+      let memberList = recordsByMemberId.get(r.memberId);
+      if (!memberList) {
+        memberList = [];
+        recordsByMemberId.set(r.memberId, memberList);
+      }
+      memberList.push(r);
+    }
+
+    const sessionsById = new Map<string, AttendanceSession>();
+    const sessionsByUnitId = new Map<string, AttendanceSession[]>();
+    for (const s of d.sessions) {
+      sessionsById.set(s.id, s);
+      let unitSessions = sessionsByUnitId.get(s.unitId);
+      if (!unitSessions) {
+        unitSessions = [];
+        sessionsByUnitId.set(s.unitId, unitSessions);
+      }
+      unitSessions.push(s);
+    }
+    sessionsByUnitId.forEach((list) => {
+      list.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+    });
+
+    const membersById = new Map<string, Member>();
+    const membersByUnitId = new Map<string, Member[]>();
+    for (const m of d.members) {
+      membersById.set(m.id, m);
+      let unitMembers = membersByUnitId.get(m.unitId);
+      if (!unitMembers) {
+        unitMembers = [];
+        membersByUnitId.set(m.unitId, unitMembers);
+      }
+      unitMembers.push(m);
+    }
+
+    const unitsById = new Map<string, Unit>();
+    for (const u of d.units) {
+      unitsById.set(u.id, u);
+    }
+
+    const groupsById = new Map<string, UnitGroup>();
+    for (const g of d.groups) {
+      groupsById.set(g.id, g);
+    }
+
+    this.indexes = {
+      versionRef: d,
+      recordsBySessionId,
+      recordsByMemberId,
+      sessionsById,
+      sessionsByUnitId,
+      membersById,
+      membersByUnitId,
+      unitsById,
+      groupsById,
+    };
+    return this.indexes;
+  }
+
   invalidateCache(): void {
     this.memoryData = null;
     this.isBrowserCached = false;
+    this.invalidateIndexes();
     this.notifyListeners();
   }
 
@@ -184,6 +278,7 @@ class LocalStorageDB {
   }
 
   private set data(newData: DbData | undefined) {
+    this.invalidateIndexes();
     if (this.inTransaction) {
       this.transactionData = newData ?? null;
       return;
@@ -222,6 +317,7 @@ class LocalStorageDB {
   }
 
   private persistSilently(newData: DbData): void {
+    this.invalidateIndexes();
     if (this.inTransaction) {
       this.transactionData = newData;
       return;
@@ -245,6 +341,7 @@ class LocalStorageDB {
       throw new Error('Uma transação já está em andamento.');
     }
     this.inTransaction = true;
+    this.invalidateIndexes();
     // Cria um clone profundo seguro para as mutações em memória
     this.transactionData = JSON.parse(JSON.stringify(this.data));
   }
@@ -289,6 +386,7 @@ class LocalStorageDB {
     this.isBrowserCached = true;
     this.inTransaction = false;
     this.transactionData = null;
+    this.invalidateIndexes();
     this.notifyListeners();
   }
 
@@ -298,10 +396,12 @@ class LocalStorageDB {
     }
     this.inTransaction = false;
     this.transactionData = null;
+    this.invalidateIndexes();
   }
   // -------------------------------------
 
   private persist(): void {
+    this.invalidateIndexes();
     if (this.inTransaction) {
       // Deixa que a atualização aconteça apenas em memória; o localStorage será gravado no commitTransaction.
       return;
@@ -681,6 +781,8 @@ class LocalStorageDB {
   }
   
   getUnit(id: string): Unit | undefined {
+    const idx = this.getIndexes();
+    if (idx) return idx.unitsById.get(id);
     return this.data.units.find(u => u.id === id);
   }
 
@@ -943,6 +1045,11 @@ class LocalStorageDB {
 
   // Groups linked to units
   getGroup(id: string): UnitGroup | undefined {
+    const idx = this.getIndexes();
+    if (idx) {
+      const found = idx.groupsById.get(id);
+      return found ? { ...found } : undefined;
+    }
     return getLinkedGroup(this.data.groups, id);
   }
 
@@ -1103,7 +1210,10 @@ class LocalStorageDB {
 
   // Members
   getMembers(unitId?: string): Member[] {
-    const list = unitId ? this.data.members.filter(m => m.unitId === unitId) : this.data.members;
+    const idx = this.getIndexes();
+    const list = unitId
+      ? (idx ? (idx.membersByUnitId.get(unitId) ?? []) : this.data.members.filter(m => m.unitId === unitId))
+      : this.data.members;
     let needsSave = false;
     const cleaned = list.map(m => {
       if ((m.hasAaronicPriesthood || m.aaronicPriesthoodDate) && (calculateMemberStatus(m) !== 'novo_membro' || m.gender !== 'M' || m.isFriendOfChurch)) {
@@ -1120,8 +1230,8 @@ class LocalStorageDB {
     if (needsSave && typeof window !== 'undefined') {
       const d = this.data;
       cleaned.forEach(cleanMember => {
-        const idx = d.members.findIndex(m => m.id === cleanMember.id);
-        if (idx >= 0) d.members[idx] = cleanMember;
+        const idxMember = d.members.findIndex(m => m.id === cleanMember.id);
+        if (idxMember >= 0) d.members[idxMember] = cleanMember;
       });
       this.persistSilently(d);
     }
@@ -1135,7 +1245,8 @@ class LocalStorageDB {
   }
 
   getMember(id: string): Member | undefined {
-    const member = this.data.members.find(m => m.id === id);
+    const idx = this.getIndexes();
+    const member = idx ? idx.membersById.get(id) : this.data.members.find(m => m.id === id);
     if (!member) return undefined;
     if ((member.hasAaronicPriesthood || member.aaronicPriesthoodDate) && (calculateMemberStatus(member) !== 'novo_membro' || member.gender !== 'M' || member.isFriendOfChurch)) {
       const cleaned = {
@@ -1145,9 +1256,9 @@ class LocalStorageDB {
       };
       if (typeof window !== 'undefined') {
         const d = this.data;
-        const idx = d.members.findIndex(m => m.id === id);
-        if (idx >= 0) {
-          d.members[idx] = cleaned;
+        const memberIdx = d.members.findIndex(m => m.id === id);
+        if (memberIdx >= 0) {
+          d.members[memberIdx] = cleaned;
           this.persistSilently(d);
         }
       }
@@ -1459,6 +1570,12 @@ class LocalStorageDB {
 
   // Sessions
   getSessions(unitId: string): AttendanceSession[] {
+    const idx = this.getIndexes();
+    if (idx) {
+      return (idx.sessionsByUnitId.get(unitId) ?? []).filter(session =>
+        isSessionInMeetingScope(session, unitId)
+      );
+    }
     return this.data.sessions
       .filter(session => isSessionInMeetingScope(session, unitId))
       .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
@@ -1467,23 +1584,34 @@ class LocalStorageDB {
   getGroupSessions(groupId: string): AttendanceSession[] {
     const group = this.getGroup(groupId);
     if (!group) return [];
-
+    const idx = this.getIndexes();
+    if (idx) {
+      return (idx.sessionsByUnitId.get(group.responsibleUnitId) ?? []).filter(session =>
+        isSessionInMeetingScope(session, group.responsibleUnitId, groupId)
+      );
+    }
     return this.data.sessions
       .filter(session => isSessionInMeetingScope(session, group.responsibleUnitId, groupId))
       .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
   }
 
   getAllSessionsForUnit(unitId: string): AttendanceSession[] {
+    const idx = this.getIndexes();
+    if (idx) {
+      return [...(idx.sessionsByUnitId.get(unitId) ?? [])];
+    }
     return this.data.sessions
       .filter(session => session.unitId === unitId)
       .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
   }
   
   getAllSessions(): AttendanceSession[] {
-    return this.data.sessions.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+    return [...this.data.sessions].sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
   }
 
   getSession(id: string): AttendanceSession | undefined {
+    const idx = this.getIndexes();
+    if (idx) return idx.sessionsById.get(id);
     return this.data.sessions.find(s => s.id === id);
   }
 
@@ -1611,10 +1739,18 @@ class LocalStorageDB {
 
   // Records
   getRecordsForSession(sessionId: string): AttendanceRecord[] {
+    const idx = this.getIndexes();
+    if (idx) {
+      return [...(idx.recordsBySessionId.get(sessionId) ?? [])];
+    }
     return this.data.records.filter(r => r.sessionId === sessionId);
   }
   
   getRecordsForMember(memberId: string): AttendanceRecord[] {
+    const idx = this.getIndexes();
+    if (idx) {
+      return [...(idx.recordsByMemberId.get(memberId) ?? [])];
+    }
     return this.data.records.filter(r => r.memberId === memberId);
   }
 
@@ -1947,6 +2083,7 @@ class LocalStorageDB {
     }
     this.memoryData = null;
     this.isBrowserCached = false;
+    this.invalidateIndexes();
     this.data = seedDemoData();
   }
 

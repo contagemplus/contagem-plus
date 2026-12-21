@@ -13,6 +13,26 @@ const STORAGE_KEY = SACRAMENTAL_MINUTES_KEY;
 const DEMO_SEED_FLAG_PREFIX = SACRAMENTAL_DEMO_SEED_PREFIX;
 export const SACRAMENTAL_MINUTES_UPDATED_EVENT = 'contagem:sacramental-minutes-updated';
 
+let cachedMinutesRaw: string | null = null;
+let cachedMinutesList: SacramentalMeetingRecord[] = [];
+
+function readAllSacramentalMinutes(): SacramentalMeetingRecord[] {
+  if (typeof window === 'undefined') return [];
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) {
+    cachedMinutesRaw = null;
+    cachedMinutesList = [];
+    return cachedMinutesList;
+  }
+  if (raw === cachedMinutesRaw) {
+    return cachedMinutesList;
+  }
+  const parsed: SacramentalMeetingRecord[] = JSON.parse(raw);
+  cachedMinutesRaw = raw;
+  cachedMinutesList = parsed;
+  return cachedMinutesList;
+}
+
 function emitSacramentalMinutesUpdated() {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(SACRAMENTAL_MINUTES_UPDATED_EVENT));
@@ -54,9 +74,8 @@ export const SacramentalMinutesService = {
   getAll: (unitId: string, groupId?: string | null): SacramentalMeetingRecord[] => {
     if (typeof window === 'undefined') return [];
     try {
-      const data = localStorage.getItem(STORAGE_KEY);
-      if (!data) return [];
-      const atas: SacramentalMeetingRecord[] = JSON.parse(data);
+      const atas = readAllSacramentalMinutes();
+      if (atas.length === 0) return [];
       return atas
         .filter(a => {
           if (a.unitId !== unitId) return false;

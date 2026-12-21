@@ -1,0 +1,236 @@
+{
+  "phase": "before",
+  "timestamp": "2026-12-21T18:45:56.558Z",
+  "profile": "Mobile 390x844 (dpr=2), CPU throttle 4x, cacheDisabled=true, SW bypassed",
+  "syntheticDataset": {
+    "units": 4,
+    "members": 700,
+    "unit1Members": 600,
+    "sessions": 38,
+    "records": 14960,
+    "atas": 26,
+    "dbPayloadKB": 2000.1,
+    "atasPayloadKB": 16
+  },
+  "bundle": {
+    "totalKB": 8402.2,
+    "jsKB": 8223.6,
+    "cssKB": 178.6,
+    "chunkCount": 177,
+    "top5Chunks": [
+      {
+        "name": "1uvsdilg_401m.js",
+        "kb": 1292.5
+      },
+      {
+        "name": "269vg5ikv1gt3.js",
+        "kb": 909.1
+      },
+      {
+        "name": "0f3-w4rif0s0m.js",
+        "kb": 428.5
+      },
+      {
+        "name": "1t10a0b76d1mx.js",
+        "kb": 343.7
+      },
+      {
+        "name": "3rsc8bjcdxyrn.js",
+        "kb": 223.9
+      }
+    ]
+  },
+  "routes": [
+    {
+      "route": "login",
+      "path": "/login",
+      "domContentLoadedMs": 254,
+      "settledMs": 1944,
+      "url": "/login",
+      "fcpMs": 248,
+      "lcpMs": 248,
+      "cls": 0.00007,
+      "longTaskCount": 2,
+      "totalBlockingMs": 174,
+      "fontsStatus": "loading",
+      "totalTransferKB": 513.8,
+      "jsTransferKB": 334.3,
+      "fontTransferKB": 126.6,
+      "requestCount": 28,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-dashboard",
+      "path": "/unidade/dashboard",
+      "domContentLoadedMs": 391,
+      "settledMs": 6172,
+      "url": "/unidade/dashboard",
+      "fcpMs": 4508,
+      "lcpMs": 5464,
+      "cls": 0,
+      "longTaskCount": 7,
+      "totalBlockingMs": 3811,
+      "fontsStatus": "loaded",
+      "totalTransferKB": 4637.9,
+      "jsTransferKB": 443.3,
+      "fontTransferKB": 4109.7,
+      "requestCount": 58,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-frequencia",
+      "path": "/unidade/frequencia",
+      "domContentLoadedMs": 176,
+      "settledMs": 3577,
+      "url": "/unidade/frequencia",
+      "fcpMs": 1912,
+      "lcpMs": 2180,
+      "cls": 0.03979,
+      "longTaskCount": 5,
+      "totalBlockingMs": 1526,
+      "fontsStatus": "loaded",
+      "totalTransferKB": 4622.8,
+      "jsTransferKB": 443.3,
+      "fontTransferKB": 4109.2,
+      "requestCount": 61,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-frequencia-form",
+      "path": "/unidade/frequencia/sess_perf_00",
+      "domContentLoadedMs": 398,
+      "settledMs": 3419,
+      "url": "/unidade/frequencia/sess_perf_00",
+      "fcpMs": 1760,
+      "lcpMs": 1900,
+      "cls": 0.25498,
+      "longTaskCount": 4,
+      "totalBlockingMs": 1043,
+      "fontsStatus": "loaded",
+      "totalTransferKB": 4635,
+      "jsTransferKB": 460.7,
+      "fontTransferKB": 4109.2,
+      "requestCount": 57,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-membros",
+      "path": "/unidade/membros",
+      "domContentLoadedMs": 155,
+      "settledMs": 6518,
+      "url": "/unidade/membros",
+      "fcpMs": 4852,
+      "lcpMs": 5112,
+      "cls": 0,
+      "longTaskCount": 4,
+      "totalBlockingMs": 4270,
+      "fontsStatus": "loaded",
+      "totalTransferKB": 4689.1,
+      "jsTransferKB": 501,
+      "fontTransferKB": 4109.2,
+      "requestCount": 67,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "unidade-dados",
+      "path": "/unidade/dados",
+      "domContentLoadedMs": 159,
+      "settledMs": 3624,
+      "url": "/unidade/dados",
+      "fcpMs": 1984,
+      "lcpMs": 2360,
+      "cls": 0.00292,
+      "longTaskCount": 6,
+      "totalBlockingMs": 1968,
+      "fontsStatus": "loaded",
+      "totalTransferKB": 4791.1,
+      "jsTransferKB": 556.1,
+      "fontTransferKB": 4169.9,
+      "requestCount": 59,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "estaca-inicio",
+      "path": "/estaca/inicio",
+      "domContentLoadedMs": 199,
+      "settledMs": 6286,
+      "url": "/estaca/inicio",
+      "fcpMs": 4632,
+      "lcpMs": 4632,
+      "cls": 0,
+      "longTaskCount": 3,
+      "totalBlockingMs": 4173,
+      "fontsStatus": "loading",
+      "totalTransferKB": 689.8,
+      "jsTransferKB": 458.9,
+      "fontTransferKB": 168.8,
+      "requestCount": 60,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    },
+    {
+      "route": "estaca-dados",
+      "path": "/estaca/dados",
+      "domContentLoadedMs": 326,
+      "settledMs": 6873,
+      "url": "/estaca/dados",
+      "fcpMs": 5244,
+      "lcpMs": 5692,
+      "cls": 0,
+      "longTaskCount": 5,
+      "totalBlockingMs": 4853,
+      "fontsStatus": "loaded",
+      "totalTransferKB": 4807.5,
+      "jsTransferKB": 571.8,
+      "fontTransferKB": 4169.8,
+      "requestCount": 59,
+      "errors": {
+        "runtimeExceptions": [],
+        "consoleErrors": [],
+        "serverErrors": []
+      }
+    }
+  ],
+  "interactions": {
+    "frequenciaForm": {
+      "taps": 10,
+      "avgTapMs": 77.6,
+      "maxTapMs": 91.6,
+      "searchSteps": 6,
+      "searchAvgMs": 122.4,
+      "searchMaxMs": 286.9
+    },
+    "membrosList": {
+      "searchSteps": 6,
+      "searchAvgMs": 139.6,
+      "searchMaxMs": 366.7
+    }
+  }
+}

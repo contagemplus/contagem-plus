@@ -52,7 +52,6 @@ import {
   UnitCallingsCard,
 } from "@/components/indicators/CareIndicatorCards";
 import { FollowUpNowCard } from "@/components/indicators/FollowUpNowCard";
-import { AttentionMembersSheet } from "@/components/indicators/AttentionMembersSheet";
 import { ConstancyCard } from "@/components/indicators/ConstancyCard";
 import { PeriodHalvesCard, type PeriodHalfBucket } from "@/components/indicators/PeriodHalvesCard";
 import { MeetingFlowCard } from "@/components/indicators/MeetingFlowCard";
@@ -84,10 +83,17 @@ import {
   formatFamilyRole,
   type FamilyAttendanceStatus,
 } from "@/lib/analytics/family-attendance";
-import {
-  ExportUnitIndicatorsSheet,
-  type ExportOrganizationOption,
-} from "@/components/unit/ExportUnitIndicatorsSheet";
+import type { ExportOrganizationOption } from "@/components/unit/ExportUnitIndicatorsSheet";
+
+const AttentionMembersSheet = dynamic(
+  () => import("@/components/indicators/AttentionMembersSheet").then((m) => m.AttentionMembersSheet),
+  { ssr: false }
+);
+
+const ExportUnitIndicatorsSheet = dynamic(
+  () => import("@/components/unit/ExportUnitIndicatorsSheet").then((m) => m.ExportUnitIndicatorsSheet),
+  { ssr: false }
+);
 import type {
   ExportAaronicPriesthoodSummary,
   ExportCallingsSummary,
@@ -202,6 +208,7 @@ export default function DadosUnidadeClient() {
   } | null>(null);
 
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [hasOpenedExportMenu, setHasOpenedExportMenu] = useState(false);
   const [isExportingExecutivePdf, setIsExportingExecutivePdf] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
@@ -1355,7 +1362,10 @@ export default function DadosUnidadeClient() {
 
         <SecondaryButton
           iconLeft="download"
-          onClick={() => setIsExportMenuOpen(true)}
+          onClick={() => {
+            setHasOpenedExportMenu(true);
+            setIsExportMenuOpen(true);
+          }}
           className="text-sm min-h-11 px-4 font-semibold w-full sm:w-auto shrink-0"
         >
           Exportar
@@ -2136,16 +2146,18 @@ export default function DadosUnidadeClient() {
         </AppBottomSheet>
       )}
 
-      <AttentionMembersSheet
-        mode="nominal"
-        category={attentionCategory}
-        onChangeCategory={(cat) => setAttentionCategory(cat)}
-        onClose={() => setAttentionCategory(null)}
-        absentMembers={absent4PlusMembers}
-        dropMembers={dropMembers}
-        returnedMembers={returnedMembers}
-        onSelectMember={(member) => setSelectedMemberForProfile(member)}
-      />
+      {attentionCategory !== null && (
+        <AttentionMembersSheet
+          mode="nominal"
+          category={attentionCategory}
+          onChangeCategory={(cat) => setAttentionCategory(cat)}
+          onClose={() => setAttentionCategory(null)}
+          absentMembers={absent4PlusMembers}
+          dropMembers={dropMembers}
+          returnedMembers={returnedMembers}
+          onSelectMember={(member) => setSelectedMemberForProfile(member)}
+        />
+      )}
 
       {isRetentionSheetOpen && (
         <AppBottomSheet
@@ -2886,21 +2898,23 @@ export default function DadosUnidadeClient() {
         </AppBottomSheet>
       )}
 
-      <ExportUnitIndicatorsSheet
-        isOpen={isExportMenuOpen}
-        onClose={() => !isAnyExporting && setIsExportMenuOpen(false)}
-        periodLabel={exportPeriodLabel}
-        unitName={exportUnitName}
-        organizations={ORGANIZATION_OPTIONS}
-        isExportingExecutivePdf={isExportingExecutivePdf}
-        isExportingPdf={isExportingPdf}
-        isExportingExcel={isExportingExcel}
-        onExportExecutivePdf={handleExportExecutivePdf}
-        onExportUnitPdf={handleExportPdf}
-        onExportUnitExcel={handleExportExcel}
-        onExportOrgPdf={handleExportOrgPdf}
-        onExportOrgExcel={handleExportOrgExcel}
-      />
+      {(hasOpenedExportMenu || isExportMenuOpen) && (
+        <ExportUnitIndicatorsSheet
+          isOpen={isExportMenuOpen}
+          onClose={() => !isAnyExporting && setIsExportMenuOpen(false)}
+          periodLabel={exportPeriodLabel}
+          unitName={exportUnitName}
+          organizations={ORGANIZATION_OPTIONS}
+          isExportingExecutivePdf={isExportingExecutivePdf}
+          isExportingPdf={isExportingPdf}
+          isExportingExcel={isExportingExcel}
+          onExportExecutivePdf={handleExportExecutivePdf}
+          onExportUnitPdf={handleExportPdf}
+          onExportUnitExcel={handleExportExcel}
+          onExportOrgPdf={handleExportOrgPdf}
+          onExportOrgExcel={handleExportOrgExcel}
+        />
+      )}
 
       {selectedMemberForProfile && (
         <MemberProfileSheet
