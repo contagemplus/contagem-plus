@@ -689,7 +689,7 @@ export async function handleAcceptInvite(
 
       const { data: profile } = await admin
         .from('user_profiles')
-        .select('id, username, status')
+        .select('id, stake_id, unit_id, username, status')
         .eq('id', invite.profile_id)
         .maybeSingle();
 
@@ -715,6 +715,18 @@ export async function handleAcceptInvite(
           .from('user_invites')
           .update({ status: 'Utilizado', used_at: new Date().toISOString() })
           .eq('id', invite.id),
+        Promise.resolve(
+          admin.from('audit_logs').insert({
+            stake_id: profile.stake_id,
+            unit_id: profile.unit_id,
+            actor_user_id: profile.id,
+            action: 'INVITE_ACCEPTED',
+            entity_type: 'user_profile',
+            entity_id: profile.id,
+            // Nunca registrar e-mail, senha ou token no log de auditoria
+            metadata: { inviteId: invite.id, method: 'invite_token' },
+          })
+        ).catch(() => undefined),
       ]);
 
       if (profileUpdate.error || inviteUpdate.error) {

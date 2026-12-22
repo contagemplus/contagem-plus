@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
@@ -8,6 +10,7 @@ import { formatSafeErrorLog, redactSensitiveText } from '@/lib/server/safe-logge
 import {
   buildBackupPlan,
   validateRestoreTargetSafety,
+  verifyBackupIntegrity,
 } from '@/scripts/backup-restore-postgres.mjs';
 
 const ROOT = process.cwd();
@@ -104,5 +107,51 @@ describe('Etapa 03.06 — Infraestrutura, Logs Redigidos, Health Check e Backup 
     assert.equal(validDryRun.ok, true);
     assert.equal(validDryRun.apply, false);
     assert.equal(validDryRun.tool, 'pg_restore');
+  });
+
+  it('5. verifyBackupIntegrity valida SHA-256, detecta corrupcao e bloqueia backup vencido (> RPO 7 dias)', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bkp-verify-0306-'));
+    const dumpPath = path.join(tmpDir, 'synthetic.dump');
+    const manifestPath = `${dumpPath}.sha256.json`;
+    const nowMs = Date.parse('2026-12-22T15:00:00.000Z');
+
+    try {
+      const payload = Buffer.from('synthetic-pg-dump-content', 'utf8');
+      const sha256 = crypto.createHash('sha256').update(payload).digest('hex');
+      fs.writeFileSync(dumpPath, payload);
+      fs.writeFileSync(
+        manifestPath,
+        JSON.stringify({
+          createdAt: new Date(nowMs - 2 * 86_400_000).toISOString(),
+          file: 'synthetic.dump',
+          sizeBytes: payload.length,
+          sha256,
+        }),
+        'utf8'
+      );
+
+      const okRes = verifyBackupIntegrity({ file: dumpPath, maxAgeDays: 7, nowMs });
+      assert.equal(okRes.ok, true);
+      assert.equal(okRes.stale, false);
+
+      // Violação de RPO (> 7 dias)
+      const staleRes = verifyBackupIntegrity({ file: dumpPath, maxAgeDays: 1, nowMs });
+      assert.equal(staleRes.ok, false);
+      assert.equal(staleRes.stale, true);
+
+      // Arquivo adulterado/corrompido
+      fs.writeFileSync(dumpPath, Buffer.from('corrupted-dump', 'utf8'));
+      const badShaRes = verifyBackupIntegrity({ file: dumpPath, maxAgeDays: 7, nowMs });
+      assert.equal(badShaRes.ok, false);
+      assert.match(String(badShaRes.error), /SHA-256/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('6. auth-handlers registra INVITE_ACCEPTED em audit_logs sem expor senha ou token', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'lib', 'server', 'auth-handlers.ts'), 'utf8');
+    assert.match(src, /action:\s*'INVITE_ACCEPTED'/);
+    assert.match(src, /metadata:\s*\{\s*inviteId:\s*invite\.id,\s*method:\s*'invite_token'\s*\}/);
   });
 });

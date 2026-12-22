@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import React, { use, useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -553,10 +554,12 @@ export default function ConferenceConfirmationsPage({
                   style={{ borderTopColor: normalizeHexColor(form.themeColor) }}
                 >
                   {form.headerImageUrl && (
-                    <div className="w-full aspect-[3/1] rounded-xl overflow-hidden border border-outline-variant/30 bg-surface-container-low">
-                      <img
+                    <div className="relative w-full aspect-[3/1] rounded-xl overflow-hidden border border-outline-variant/30 bg-surface-container-low">
+                      <Image
                         src={form.headerImageUrl}
                         alt={`Imagem de topo de ${form.title}`}
+                        fill
+                        unoptimized
                         className={
                           form.headerImageFit === 'contain'
                             ? 'w-full h-full object-contain'
