@@ -706,15 +706,24 @@ export async function handleAcceptInvite(
         return { ok: false as const, status: 400, error: 'Não foi possível ativar as credenciais.' };
       }
 
-      await admin
-        .from('user_profiles')
-        .update({ email: params.email, status: 'active' })
-        .eq('id', profile.id);
+      const [profileUpdate, inviteUpdate] = await Promise.all([
+        admin
+          .from('user_profiles')
+          .update({ email: params.email, status: 'active' })
+          .eq('id', profile.id),
+        admin
+          .from('user_invites')
+          .update({ status: 'Utilizado', used_at: new Date().toISOString() })
+          .eq('id', invite.id),
+      ]);
 
-      await admin
-        .from('user_invites')
-        .update({ status: 'Utilizado', used_at: new Date().toISOString() })
-        .eq('id', invite.id);
+      if (profileUpdate.error || inviteUpdate.error) {
+        return {
+          ok: false as const,
+          status: 500,
+          error: 'Não foi possível concluir a ativação da conta.',
+        };
+      }
 
       return { ok: true as const, username: profile.username };
     });

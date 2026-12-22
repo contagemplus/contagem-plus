@@ -56,11 +56,22 @@ export interface SaveSessionAtomicResult {
 }
 
 import type {
+  AttendanceRecord,
   AttendanceSession,
   Member,
   SacramentalMeetingRecord,
   Unit,
 } from '@/lib/types';
+
+export interface ListPageOptions {
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListAttendanceSessionsOptions extends ListPageOptions {
+  fromDate?: string;
+  toDate?: string;
+}
 
 export interface UnitsRepository {
   listByStake(stakeId: string): Promise<Unit[]>;
@@ -78,17 +89,21 @@ export interface CreateMemberWithHistoryInput {
 }
 
 export interface MembersRepository {
-  listByUnit(unitId: string): Promise<Member[]>;
+  listByUnit(unitId: string, options?: ListPageOptions): Promise<Member[]>;
   createWithHistory(input: CreateMemberWithHistoryInput): Promise<string>;
 }
 
 export interface AttendanceRepository {
-  listSessionsByUnit(unitId: string): Promise<AttendanceSession[]>;
+  listSessionsByUnit(
+    unitId: string,
+    options?: ListAttendanceSessionsOptions
+  ): Promise<AttendanceSession[]>;
+  listRecordsBySessionIds(sessionIds: string[]): Promise<Record<string, AttendanceRecord[]>>;
   saveSessionAtomic(input: SaveSessionAtomicInput): Promise<SaveSessionAtomicResult>;
 }
 
 export interface SacramentalMinutesRepository {
-  listByUnit(unitId: string): Promise<SacramentalMeetingRecord[]>;
+  listByUnit(unitId: string, options?: ListPageOptions): Promise<SacramentalMeetingRecord[]>;
 }
 
 export interface DataRepositories {

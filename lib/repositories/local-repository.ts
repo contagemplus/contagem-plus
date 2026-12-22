@@ -1,6 +1,7 @@
 import { db } from '@/lib/storage';
 import { SacramentalMinutesService } from '@/lib/services/sacramental-minutes';
 import type {
+  AttendanceRecord,
   AttendanceSession,
   Member,
   SacramentalMeetingRecord,
@@ -9,9 +10,27 @@ import type {
 import {
   RepositoryError,
   type DataRepositories,
+  type ListAttendanceSessionsOptions,
+  type ListPageOptions,
   type SaveSessionAtomicInput,
   type SaveSessionAtomicResult,
 } from './types';
+
+function applyLocalPage<T>(items: T[], options?: ListPageOptions): T[] {
+  if (!options) return items;
+  const offset =
+    Number.isFinite(options.offset) && (options.offset ?? 0) >= 0
+      ? Math.floor(options.offset ?? 0)
+      : 0;
+  if (options.limit === undefined) {
+    return offset > 0 ? items.slice(offset) : items;
+  }
+  const limit =
+    Number.isFinite(options.limit) && options.limit >= 1
+      ? Math.min(Math.floor(options.limit), 1000)
+      : 500;
+  return items.slice(offset, offset + limit);
+}
 
 export function createLocalRepositories(): DataRepositories {
   return {
@@ -27,8 +46,8 @@ export function createLocalRepositories(): DataRepositories {
     },
 
     members: {
-      async listByUnit(unitId: string): Promise<Member[]> {
-        return db.getMembers(unitId);
+      async listByUnit(unitId: string, options?: ListPageOptions): Promise<Member[]> {
+        return applyLocalPage(db.getMembers(unitId), options);
       },
       async createWithHistory(input): Promise<string> {
         const now = new Date().toISOString();
@@ -60,8 +79,34 @@ export function createLocalRepositories(): DataRepositories {
     },
 
     attendance: {
-      async listSessionsByUnit(unitId: string): Promise<AttendanceSession[]> {
-        return db.getAllSessionsForUnit(unitId);
+      async listSessionsByUnit(
+        unitId: string,
+        options?: ListAttendanceSessionsOptions
+      ): Promise<AttendanceSession[]> {
+        let sessions = db.getAllSessionsForUnit(unitId);
+        if (options?.fromDate) {
+          sessions = sessions.filter((s) => s.sessionDate >= options.fromDate!);
+        }
+        if (options?.toDate) {
+          sessions = sessions.filter((s) => s.sessionDate <= options.toDate!);
+        }
+        return applyLocalPage(sessions, options);
+      },
+      async listRecordsBySessionIds(
+        sessionIds: string[]
+      ): Promise<Record<string, AttendanceRecord[]>> {
+        const uniqueIds = Array.from(
+          new Set(
+            sessionIds
+              .map((id) => (typeof id === 'string' ? id.trim() : ''))
+              .filter(Boolean)
+          )
+        );
+        const grouped: Record<string, AttendanceRecord[]> = {};
+        for (const id of uniqueIds) {
+          grouped[id] = db.getRecordsForSession(id);
+        }
+        return grouped;
       },
       async saveSessionAtomic(input: SaveSessionAtomicInput): Promise<SaveSessionAtomicResult> {
         const now = new Date().toISOString();
@@ -119,8 +164,11 @@ export function createLocalRepositories(): DataRepositories {
     },
 
     sacramentalMinutes: {
-      async listByUnit(unitId: string): Promise<SacramentalMeetingRecord[]> {
-        return SacramentalMinutesService.getAll(unitId);
+      async listByUnit(
+        unitId: string,
+        options?: ListPageOptions
+      ): Promise<SacramentalMeetingRecord[]> {
+        return applyLocalPage(SacramentalMinutesService.getAll(unitId), options);
       },
     },
   };

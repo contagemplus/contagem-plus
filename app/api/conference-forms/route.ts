@@ -40,6 +40,20 @@ export async function GET(request: NextRequest) {
     const allowedResponses = sessionStakeId
       ? data.responses.filter((r) => !r.stakeId || r.stakeId === sessionStakeId)
       : data.responses;
+    const rawLimit = request.nextUrl.searchParams.get('limit');
+    const rawOffset = request.nextUrl.searchParams.get('offset');
+    const totalResponses = allowedResponses.length;
+    let pagedResponses = allowedResponses;
+
+    if (rawLimit !== null || rawOffset !== null) {
+      const parsedOffset = rawOffset !== null ? Number.parseInt(rawOffset, 10) : 0;
+      const parsedLimit = rawLimit !== null ? Number.parseInt(rawLimit, 10) : 500;
+      const safeOffset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+      const safeLimit =
+        Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(parsedLimit, 500) : 500;
+      pagedResponses = allowedResponses.slice(safeOffset, safeOffset + safeLimit);
+    }
+
     // Nunca retorna o índice completo de membros ao sincronizar com o painel
     const sanitizedForms = allowedForms.map(({ unitDirectorySnapshot: _omit, ...rest }) => {
       void _omit;
@@ -48,7 +62,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         forms: sanitizedForms,
-        responses: allowedResponses,
+        responses: pagedResponses,
+        totalResponses,
       },
       { headers: NO_STORE_HEADERS }
     );

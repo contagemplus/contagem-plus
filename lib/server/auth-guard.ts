@@ -320,19 +320,32 @@ export type ResolveSessionResult =
   | { ok: true; session: VerifiedServerSession }
   | { ok: false; status: 401 | 403; error: string };
 
-async function loadDefaultSupabaseSession(): Promise<
-  Awaited<ReturnType<NonNullable<AuthGuardDeps['getSupabaseSession']>>>
-> {
-  const supabase = await createSupabaseServerClient();
+export async function loadSupabaseSessionWithClient(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>
+): Promise<Awaited<ReturnType<NonNullable<AuthGuardDeps['getSupabaseSession']>>>> {
   const { data: userData, error: userErr } = await supabase.auth.getUser();
   if (userErr || !userData?.user) {
     return null;
   }
 
   const user = userData.user;
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel().catch(() => ({
-    data: null,
-  }));
+  // Executa AAL, perfil e delegacoes em paralelo (reduz de 4 para 2 RTTs por requisicao)
+  const [aalResult, profileResult, delegationsResult] = await Promise.all([
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel().catch(() => ({ data: null })),
+    supabase
+      .from('user_profiles')
+      .select(
+        'stake_id, unit_id, username, email, role, access_mode, unit_access_scope, unit_full_access, permissions_override, status'
+      )
+      .eq('id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('user_unit_delegations')
+      .select('unit_id, stake_id')
+      .eq('user_id', user.id),
+  ]);
+
+  const aalData = aalResult?.data ?? null;
   const aal =
     aalData?.currentLevel === 'aal2'
       ? 'aal2'
@@ -340,14 +353,7 @@ async function loadDefaultSupabaseSession(): Promise<
         ? 'aal1'
         : null;
 
-  const { data: profile, error: profErr } = await supabase
-    .from('user_profiles')
-    .select(
-      'stake_id, unit_id, username, email, role, access_mode, unit_access_scope, unit_full_access, permissions_override, status'
-    )
-    .eq('id', user.id)
-    .maybeSingle();
-
+  const { data: profile, error: profErr } = profileResult;
   if (profErr || !profile) {
     return {
       userId: user.id,
@@ -358,11 +364,10 @@ async function loadDefaultSupabaseSession(): Promise<
     };
   }
 
-  const { data: delegations } = await supabase
-    .from('user_unit_delegations')
-    .select('unit_id')
-    .eq('user_id', user.id)
-    .eq('stake_id', profile.stake_id);
+  const delegations = delegationsResult?.data || [];
+  const delegatedUnitIds = delegations
+    .filter((d) => String(d.stake_id) === String(profile.stake_id))
+    .map((d) => String(d.unit_id));
 
   return {
     userId: user.id,
@@ -371,8 +376,15 @@ async function loadDefaultSupabaseSession(): Promise<
     profile: profile as NonNullable<
       Awaited<ReturnType<NonNullable<AuthGuardDeps['getSupabaseSession']>>>
     >['profile'],
-    delegatedUnitIds: (delegations || []).map((d) => String(d.unit_id)),
+    delegatedUnitIds,
   };
+}
+
+async function loadDefaultSupabaseSession(): Promise<
+  Awaited<ReturnType<NonNullable<AuthGuardDeps['getSupabaseSession']>>>
+> {
+  const supabase = await createSupabaseServerClient();
+  return loadSupabaseSessionWithClient(supabase);
 }
 
 export async function resolveServerSession(
