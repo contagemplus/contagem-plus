@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { db } from '@/lib/storage';
 import { setMemoryStakeUser } from '@/lib/services/access-switching';
+import { evaluateSafeLogoutCleanup } from '@/lib/sync/outbox-store';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 
 interface AuthContextType {
@@ -128,6 +129,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    const currentUserId = user?.id;
+    let preservedPendingCount = 0;
+    if (typeof window !== 'undefined' && currentUserId) {
+      try {
+        const cleanup = evaluateSafeLogoutCleanup(currentUserId);
+        preservedPendingCount = cleanup.preservedPendingCount;
+      } catch {
+        // Nunca bloquear logout em caso de erro de leitura do storage
+      }
+    }
+
     setUser(null);
     setMemoryStakeUser(null);
     if (typeof window !== 'undefined') {
@@ -141,6 +153,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch {
           // Limpeza best-effort de shell ao sair
         }
+      }
+      if (preservedPendingCount > 0) {
+        void import('@/components/design-system/Toast').then(({ toast }) => {
+          toast.warning(
+            `${preservedPendingCount} alteração(ões) pendente(s) preservada(s) com segurança neste dispositivo. Entre novamente com esta conta para sincronizar.`,
+            { duration: 6000 }
+          );
+        });
       }
       void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
       void fetch('/api/conference-forms/session', { method: 'DELETE' }).catch(() => {});

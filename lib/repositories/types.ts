@@ -66,17 +66,19 @@ export interface UnitsRepository {
   getById(unitId: string): Promise<Unit | null>;
 }
 
+export interface CreateMemberWithHistoryInput {
+  stakeId: string;
+  unitId: string;
+  fullName: string;
+  gender: 'M' | 'F';
+  startDate: string;
+  memberStatus?: 'amigo_da_igreja' | 'novo_membro' | 'membro';
+  legacyId?: string;
+}
+
 export interface MembersRepository {
   listByUnit(unitId: string): Promise<Member[]>;
-  createWithHistory(input: {
-    stakeId: string;
-    unitId: string;
-    fullName: string;
-    gender: 'M' | 'F';
-    startDate: string;
-    memberStatus?: 'amigo_da_igreja' | 'novo_membro' | 'membro';
-    legacyId?: string;
-  }): Promise<string>;
+  createWithHistory(input: CreateMemberWithHistoryInput): Promise<string>;
 }
 
 export interface AttendanceRepository {
