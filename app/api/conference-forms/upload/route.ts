@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isCrossSiteRequest } from '@/lib/server/auth-guard';
+import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
+import { isContentLengthExceeded } from '@/lib/server/request-limits';
 import {
-  checkRateLimit,
-  detectImageMimeFromBuffer,
+  MAX_IMAGE_UPLOAD_BYTES,
   getClientIp,
+  inspectAndValidateImageBuffer,
   verifyAdminSessionCookie,
 } from '@/lib/server/conference-forms-security';
 import { saveUploadedImage } from '@/lib/server/conference-forms-store';
 
-const MAX_UPLOAD_BYTES = 1.5 * 1024 * 1024;
+const MAX_UPLOAD_REQUEST_BYTES = Math.ceil(MAX_IMAGE_UPLOAD_BYTES * 1.45);
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
 
 export async function POST(request: NextRequest) {
@@ -16,8 +18,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Origem não autorizada.' }, { status: 403, headers: NO_STORE_HEADERS });
   }
 
+  if (isContentLengthExceeded(request, MAX_UPLOAD_REQUEST_BYTES)) {
+    return NextResponse.json(
+      { error: 'Requisição muito grande. O limite máximo da imagem é 1,5 MB.' },
+      { status: 413, headers: NO_STORE_HEADERS }
+    );
+  }
+
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`cf-upload:${ip}`, 20, 10 * 60 * 1000);
+  const limit = await checkDistributedRateLimit(`cf-upload:${ip}`, 20, 10 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Muitos uploads em sequência. Aguarde alguns minutos.' },
@@ -46,10 +55,10 @@ export async function POST(request: NextRequest) {
           { status: 400, headers: NO_STORE_HEADERS }
         );
       }
-      if (file.size > MAX_UPLOAD_BYTES) {
+      if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
         return NextResponse.json(
           { error: 'Imagem muito grande. O limite máximo é 1,5 MB.' },
-          { status: 400, headers: NO_STORE_HEADERS }
+          { status: 413, headers: NO_STORE_HEADERS }
         );
       }
       const ab = await file.arrayBuffer();
@@ -57,10 +66,10 @@ export async function POST(request: NextRequest) {
     } else {
       const body = (await request.json()) as { dataUrl?: string };
       const dataUrl = body?.dataUrl || '';
-      if (typeof dataUrl !== 'string' || dataUrl.length > Math.ceil(MAX_UPLOAD_BYTES * 1.4)) {
+      if (typeof dataUrl !== 'string' || dataUrl.length > MAX_UPLOAD_REQUEST_BYTES) {
         return NextResponse.json(
           { error: 'Tamanho de imagem inválido (máximo 1,5 MB).' },
-          { status: 400, headers: NO_STORE_HEADERS }
+          { status: 413, headers: NO_STORE_HEADERS }
         );
       }
       const match = /^data:image\/(?:jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
@@ -73,26 +82,25 @@ export async function POST(request: NextRequest) {
       buffer = Buffer.from(match[1], 'base64');
     }
 
-    if (!buffer || buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+    const inspected = inspectAndValidateImageBuffer(buffer);
+    if (!inspected.ok) {
+      const status = inspected.code === 'IMAGE_TOO_LARGE' ? 413 : 400;
       return NextResponse.json(
-        { error: 'Tamanho de imagem inválido (máximo 1,5 MB).' },
-        { status: 400, headers: NO_STORE_HEADERS }
+        { error: inspected.error, code: inspected.code },
+        { status, headers: NO_STORE_HEADERS }
       );
     }
 
-    const detected = detectImageMimeFromBuffer(buffer);
-    if (!detected) {
-      return NextResponse.json(
-        { error: 'Arquivo inválido. Apenas imagens JPG, PNG ou WebP são aceitas.' },
-        { status: 400, headers: NO_STORE_HEADERS }
-      );
-    }
-
-    const filename = await saveUploadedImage(buffer, detected.ext);
+    const filename = await saveUploadedImage(buffer, inspected.ext, {
+      stakeId: auth.payload?.stakeId,
+      mime: inspected.mime,
+    });
     return NextResponse.json(
       {
         ok: true,
         url: `/api/conference-forms/image/${encodeURIComponent(filename)}`,
+        width: inspected.width,
+        height: inspected.height,
       },
       { headers: NO_STORE_HEADERS }
     );

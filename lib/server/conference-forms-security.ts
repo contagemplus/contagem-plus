@@ -211,6 +211,10 @@ export function resetRateLimitsForTests(): void {
 // Validação de imagens por magic bytes (bloqueia SVG / scripts disfarçados)
 // =========================================================================
 
+export const MAX_IMAGE_UPLOAD_BYTES = 1.5 * 1024 * 1024;
+export const MAX_IMAGE_DIMENSION = 4096;
+export const MAX_IMAGE_PIXELS = 12_000_000;
+
 export function detectImageMimeFromBuffer(
   buf: Buffer
 ): { mime: string; ext: 'jpg' | 'png' | 'webp' } | null {
@@ -244,6 +248,159 @@ export function detectImageMimeFromBuffer(
   }
 
   return null;
+}
+
+function parsePngDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24) return null;
+  if (buf.subarray(12, 16).toString('ascii') !== 'IHDR') return null;
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  if (width <= 0 || height <= 0) return null;
+  return { width, height };
+}
+
+function parseJpegDimensions(buf: Buffer): { width: number; height: number } | null {
+  let offset = 2;
+  while (offset + 4 < buf.length) {
+    if (buf[offset] !== 0xff) return null;
+    const marker = buf[offset + 1];
+    offset += 2;
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xd9 || marker === 0xda) return null;
+    if (offset + 2 > buf.length) return null;
+    const segmentLength = buf.readUInt16BE(offset);
+    if (segmentLength < 2 || offset + segmentLength > buf.length) return null;
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      if (offset + 7 > buf.length) return null;
+      const height = buf.readUInt16BE(offset + 3);
+      const width = buf.readUInt16BE(offset + 5);
+      if (width <= 0 || height <= 0) return null;
+      return { width, height };
+    }
+    offset += segmentLength;
+  }
+  return null;
+}
+
+function parseWebpDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 30) return null;
+  const chunkType = buf.subarray(12, 16).toString('ascii');
+  if (chunkType === 'VP8X') {
+    const width = 1 + buf.readUIntLE(24, 3);
+    const height = 1 + buf.readUIntLE(27, 3);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (chunkType === 'VP8L') {
+    const bits = buf.readUInt32LE(21);
+    const width = (bits & 0x3fff) + 1;
+    const height = ((bits >> 14) & 0x3fff) + 1;
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (chunkType === 'VP8 ') {
+    if (buf[23] !== 0x9d || buf[24] !== 0x01 || buf[25] !== 0x2a) return null;
+    const width = buf.readUInt16LE(26) & 0x3fff;
+    const height = buf.readUInt16LE(28) & 0x3fff;
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  return null;
+}
+
+function hasUnsafeEmbeddedMarkup(buf: Buffer): boolean {
+  const sample = buf.toString('latin1').toLowerCase();
+  const unsafeScheme = ['java', 'script:'].join('');
+  return (
+    sample.includes('<svg') ||
+    sample.includes('<script') ||
+    sample.includes('<!doctype html') ||
+    sample.includes(unsafeScheme)
+  );
+}
+
+export function inspectAndValidateImageBuffer(
+  buf: Buffer
+):
+  | { ok: true; mime: string; ext: 'jpg' | 'png' | 'webp'; width: number; height: number }
+  | { ok: false; code: string; error: string } {
+  if (!buf || buf.length < 12) {
+    return {
+      ok: false,
+      code: 'IMAGE_INVALID',
+      error: 'Arquivo inválido ou corrompido.',
+    };
+  }
+
+  if (buf.length > MAX_IMAGE_UPLOAD_BYTES) {
+    return {
+      ok: false,
+      code: 'IMAGE_TOO_LARGE',
+      error: 'Imagem muito grande. O limite máximo é 1,5 MB.',
+    };
+  }
+
+  // Rejeita explicitamente arquivos compactados e PDFs
+  if (
+    (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) ||
+    (buf[0] === 0x1f && buf[1] === 0x8b) ||
+    buf.subarray(0, 4).toString('ascii') === '%PDF'
+  ) {
+    return {
+      ok: false,
+      code: 'IMAGE_ARCHIVE_REJECTED',
+      error: 'Arquivos compactados ou documentos não são permitidos.',
+    };
+  }
+
+  const detected = detectImageMimeFromBuffer(buf);
+  if (!detected) {
+    return {
+      ok: false,
+      code: 'IMAGE_UNSUPPORTED_FORMAT',
+      error: 'Arquivo inválido. Apenas imagens JPG, PNG ou WebP são aceitas.',
+    };
+  }
+
+  const dims =
+    detected.ext === 'png'
+      ? parsePngDimensions(buf)
+      : detected.ext === 'jpg'
+        ? parseJpegDimensions(buf)
+        : parseWebpDimensions(buf);
+
+  if (!dims) {
+    return {
+      ok: false,
+      code: 'IMAGE_INVALID_HEADER',
+      error: 'Não foi possível validar as dimensões reais da imagem.',
+    };
+  }
+
+  if (
+    dims.width > MAX_IMAGE_DIMENSION ||
+    dims.height > MAX_IMAGE_DIMENSION ||
+    dims.width * dims.height > MAX_IMAGE_PIXELS
+  ) {
+    return {
+      ok: false,
+      code: 'IMAGE_DIMENSIONS_EXCEEDED',
+      error: `Dimensões excedem o limite seguro (${MAX_IMAGE_DIMENSION}×${MAX_IMAGE_DIMENSION}px ou 12 MP).`,
+    };
+  }
+
+  if (hasUnsafeEmbeddedMarkup(buf)) {
+    return {
+      ok: false,
+      code: 'IMAGE_UNSAFE_EMBEDDED_CONTENT',
+      error: 'Conteúdo potencialmente inseguro detectado no arquivo.',
+    };
+  }
+
+  return {
+    ok: true,
+    mime: detected.mime,
+    ext: detected.ext,
+    width: dims.width,
+    height: dims.height,
+  };
 }
 
 export function isValidUploadedImageFilename(filename: string): boolean {

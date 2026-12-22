@@ -1,4 +1,7 @@
 import { ImageResponse } from 'next/og';
+import { NextResponse } from 'next/server';
+import { getClientIp } from '@/lib/server/conference-forms-security';
+import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
 import { getServerFormByToken } from '@/lib/server/conference-forms-store';
 import { getEffectiveConferenceFormStatus } from '@/lib/services/conference-confirmation-forms';
 import { buildConferenceThemeCssVars } from '@/lib/services/conference-form-theme';
@@ -12,10 +15,23 @@ function formatShortDate(dateIso: string): string {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
+  if (!token || token.length > 128) {
+    return NextResponse.json({ error: 'Token inválido.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  const ip = getClientIp(request as unknown as Parameters<typeof getClientIp>[0]);
+  const limit = await checkDistributedRateLimit(`cf-og:${ip}`, 30, 5 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Muitas solicitações de prévia em sequência.' },
+      { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(limit.retryAfterSec) } }
+    );
+  }
+
   const form = await getServerFormByToken(token).catch(() => null);
 
   const stakeName = form?.stakeName || 'Conferência da Estaca';
@@ -170,6 +186,9 @@ export async function GET(
     {
       width: 1200,
       height: 630,
+      headers: {
+        'Cache-Control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
+      },
     }
   );
 }

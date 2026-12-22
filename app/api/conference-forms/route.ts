@@ -1,15 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isCrossSiteRequest } from '@/lib/server/auth-guard';
+import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
+import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import {
   deleteServerForm,
   deleteServerResponse,
   listServerFormsAndResponsesByConference,
   upsertServerForm,
 } from '@/lib/server/conference-forms-store';
-import { verifyAdminSessionCookie } from '@/lib/server/conference-forms-security';
+import { getClientIp, verifyAdminSessionCookie } from '@/lib/server/conference-forms-security';
 import type { ConferenceConfirmationForm } from '@/lib/types';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
+const MAX_FORM_BODY_BYTES = 512 * 1024;
+const MAX_FORM_FIELDS = 40;
+const MAX_FORM_SESSIONS = 20;
+const MAX_FORM_DIRECTORY_UNITS = 50;
 
 export async function GET(request: NextRequest) {
   const auth = verifyAdminSessionCookie(request);
@@ -65,13 +71,42 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Não autorizado.' }, { status: 401, headers: NO_STORE_HEADERS });
   }
 
+  const ip = getClientIp(request);
+  const limit = await checkDistributedRateLimit(`cf-admin-write:${ip}`, 40, 5 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Muitas alterações em sequência. Aguarde alguns minutos.' },
+      { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSec) } }
+    );
+  }
+
   try {
-    const body = (await request.json()) as { form?: ConferenceConfirmationForm };
-    const form = body?.form;
+    const parsedBody = await readBoundedJsonBody<{ form?: ConferenceConfirmationForm }>(
+      request,
+      MAX_FORM_BODY_BYTES
+    );
+    if (!parsedBody.ok) {
+      return NextResponse.json(
+        { error: parsedBody.error },
+        { status: parsedBody.status, headers: NO_STORE_HEADERS }
+      );
+    }
+    const form = parsedBody.data?.form;
 
     if (!form?.id || !form?.token || !form?.conferenceId || !form?.title) {
       return NextResponse.json(
         { error: 'Dados do formulário incompletos.' },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    if (
+      (Array.isArray(form.fields) && form.fields.length > MAX_FORM_FIELDS) ||
+      (Array.isArray(form.sessionsSnapshot) && form.sessionsSnapshot.length > MAX_FORM_SESSIONS) ||
+      (Array.isArray(form.unitDirectorySnapshot) && form.unitDirectorySnapshot.length > MAX_FORM_DIRECTORY_UNITS)
+    ) {
+      return NextResponse.json(
+        { error: 'Limites estruturais do formulário excedidos.' },
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
@@ -117,6 +152,15 @@ export async function DELETE(request: NextRequest) {
   const auth = verifyAdminSessionCookie(request, { requireManage: true });
   if (!auth.ok) {
     return NextResponse.json({ error: 'Não autorizado.' }, { status: 401, headers: NO_STORE_HEADERS });
+  }
+
+  const ip = getClientIp(request);
+  const limit = await checkDistributedRateLimit(`cf-admin-del:${ip}`, 40, 5 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Muitas exclusões em sequência. Aguarde alguns minutos.' },
+      { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSec) } }
+    );
   }
 
   const formId = request.nextUrl.searchParams.get('formId');
