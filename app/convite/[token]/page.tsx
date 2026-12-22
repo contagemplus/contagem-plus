@@ -18,6 +18,7 @@ import { LoginHeroPanel } from '@/components/auth/LoginHeroPanel';
 import { useMobileKeyboardScroll } from '@/lib/hooks/useMobileKeyboardScroll';
 import { db } from '@/lib/storage';
 import { activateAccount, getInviteByToken } from '@/lib/services/account-management';
+import { validatePasswordStrength } from '@/lib/security/password-policy';
 import { UserAccount, UserInvite } from '@/lib/types';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -148,8 +149,12 @@ export default function AtivacaoContaPage() {
       return;
     }
 
-    if (trimmedPassword.length < 6) {
-      failValidation('password', 'A senha deve conter no mínimo 6 caracteres.');
+    const pwdCheck = validatePasswordStrength(trimmedPassword, {
+      email: trimmedEmail,
+      username: inviteData?.account.username ?? null,
+    });
+    if (!pwdCheck.ok) {
+      failValidation('password', pwdCheck.error);
       return;
     }
 
