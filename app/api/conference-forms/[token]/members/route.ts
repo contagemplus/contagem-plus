@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/server/conference-forms-security';
+import { logServerError } from '@/lib/server/safe-logger';
 import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
 import {
   getServerFormByToken,
@@ -56,7 +57,7 @@ export async function GET(
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    console.error('Erro na busca pública de membros:', err);
+    logServerError('conference-forms.public-members-search', err);
     return NextResponse.json({ members: [] }, { status: 500 });
   }
 }

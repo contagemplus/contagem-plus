@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import {
   Input,
   MaterialSymbol,
@@ -27,6 +27,7 @@ type InvalidField = 'email' | 'password' | 'confirmPassword' | null;
 
 export default function AtivacaoContaPage() {
   const params = useParams();
+  const router = useRouter();
   const token = typeof params.token === 'string' ? params.token : '';
   const { logout } = useAuth();
 
@@ -192,9 +193,7 @@ export default function AtivacaoContaPage() {
 
   const handleGoToLogin = () => {
     logout();
-    if (typeof window !== 'undefined') {
-      window.location.assign('/login');
-    }
+    router.push('/login');
   };
 
   const stepKey = isLoading

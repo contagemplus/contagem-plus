@@ -9,6 +9,7 @@ import {
   upsertServerForm,
 } from '@/lib/server/conference-forms-store';
 import { getClientIp, verifyAdminSessionCookie } from '@/lib/server/conference-forms-security';
+import { logServerError } from '@/lib/server/safe-logger';
 import type { ConferenceConfirmationForm } from '@/lib/types';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
@@ -68,7 +69,7 @@ export async function GET(request: NextRequest) {
       { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
-    console.error('Erro ao listar formulários de conferência:', err);
+    logServerError('conference-forms.list', err);
     return NextResponse.json(
       { error: 'Não foi possível carregar os formulários.' },
       { status: 500, headers: NO_STORE_HEADERS }
@@ -151,7 +152,7 @@ export async function POST(request: NextRequest) {
         { status: 403, headers: NO_STORE_HEADERS }
       );
     }
-    console.error('Erro ao salvar formulário de conferência:', err);
+    logServerError('conference-forms.upsert', err);
     return NextResponse.json(
       { error: 'Não foi possível salvar o formulário.' },
       { status: 500, headers: NO_STORE_HEADERS }
@@ -208,7 +209,7 @@ export async function DELETE(request: NextRequest) {
       { status: 400, headers: NO_STORE_HEADERS }
     );
   } catch (err) {
-    console.error('Erro ao remover registro de formulário:', err);
+    logServerError('conference-forms.delete', err);
     return NextResponse.json(
       { error: 'Não foi possível remover o registro.' },
       { status: 500, headers: NO_STORE_HEADERS }
