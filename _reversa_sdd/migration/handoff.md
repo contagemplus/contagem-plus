@@ -1,0 +1,48 @@
+---
+schemaVersion: 1
+generatedAt: "2026-12-21T22:50:00-03:00"
+reversa:
+  version: "1.3.6"
+kind: handoff
+producedBy: orchestrator
+---
+
+# Handoff — Plano de Migração Contagem+ (`02.01` → `02.02`–`02.08`)
+
+## ⚠️ Leitura obrigatória primeiro
+
+1. [`paradigm_decision.md`](paradigm_decision.md) — evolução incremental in-place com repositórios assíncronos + RLS.
+2. [`topology_decision.md`](topology_decision.md) — topologia **`preservar`** (aditiva).
+3. [`screen_modernization_decision.md`](screen_modernization_decision.md) — telas em modo **`literal`** (MD3 light-first intacto).
+
+## Artefatos produzidos em `02.01`
+
+| Artefato | Responsável | Status |
+| --- | --- | --- |
+| `migration_brief.md` | orchestrator | criado |
+| `paradigm_decision.md` | paradigm_advisor | criado |
+| `topology_decision.md` | designer (Fase 1) | criado |
+| `screen_modernization_decision.md` | screen_translator (Fase 1) | criado |
+| `target_data_model.md` | designer (Fase 2) | criado |
+| `target_architecture.md` | designer (Fase 2) | criado |
+| `data_migration_plan.md` | designer (Fase 2) | criado |
+| `parity_specs.md` | inspector | criado |
+| `ambiguity_log.md` | orchestrator | **6 decisões pendentes (`DEC-01`..`DEC-06`)** |
+| `.state.json` | orchestrator | `awaiting_user_approval` |
+| `handoff.md` | orchestrator | criado |
+
+## Bloqueadores antes de iniciar implementação na nuvem (`02.03`–`02.05`)
+
+- **`DEC-01`..`DEC-06`** em [`ambiguity_log.md`](ambiguity_log.md) aguardando confirmação explícita do usuário.
+- **`00.02`** (backup manual do `LocalStorage` real pelo usuário) obrigatório antes da migração real de dados em `02.05`.
+- Autorização explícita do usuário para criar recursos externos (repositório GitHub privado, projetos Supabase Staging/Prod e projeto Vercel).
+
+## Sequência de execução da Fase `02-Migracao`
+
+1. **`02.02` — GitHub privado e integração contínua:** criar repositório privado, publicar commit estável revisado (após autorização) e configurar GitHub Actions (`npm ci`, `tsc`, `lint`, `test:reference`, `test:logic`, `build`, `Gitleaks`, `Opengrep`).
+2. **`02.03` — Supabase — esquema, RLS e dados:** implementar migrations SQL de `target_data_model.md`, funções `SECURITY DEFINER`, `ENABLE/FORCE RLS` e testes positivos/negativos da matriz de `parity_specs.md`.
+3. **`02.04` — Autenticação e autorização:** integrar Supabase Auth SSR, substituir `auth_user`/`hashPassword`/`cf_admin_session` client-trusted, proteger `/api/notifications/push/subscribe` e adicionar opção "permanecer conectado" no `/login`.
+4. **`02.05` — Persistência e migração de registros:** criar `lib/repositories/`, importador idempotente baseado em `legacy_id` + backup v2, reconciliação automática e migração de `.data/`.
+5. **`02.06` — Sincronização offline e concorrência:** implementar fila `outbox` com `idempotency_key` e resolução de conflitos (`409 Conflict`).
+6. **`02.07` — Integridade transacional, concorrência e idempotência:** RPCs transacionais (chamada + consumo de token retroativo, reorganização de unidades, importação de backup) e testes de concorrência.
+7. **`02.08` — Vercel Preview e configuração segura:** ambiente Preview com dados 100% sintéticos, `rate_limit_buckets`, revisão de CSP/headers e testes E2E integrados.
