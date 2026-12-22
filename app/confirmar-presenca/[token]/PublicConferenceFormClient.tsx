@@ -410,6 +410,8 @@ function PersonEntrySection({
                 <img
                   src={field.imageUrl}
                   alt={field.label}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full max-h-64 object-contain"
                 />
               </div>
@@ -1013,6 +1015,8 @@ export function PublicConferenceFormClient({
                 <img
                   src={form.headerImageUrl}
                   alt={form.title}
+                  fetchPriority="high"
+                  decoding="async"
                   className={headerImageClass}
                   style={headerImageStyle}
                 />

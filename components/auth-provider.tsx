@@ -1,10 +1,25 @@
 "use client";
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { User } from '@/lib/types';
 import { db } from '@/lib/storage';
 import { setMemoryStakeUser } from '@/lib/services/access-switching';
 import { evaluateSafeLogoutCleanup } from '@/lib/sync/outbox-store';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
+
+const PUBLIC_ROUTE_PREFIXES = [
+  '/login',
+  '/esqueci-senha',
+  '/confirmar-presenca',
+  '/convite',
+  '/redefinir-senha',
+];
+
+export function isPublicAuthOrFormRoute(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  const clean = pathname.split('?')[0] || '';
+  return PUBLIC_ROUTE_PREFIXES.some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
+}
 
 interface AuthContextType {
   user: User | null;
@@ -12,13 +27,26 @@ interface AuthContextType {
   logout: () => void;
   setSessionUser?: (sessionUser: User | null) => void;
   isLoading: boolean;
+  sessionError?: string | null;
+  retrySession?: () => void;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const AUTH_CHECK_TIMEOUT_MS = 8000;
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
+
+  const retrySession = useCallback(() => {
+    setSessionError(null);
+    setIsLoading(true);
+    setSessionAttempt((prev) => prev + 1);
+  }, []);
 
   useEffect(() => {
     const handleStorageError = (e: any) => {
@@ -31,11 +59,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('contagem_storage_error', handleStorageError);
 
     let cancelled = false;
+    const isPublicRoute = isPublicAuthOrFormRoute(pathname);
 
     const loadSession = async () => {
       try {
         if (isSupabaseBackendEnabled()) {
-          const res = await fetch('/api/auth/me', { cache: 'no-store' });
+          // Evita chamada /api/auth/me (e 401 desnecessário) em rotas públicas de login/formulário
+          if (isPublicRoute && !user) {
+            if (!cancelled) {
+              setSessionError(null);
+            }
+            return;
+          }
+
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            if (!cancelled) {
+              setSessionError('Sem conexão com a internet para validar sua sessão.');
+            }
+            return;
+          }
+
+          const controller = new AbortController();
+          const timer = window.setTimeout(() => controller.abort(), AUTH_CHECK_TIMEOUT_MS);
+          let res: Response;
+          try {
+            res = await fetch('/api/auth/me', {
+              cache: 'no-store',
+              signal: controller.signal,
+            });
+          } finally {
+            window.clearTimeout(timer);
+          }
+
           if (res.ok) {
             const data = (await res.json()) as {
               session?: {
@@ -54,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 stakeId: data.session.stakeId,
                 unitId: data.session.unitId || undefined,
               };
+              setSessionError(null);
               setUser(verifiedUser);
               if (verifiedUser.role === 'estaca') {
                 void import('@/lib/services/conference-confirmation-forms').then((m) =>
@@ -63,10 +119,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               return;
             }
           }
+
+          if (res.status === 401 || res.status === 403) {
+            if (!cancelled) {
+              setSessionError(null);
+              localStorage.removeItem('auth_user');
+              sessionStorage.removeItem('auth_user');
+              setUser(null);
+            }
+            return;
+          }
+
           if (!cancelled) {
-            localStorage.removeItem('auth_user');
-            sessionStorage.removeItem('auth_user');
-            setUser(null);
+            setSessionError('Não foi possível validar sua sessão agora. Verifique sua conexão e tente novamente.');
           }
           return;
         }
@@ -89,6 +154,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } catch (e) {
+        if (isSupabaseBackendEnabled()) {
+          const isTransient =
+            e instanceof TypeError ||
+            (e instanceof DOMException && e.name === 'AbortError') ||
+            (e instanceof Error && e.name === 'AbortError');
+          if (isTransient) {
+            if (!cancelled) {
+              setSessionError('Tempo esgotado ou falha de rede ao validar sua sessão.');
+            }
+            return;
+          }
+        }
         console.error('Error loading stored user:', e);
         localStorage.removeItem('auth_user');
         sessionStorage.removeItem('auth_user');
@@ -104,7 +181,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       window.removeEventListener('contagem_storage_error', handleStorageError);
     };
-  }, []);
+    // Revalida quando o usuário solicita retry manual ou sai de rota pública para protegida sem sessão
+  }, [sessionAttempt, pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const login = (username: string) => {
     try {
@@ -187,7 +265,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, setSessionUser, isLoading }}>
+    <AuthContext.Provider value={{ user, login, logout, setSessionUser, isLoading, sessionError, retrySession }}>
       {children}
     </AuthContext.Provider>
   );
@@ -196,7 +274,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth() {
   const context = useContext(AuthContext);
   if (context === undefined) {
-    return { user: null, login: () => false, logout: () => {}, setSessionUser: () => {}, isLoading: false };
+    return {
+      user: null,
+      login: () => false,
+      logout: () => {},
+      setSessionUser: () => {},
+      isLoading: false,
+      sessionError: null,
+      retrySession: () => {},
+    };
   }
   return context;
 }
@@ -204,7 +290,15 @@ export function useAuth() {
 export function useSafeAuth(): AuthContextType {
   const context = useContext(AuthContext);
   if (context === undefined) {
-    return { user: null, login: () => false, logout: () => {}, setSessionUser: () => {}, isLoading: false };
+    return {
+      user: null,
+      login: () => false,
+      logout: () => {},
+      setSessionUser: () => {},
+      isLoading: false,
+      sessionError: null,
+      retrySession: () => {},
+    };
   }
   return context;
 }

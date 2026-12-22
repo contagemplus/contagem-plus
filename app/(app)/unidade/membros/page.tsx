@@ -396,14 +396,15 @@ export default function MembrosList() {
 
             <div className="w-full bg-surface rounded-2xl border border-surface-container/60 shadow-card divide-y divide-surface-container/40 overflow-hidden">
               {filteredMembers.slice(0, visibleCount).map(member => (
-                <MemberRow 
-                  key={member.id}
-                  member={member}
-                  summary={memberAttendanceSummaryMap.get(member.id)}
-                  onClick={setSelectedMember}
-                  onToggleParticipation={handleToggleParticipation}
-                  isGrouped={true}
-                />
+                <div key={member.id} className="cv-auto-item">
+                  <MemberRow 
+                    member={member}
+                    summary={memberAttendanceSummaryMap.get(member.id)}
+                    onClick={setSelectedMember}
+                    onToggleParticipation={handleToggleParticipation}
+                    isGrouped={true}
+                  />
+                </div>
               ))}
             </div>
 

@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MaterialSymbol } from '@/components/design-system';
 import { useSafeAuth } from '@/components/auth-provider';
-import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
-import { createSupabaseRepositories } from '@/lib/repositories/supabase-repository';
 import {
   OfflineSyncEngine,
   SYNC_UPDATED_EVENT,
@@ -32,8 +30,29 @@ export function PwaLifecycleBar() {
   const [hasUpdateWaiting, setHasUpdateWaiting] = useState(false);
   const [isApplyingUpdate, setIsApplyingUpdate] = useState(false);
   const [isSyncingNow, setIsSyncingNow] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [syncSummary, setSyncSummary] = useState<SyncSummary>(EMPTY_SYNC_SUMMARY);
   const reloadingRef = useRef(false);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const showTransientNotice = useCallback((message: string) => {
+    setSyncNotice(message);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setSyncNotice(null);
+      noticeTimerRef.current = null;
+    }, 4000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const refreshSyncSummary = useCallback(() => {
     if (typeof window === 'undefined' || !userId) {
@@ -58,20 +77,28 @@ export function PwaLifecycleBar() {
     }
     setIsSyncingNow(true);
     try {
+      // Carrega SDK do Supabase e repositório sob demanda para aliviar o shell inicial
+      const [{ createSupabaseBrowserClient }, { createSupabaseRepositories }] = await Promise.all([
+        import('@/lib/supabase/browser'),
+        import('@/lib/repositories/supabase-repository'),
+      ]);
       const client = createSupabaseBrowserClient();
       const repos = createSupabaseRepositories(client);
       const engine = new OfflineSyncEngine({
         userId,
         transport: createRepositorySyncTransport(repos),
       });
-      await engine.flush({ includeAuthRequired: true });
+      const result = await engine.flush({ includeAuthRequired: true });
+      if (result.synced > 0 && result.conflicts === 0 && result.failed === 0 && result.retriedLater === 0) {
+        showTransientNotice(`${result.synced} alteração(ões) sincronizada(s) com sucesso.`);
+      }
     } catch {
       // Erros são refletidos no estado do outbox sem descartar pendências
     } finally {
       setIsSyncingNow(false);
       refreshSyncSummary();
     }
-  }, [userId, refreshSyncSummary]);
+  }, [userId, refreshSyncSummary, showTransientNotice]);
 
   useEffect(() => {
     refreshSyncSummary();
@@ -88,8 +115,10 @@ export function PwaLifecycleBar() {
         const current = getSyncSummary(userId);
         if (current.pendingCount > 0) {
           void handleSyncNow();
+          return;
         }
       }
+      showTransientNotice('Conexão restabelecida.');
     };
     const handleOffline = () => setIsOffline(true);
     const handleUpdateAvailable = () => setHasUpdateWaiting(true);
@@ -131,7 +160,7 @@ export function PwaLifecycleBar() {
         window.navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
       }
     };
-  }, [isApplyingUpdate, userId, refreshSyncSummary, handleSyncNow]);
+  }, [isApplyingUpdate, userId, refreshSyncSummary, handleSyncNow, showTransientNotice]);
 
   const handleApplyUpdate = useCallback(async () => {
     if (typeof window === 'undefined' || !('serviceWorker' in window.navigator)) return;
@@ -158,12 +187,30 @@ export function PwaLifecycleBar() {
   const needsWarningTone =
     syncSummary.conflictCount > 0 || syncSummary.authRequiredCount > 0;
 
-  if (!isOffline && !hasUpdateWaiting && !hasSyncAlert) {
+  if (!isOffline && !hasUpdateWaiting && !hasSyncAlert && !syncNotice) {
     return null;
   }
 
   return (
     <div className="shrink-0 w-full z-30">
+      {syncNotice && !isOffline && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="pwa-sync-notice"
+          className="w-full bg-success-container text-on-success-container border-b border-success-border px-4 py-2"
+        >
+          <div className="max-w-5xl mx-auto flex items-center gap-2.5 text-xs sm:text-sm font-medium leading-snug">
+            <span
+              className="w-7 h-7 rounded-full bg-success/15 text-on-success-container flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <MaterialSymbol name="cloud_done" size={16} />
+            </span>
+            <span>{syncNotice}</span>
+          </div>
+        </div>
+      )}
       {isOffline && (
         <div
           role="status"

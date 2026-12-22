@@ -17,11 +17,11 @@ import {
 import { cn } from '@/lib/utils';
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, sessionError, retrySession } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [redirectTimeoutReached, setRedirectTimeoutReached] = useState(false);
-  const showAuthLoading = useDelayedVisibility(isLoading || !user, DEFAULT_LOADING_DELAY_MS);
+  const showAuthLoading = useDelayedVisibility(isLoading || (!user && !sessionError), DEFAULT_LOADING_DELAY_MS);
 
   const isStake = pathname?.startsWith('/estaca');
 
@@ -45,7 +45,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [isLoading, user, isStake, router]);
 
   useEffect(() => {
-    if (!isLoading && !user) {
+    if (!isLoading && !user && !sessionError) {
       router.replace('/login');
       const timer = setTimeout(() => {
         setRedirectTimeoutReached(true);
@@ -55,9 +55,43 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       }, 2500);
       return () => clearTimeout(timer);
     }
-  }, [user, isLoading, router]);
+  }, [user, isLoading, sessionError, router]);
 
   if (isLoading || !user) {
+    if (!isLoading && !user && sessionError) {
+      return (
+        <div className="min-h-dvh flex flex-col items-center justify-center bg-background p-4 text-center">
+          <div
+            role="alert"
+            className="w-full max-w-sm rounded-2xl bg-surface border border-outline-variant/60 p-6 shadow-card space-y-4"
+          >
+            <div className="w-12 h-12 rounded-full bg-warning-container text-on-warning-container mx-auto flex items-center justify-center">
+              <span className="material-symbols-outlined text-[24px]" aria-hidden="true">wifi_off</span>
+            </div>
+            <div className="space-y-1">
+              <h1 className="text-base font-semibold text-on-surface">Falha ao validar sessão</h1>
+              <p className="text-sm text-on-surface-variant">{sessionError}</p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5 justify-center">
+              <button
+                type="button"
+                onClick={() => retrySession?.()}
+                className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl bg-primary text-on-primary hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                Tentar novamente
+              </button>
+              <a
+                href="/login"
+                className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl bg-neutral-container text-on-neutral-container hover:opacity-95 transition-opacity"
+              >
+                Ir para o Login
+              </a>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center bg-background p-4 text-center">
         {showAuthLoading && (

@@ -954,3 +954,9 @@ input[type="checkbox"]:checked ~ .t-check svg path {
     min-height: 76px;
   }
 }
+
+/* ── Otimização de listas longas (rendering-content-visibility) ── */
+.cv-auto-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
