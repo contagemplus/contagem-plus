@@ -39,6 +39,7 @@ const CONTENT_SECURITY_POLICY = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  compress: true,
   poweredByHeader: false,
   serverExternalPackages: ['exceljs', 'unzipper'],
   typescript: {
@@ -146,7 +147,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     agentUpgrade: 'security',
-    optimizePackageImports: ['motion'],
+    optimizePackageImports: ['motion', 'recharts', 'date-fns', 'd3-scale', 'd3-shape'],
   },
 };
 
