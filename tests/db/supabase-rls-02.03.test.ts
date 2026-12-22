@@ -642,8 +642,17 @@ describe('02.03 — Supabase PostgreSQL: esquema, RLS, Storage e transações (P
 
     const replay = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
       return await tx.query<{ res: { session_id: string; version: number; idempotent_replay: boolean } }>(
-        `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 3, null, 1, 'completed', 'Nota', null, $5::uuid, null) as res;`,
-        [IDS.stakes.a, IDS.units.a1, '2026-12-27', '[]', idemKey]
+        `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 3, null, 1, 'completed', 'Nota', null, $5::uuid, $6::uuid) as res;`,
+        [
+          IDS.stakes.a,
+          IDS.units.a1,
+          '2026-12-27',
+          JSON.stringify([
+            { member_id: IDS.members.a1_1, present: true, member_name_snapshot: 'Pessoa Sintetica A1 Uno' },
+          ]),
+          idemKey,
+          permId,
+        ]
       );
     });
     assert.equal(replay.rows[0].res.idempotent_replay, true);

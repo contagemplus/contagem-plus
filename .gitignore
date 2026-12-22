@@ -63,3 +63,8 @@ build/
 playwright-report/
 test-results/
 .playwright-mcp/
+
+# Materiais de orientação e prompts (mantidos localmente fora do versionamento)
+Contagem-plus-prompts/
+Contagem-plus-prompts V4/
+prompts/

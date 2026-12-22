@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import {
+  assertSafeDatabaseUrl,
+  formatRedactedAggregateReport,
+  parseMigrationCliArgs,
+} from '@/lib/migration/cli-runner';
 import { runTransactionalMigration } from '@/lib/migration/postgres-importer';
 import {
   MigrationValidationError,
@@ -606,5 +611,114 @@ describe('02.05 — Persistência, migração idempotente, rollback e paridade (
         }),
       (err: unknown) => err instanceof ConflictError && err.status === 409
     );
+  });
+
+  it('7. V4 dry-run sem escrita: reconcilia na transacao e executa ROLLBACK real (0 linhas gravadas)', async () => {
+    const db = await createMigratedDb();
+    try {
+      const source = buildSyntheticBundle();
+      const result = await runTransactionalMigration(wrapPGliteAsExecutor(db), source, {
+        dryRun: true,
+      });
+
+      assert.equal(result.dryRun, true);
+      assert.equal(result.reconciliation.matched, true);
+      assert.deepEqual(result.reconciliation.mismatches, []);
+
+      for (const table of [
+        'stakes',
+        'units',
+        'members',
+        'attendance_sessions',
+        'attendance_records',
+        'sacramental_minutes',
+      ]) {
+        const res = await db.query<{ cnt: string }>(`select count(*)::text as cnt from public.${table};`);
+        assert.equal(Number(res.rows[0].cnt), 0, `Esperado 0 linhas apos dry-run em ${table}`);
+      }
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('8. V4 CLI seguro: padrao dry-run, bloqueio de credenciais na CLI e relatorio agregado expurgado', async () => {
+    // Padrao seguro: dryRun=true
+    const dryOpts = parseMigrationCliArgs(['--input', 'C:/externo/backup.json']);
+    assert.equal(dryOpts.dryRun, true);
+    assert.equal(dryOpts.inputPath, 'C:/externo/backup.json');
+
+    // --apply exige --confirm-target
+    assert.throws(
+      () => parseMigrationCliArgs(['--input', 'C:/externo/backup.json', '--apply']),
+      /confirm-target/i
+    );
+
+    const applyOpts = parseMigrationCliArgs([
+      '--input',
+      'C:/externo/backup.json',
+      '--apply',
+      '--confirm-target',
+      'proj-staging-synth',
+    ]);
+    assert.equal(applyOpts.dryRun, false);
+    assert.equal(applyOpts.confirmTarget, 'proj-staging-synth');
+
+    // Bloqueio de segredos/URLs na linha de comando
+    for (const forbidden of [
+      ['--input', 'a.json', '--db-url', 'postgres://u:s@h/db'],
+      ['--input', 'a.json', '--password=supersecret'],
+      ['--input', 'a.json', '--token', 'tok_123'],
+    ]) {
+      assert.throws(() => parseMigrationCliArgs(forbidden), /proibido/i);
+    }
+
+    // assertSafeDatabaseUrl nao vaza senha em erros
+    const fakeSecret = 'S3cr3tP4ss!DoNotLeak';
+    assert.throws(
+      () =>
+        assertSafeDatabaseUrl(
+          `postgresql://postgres.otherref:${fakeSecret}@aws-0-sa-east-1.pooler.supabase.com:5432/postgres`,
+          'proj-staging-synth'
+        ),
+      (err: unknown) =>
+        err instanceof Error &&
+        /divergente/i.test(err.message) &&
+        !err.message.includes(fakeSecret)
+    );
+    assert.throws(
+      () => assertSafeDatabaseUrl(`http://user:${fakeSecret}@example.com/db`),
+      (err: unknown) => err instanceof Error && !err.message.includes(fakeSecret)
+    );
+
+    // Relatorio agregado nao contem nomes, telefones, notas, idMaps ou URL
+    const db = await createMigratedDb();
+    try {
+      const source = buildSyntheticBundle();
+      const res = await runTransactionalMigration(wrapPGliteAsExecutor(db), source, {
+        dryRun: true,
+      });
+      const report = formatRedactedAggregateReport(res, {
+        targetRef: 'proj-staging-synth',
+        executedAt: '2026-12-22T12:00:00.000Z',
+      });
+      const serialized = JSON.stringify(report);
+
+      assert.equal(report.status, 'ok');
+      assert.equal(report.dryRun, true);
+      assert.equal(report.targetRef, 'proj-staging-synth');
+      assert.equal('idMaps' in report, false);
+
+      const firstMember = (source.members as Array<{ fullName: string; phone?: string; ministrationNotes?: string }>)[0];
+      assert.equal(serialized.includes(firstMember.fullName), false);
+      if (firstMember.phone) {
+        assert.equal(serialized.includes(firstMember.phone), false);
+      }
+      if (firstMember.ministrationNotes) {
+        assert.equal(serialized.includes(firstMember.ministrationNotes), false);
+      }
+      assert.equal(serialized.includes(fakeSecret), false);
+    } finally {
+      await db.close();
+    }
   });
 });
