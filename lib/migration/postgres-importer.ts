@@ -40,23 +40,35 @@ function mapMissionCategory(
   return 'geral';
 }
 
+class DryRunRollbackSignal extends Error {
+  readonly result: MigrationRunResult;
+
+  constructor(result: MigrationRunResult) {
+    super('DRY_RUN_ROLLBACK');
+    this.name = 'DryRunRollbackSignal';
+    this.result = result;
+  }
+}
+
 export async function runTransactionalMigration(
   executor: SqlExecutor,
   rawInput: string | MigrationBundleInput | Record<string, unknown>,
-  options?: { injectFailureAtStep?: string }
+  options?: { dryRun?: boolean; injectFailureAtStep?: string }
 ): Promise<MigrationRunResult> {
   const { report: validation, bundle } = parseAndValidateMigrationBundle(rawInput);
   if (!validation.valid || !bundle) {
     throw new MigrationValidationError(validation);
   }
 
+  const dryRun = Boolean(options?.dryRun);
   const maybeFail = (step: string) => {
     if (options?.injectFailureAtStep === step) {
       throw new Error(`Falha simulada controlada na etapa "${step}"`);
     }
   };
 
-  return await executor.transaction(async (tx) => {
+  try {
+    return await executor.transaction(async (tx) => {
     const unitMap = new Map<string, string>();
     const groupMap = new Map<string, string>();
     const memberMap = new Map<string, string>();
@@ -588,7 +600,8 @@ export async function runTransactionalMigration(
       throw new ReconciliationMismatchError(reconciliation);
     }
 
-    return {
+    const result: MigrationRunResult = {
+      dryRun,
       validation,
       reconciliation,
       stakeUuid,
@@ -599,5 +612,17 @@ export async function runTransactionalMigration(
         sessions: Object.fromEntries(sessionMap.entries()),
       },
     };
-  });
+
+    if (dryRun) {
+      throw new DryRunRollbackSignal(result);
+    }
+
+    return result;
+    });
+  } catch (err) {
+    if (err instanceof DryRunRollbackSignal) {
+      return err.result;
+    }
+    throw err;
+  }
 }

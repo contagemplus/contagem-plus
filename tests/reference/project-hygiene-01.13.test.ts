@@ -47,6 +47,8 @@ describe('01.13 — Organização, limpeza e higienização do projeto', () => {
       '.bug-hunter/',
       'docs/auditoria/eslint_warnings.json',
       'artifacts/',
+      'Contagem-plus-prompts/',
+      'prompts/',
     ]) {
       assert.ok(gitIgnore.includes(entry), `.gitignore deve cobrir ${entry}`);
     }
@@ -92,12 +94,18 @@ describe('01.13 — Organização, limpeza e higienização do projeto', () => {
     assert.equal('d3-shape' in allDeps, true);
   });
 
-  it('4. arquivos essenciais do executor de prompts e do Reversa permanecem íntegros', () => {
-    const ordem = JSON.parse(fs.readFileSync(path.join(ROOT, 'Contagem-plus-prompts', 'ORDEM.json'), 'utf8'));
-    assert.ok(ordem && typeof ordem === 'object');
+  it('4. arquivos essenciais do Reversa permanecem íntegros (e prompts locais, quando presentes)', () => {
+    const ordemPath = path.join(ROOT, 'Contagem-plus-prompts', 'ORDEM.json');
+    if (fs.existsSync(ordemPath)) {
+      const ordem = JSON.parse(fs.readFileSync(ordemPath, 'utf8'));
+      assert.ok(ordem && typeof ordem === 'object');
+    }
 
-    const checklist = fs.readFileSync(path.join(ROOT, 'Contagem-plus-prompts', 'CHECKLIST.md'), 'utf8');
-    assert.match(checklist, /01\.13/);
+    const checklistPath = path.join(ROOT, 'Contagem-plus-prompts', 'CHECKLIST.md');
+    if (fs.existsSync(checklistPath)) {
+      const checklist = fs.readFileSync(checklistPath, 'utf8');
+      assert.match(checklist, /01\.13/);
+    }
 
     const reversaState = JSON.parse(fs.readFileSync(path.join(ROOT, '.reversa', 'state.json'), 'utf8'));
     assert.ok(reversaState && typeof reversaState === 'object');

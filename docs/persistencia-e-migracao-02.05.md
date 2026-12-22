@@ -67,4 +67,37 @@ Restrições respeitadas: **nenhum** backup real incluído no Git, **nenhum** da
 4. **Dry-run aprovado** + **autorização explícita** do responsável pelos dados.
 5. **Reconciliação `matched: true`** (tolerância zero) antes de alterar `NEXT_PUBLIC_DATA_BACKEND=supabase`.
 
+---
+
+## 5. Runbook do Operador — Importador Reutilizável V4 (`02.05` → `04.02`)
+
+O script [migrate-local-to-supabase.ts](file:///d:/Vin%C3%ADcius/Contagem%20PLUS%20BACKUP/contagem+/scripts/migrate-local-to-supabase.ts) (apoiado em [cli-runner.ts](file:///d:/Vin%C3%ADcius/Contagem%20PLUS%20BACKUP/contagem+/lib/migration/cli-runner.ts)) deve ser executado **exclusivamente pelo responsável autorizado, fora do workspace acessível à IA**.
+
+1. **Pré-requisitos fora da IA:**
+   - Aprovação formal de `04.01` e autorização do responsável pelos dados.
+   - Arquivo de origem JSON guardado fora do Git/workspace; origem preservada intacta (somente leitura).
+   - Snapshot `pg_dump` do banco de destino antes de qualquer escrita.
+   - Driver `pg` disponível apenas no ambiente isolado do operador (`npm install --no-save pg`).
+2. **Variáveis de ambiente em memória no terminal seguro** (nunca passar `--db-url`/`--password`/`--token` na CLI):
+   - `SUPABASE_DB_URL` (`postgresql://...`, SSL verificado automaticamente para hosts não locais).
+   - `MIGRATION_TARGET_REF` (`<project_ref>` exato do projeto destino).
+3. **Passo A — Dry-run obrigatório (sem escrita; executa carga + reconciliação + `ROLLBACK` real):**
+   ```bash
+   node --import tsx scripts/migrate-local-to-supabase.ts \
+     --input "<caminho-externo>/backup.json" \
+     --dry-run \
+     --confirm-target "<project_ref>" \
+     --report "<caminho-externo>/relatorio-dry-run.json"
+   ```
+   Revise o relatório agregado (sem nomes, telefones, notas, `idMaps` ou credenciais) e confirme `status: "ok"`, `mismatches: []` e contagens esperadas.
+4. **Passo B — Aplicação real (somente após aprovação do dry-run e janela sem gravações concorrentes):**
+   ```bash
+   node --import tsx scripts/migrate-local-to-supabase.ts \
+     --input "<caminho-externo>/backup.json" \
+     --apply \
+     --confirm-target "<project_ref>" \
+     --report "<caminho-externo>/relatorio-apply.json"
+   ```
+5. **Rollback:** em caso de erro ou divergência de reconciliação, a transação sofre `ROLLBACK` automático. Após `COMMIT`, restaure o snapshot `pg_dump` pré-carga.
+
 **Reversão local desta etapa:** `git reset --hard checkpoint-02.05-pre-persistence` (ou `git revert <commit>`).

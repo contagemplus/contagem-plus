@@ -107,3 +107,25 @@ Mecanismo nativo utilizado: diretório de descoberta do workspace `.agents/skill
 
 - **Indexação verificada na sessão atual:** Todas as **14 skills autodescobertas** (`reversa`, `reversa-migrate`, `bug-hunter`, `better-interface`, `better-layout`, `better-typography`, `better-colors`, `better-accessibility`, `critique-screen`, `unslop`, `emil-design-eng`, `fix-layout-shift`, `supabase`, `supabase-postgres-best-practices`) já estão ativas e indexadas no catálogo do Antigravity sem necessidade de recarregar a sessão. As outras **15 skills** (`untangle-codebase` e os 14 subagentes internos do Reversa) usam intencionalmente `disable-model-invocation: true` para carregamento explícito/orquestrado.
 - **Próximo passo:** Iniciar `Contagem-plus-prompts/00-Preparacao/00.02-regras-permanentes-git-local-e-backup.md` para consolidar regras permanentes, inicializar o Git local e configurar a rotina de backup.
+
+---
+
+## 6. Atualização V4 (2026-12-22) — Integrações Oficiais (Skills, CLIs e MCPs)
+
+### 6.1 Skills oficiais confirmadas no workspace
+- **Supabase:** `supabase` (`0.1.2`) e `supabase-postgres-best-practices` (`1.1.1`) em `.agents/skills/`.
+- **Vercel / React / UX:** `vercel-react-best-practices`, `vercel-composition-patterns` e `web-design-guidelines` em `.agents/skills/`.
+- **Next.js 16.4.6:** documentação oficial empacotada em `node_modules/next/dist/docs/` referenciada por `AGENTS.md`.
+
+### 6.2 Disponibilidade local de CLIs oficiais (verificação read-only em `2026-12-22`)
+| CLI | Status neste host Windows | Quando é necessária |
+| --- | --- | --- |
+| `gh` (GitHub CLI) | Não instalada | Opcional em `02.02+` para inspeção de PRs/CI/Branch Protection (autenticação do usuário) |
+| `supabase` (Supabase CLI) | Não instalada | Etapas `02.03`–`02.07` remotas em Staging (`supabase db push`, `advisors`) e `04.01` pelo operador |
+| `vercel` (Vercel CLI) | Não instalada | Etapa `02.08` (Preview com dados sintéticos) e `04.01` pelo operador |
+| `docker` / `psql` | Não instalados | Opcional para `pg_dump`/validação local (testes locais usam `@electric-sql/pglite`) |
+
+### 6.3 Política de MCPs oficiais (GitHub, Supabase, Vercel)
+- **Estado atual:** todos os MCPs externos (Supabase, GitHub, Vercel) permanecem **desativados e não autenticados**.
+- **Ativação futura:** somente com autorização explícita por serviço, identidade e projeto, começando em modo somente leitura (`read_only=true` + `project_ref` no Supabase; repositório restrito no GitHub; equipe de testes na Vercel).
+- **Produção (`04.01`–`04.05`):** conectores de produção nunca são ativados nem acessíveis à IA; credenciais e dados reais ficam exclusivamente sob custódia do operador autorizado fora do workspace.

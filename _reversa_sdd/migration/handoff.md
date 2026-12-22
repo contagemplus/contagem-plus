@@ -46,3 +46,9 @@ producedBy: orchestrator
 5. **`02.06` — Sincronização offline e concorrência:** implementar fila `outbox` com `idempotency_key` e resolução de conflitos (`409 Conflict`).
 6. **`02.07` — Integridade transacional, concorrência e idempotência:** RPCs transacionais (chamada + consumo de token retroativo, reorganização de unidades, importação de backup) e testes de concorrência.
 7. **`02.08` — Vercel Preview e configuração segura:** ambiente Preview com dados 100% sintéticos, `rate_limit_buckets`, revisão de CSP/headers e testes E2E integrados.
+
+## Adendo V4 (`2026-12-22`) — Governança de Staging vs. Produção
+
+- **Dispensa `00.02` registrada:** em `22/12/2026`, o usuário autorizou dispensar backup manual do `LocalStorage` por conter exclusivamente dados fictícios descartáveis. Backups de código, Git e eventuais dados não fictícios continuam obrigatórios.
+- **GitHub `02.02` sincronizado:** repositório privado `origin` (`https://github.com/contagemplus/contagem-plus.git`) vinculado com `main` em `45d8b98`. O push e a futura vinculação GitHub → Vercel **não** devem disparar publicação automática de produção.
+- **Separação estrita Preview/Staging × Produção (`04.01`–`04.05`):** o ambiente de testes/Preview usa apenas dados sintéticos e nenhum conector de produção é concedido à IA. A preparação da produção (`04.01`), importação real via CLI dry-run/apply (`04.02`), validação pós-importação (`04.03`), piloto (`04.04`) e liberação definitiva (`04.05`) são executadas exclusivamente pelo operador autorizado fora do workspace da IA, mediante aprovações explícitas.

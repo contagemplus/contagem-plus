@@ -76,6 +76,7 @@ export interface MigrationReconciliationReport {
 }
 
 export interface MigrationRunResult {
+  dryRun: boolean;
   validation: MigrationValidationReport;
   reconciliation: MigrationReconciliationReport;
   stakeUuid: string;
@@ -85,6 +86,28 @@ export interface MigrationRunResult {
     members: Record<string, string>;
     sessions: Record<string, string>;
   };
+}
+
+export interface MigrationCliOptions {
+  inputPath: string;
+  dryRun: boolean;
+  targetRef?: string;
+  confirmTarget?: string;
+  reportPath?: string;
+}
+
+export interface MigrationAggregateReport {
+  status: 'ok' | 'mismatch';
+  dryRun: boolean;
+  executedAt: string;
+  targetRef: string;
+  schemaVersion?: number;
+  strippedForbiddenKeysCount: number;
+  warningsCount: number;
+  counts: Record<string, { source: number; target: number }>;
+  totals: MigrationReconciliationReport['totals'];
+  sampleChecks: MigrationReconciliationReport['sampleChecks'];
+  mismatches: string[];
 }
 
 export class MigrationValidationError extends Error {
