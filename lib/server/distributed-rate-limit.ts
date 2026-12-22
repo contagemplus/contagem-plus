@@ -15,6 +15,11 @@ export interface RateLimitBucketRow {
 }
 
 export interface DistributedRateLimitStore {
+  consumeBucket?(
+    bucketKey: string,
+    maxRequests: number,
+    windowMs: number
+  ): Promise<{ allowed: boolean; retryAfterSec: number }>;
   getBucket(bucketKey: string): Promise<RateLimitBucketRow | null>;
   upsertBucket(row: RateLimitBucketRow): Promise<void>;
 }
@@ -25,6 +30,21 @@ function createSupabaseRateLimitStore(): DistributedRateLimitStore | null {
   }
   const admin = createSupabaseAdminClient();
   return {
+    async consumeBucket(bucketKey: string, maxRequests: number, windowMs: number) {
+      const { data, error } = await admin.rpc('consume_rate_limit_bucket', {
+        p_bucket_key: bucketKey,
+        p_max_requests: maxRequests,
+        p_window_ms: windowMs,
+      });
+      if (error || !Array.isArray(data) || data.length === 0) {
+        throw error ?? new Error('EMPTY_RATE_LIMIT_RPC_RESPONSE');
+      }
+      const row = data[0] as { allowed?: unknown; retry_after_sec?: unknown };
+      return {
+        allowed: Boolean(row.allowed),
+        retryAfterSec: Math.max(0, Number(row.retry_after_sec ?? 0)),
+      };
+    },
     async getBucket(bucketKey: string) {
       const { data, error } = await admin
         .from('rate_limit_buckets')
@@ -47,9 +67,8 @@ function createSupabaseRateLimitStore(): DistributedRateLimitStore | null {
 
 /**
  * Rate limiter distribuido 100% gratuito usando public.rate_limit_buckets no PostgreSQL
- * (sem depender de Redis/Upstash pago). Degrada com seguranca para memoria local quando
- * NEXT_PUBLIC_DATA_BACKEND !== 'supabase', SUPABASE_SERVICE_ROLE_KEY nao estiver
- * configurada ou houver falha transitoria de rede.
+ * (sem depender de Redis/Upstash pago). Prioriza RPC atomica `consume_rate_limit_bucket`
+ * (1 RTT, sem TOCTOU) e degrada com seguranca para SELECT+UPSERT ou memoria local.
  */
 export async function checkDistributedRateLimit(
   bucketKey: string,
@@ -64,6 +83,15 @@ export async function checkDistributedRateLimit(
   const store = options && 'store' in options ? options.store : createSupabaseRateLimitStore();
 
   if (store) {
+    if (typeof store.consumeBucket === 'function') {
+      try {
+        const result = await store.consumeBucket(bucketKey, maxRequests, windowMs);
+        return { ...result, source: 'postgres' };
+      } catch {
+        // Fallback seguro para SELECT+UPSERT caso a RPC ainda nao esteja disponivel
+      }
+    }
+
     try {
       const existing = await store.getBucket(bucketKey);
       const existingResetMs = existing ? Date.parse(existing.window_reset_at) : 0;
