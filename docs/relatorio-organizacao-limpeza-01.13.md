@@ -75,3 +75,17 @@ Ambas as medições foram feitas com o projeto compilado (`next build` concluíd
 
 - Para reverter o commit da etapa `01.13`: `git reset --hard checkpoint-01.13-pre-cleanup` (ou `git revert <hash>`).
 - Os arquivos não versionados removidos (`assets/` e `artifacts/`) estão preservados em `%LOCALAPPDATA%\contagem-plus-backup-fora-do-workspace\cleanup-01.13-untracked-backup\`.
+
+---
+
+## 5. Revisão complementar pré-01.14 (ignores, reinstalação limpa e indicador dev em produção)
+
+- **Servidores em uso:** verificado `WORKSPACE_NEXT_PROCESSES=0` (nenhum processo `next dev` / `next start` usando `node_modules` ou `.next` antes da reinstalação e limpeza).
+- **Arquivos gerados/caches versionados:** `TRACKED_GENERATED_COUNT=0` e `TRACKED_BUT_GITIGNORED=0`.
+- **`.gitignore` reforçado:** adicionados `.turbo/`, `.swc/`, `.cache/`, `.npm/`, `build/` e logs (`npm-debug.log*`, `yarn-debug.log*`, `yarn-error.log*`, `pnpm-debug.log*`), preservando `node_modules/`, `.next/`, `out/`, `dist/`, `coverage/`, `.vercel/`, `.env*`, `!.env.example`, `.data/` e segredos.
+- **`.vercelignore` reforçado:** adicionados explicitamente `node_modules`, `.next`, `.turbo`, `.swc`, `.cache`, `out`, `dist`, `build`, `.vercel`, `.env*`, `!.env.example`, `*.bak`, `*.tmp`, `*.old`, `*.orig`, `*~`, `*.zip`, `*.dump`, `*.sqlite`, `*.sqlite3`, `*.db`, `backups`, `exports`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `.session-secret`, `*serviceAccount*.json`, `*credentials*.json`, `.browser-profiles`, `artifacts`, `assets/.aistudio` e `.playwright-mcp`.
+- **Preservação para reconstrução:** confirmada a presença e não exclusão de `package.json`, `package-lock.json`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs` e `.env.example` (validado em `tests/reference/project-hygiene-01.13.test.ts`).
+- **Defeito real de reprodutibilidade detectado e corrigido pelo `npm ci`:** a primeira reinstalação limpa revelou que `@react-pdf/hyphenate@0.1.0` declarava apenas `"import"` em `"exports"` (sem `"default"`), causando `ERR_PACKAGE_PATH_NOT_EXPORTED` em 6 testes de exportação PDF sob `node --import tsx --test` (`736/742`). Atualizado o lockfile via `npm update @react-pdf/renderer @react-pdf/hyphenate` para `@react-pdf/renderer@4.9.2` / `@react-pdf/hyphenate@0.1.1` (que adiciona `"default": "./lib/*.js"`), sem alterar `package.json` nem aplicar patch manual em `node_modules/`.
+- **Reinstalação limpa (`npm ci`) e build limpo de produção:** `npm ci` concluído (`596` pacotes adicionados, `597` auditados, `5` vulnerabilidades residuais, `0` críticas), `.next/` removido e reconstruído (`72/72` páginas), `tsc --noEmit` (**0 erros**), `lint` (**0 erros / 10 avisos** pré-existentes), `test:reference` (**53/53**), `test:logic` (**748/748**) e `test:e2e:local` (**4/4**).
+- **Ausência do indicador visual de desenvolvimento do Next.js em produção (`next start`, `NODE_ENV=production`):** verificado no HTML de `/login` (`htmlHasDevIndicator: false`), em **18 chunks JS** de produção (`chunksWithDevOverlay: 0`) e no DOM real via Edge headless em `/login`, `/unidade/dashboard` e `/estaca/inicio` (`nextjs-portal: 0`, badges/toasts de dev: `0`, `aria-label` de Dev Tools: `0`).
+

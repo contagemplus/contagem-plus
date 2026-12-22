@@ -1,8 +1,16 @@
 node_modules/
 .next/
+.turbo/
+.swc/
+.cache/
+.npm/
 coverage/
 .DS_Store
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 *.tsbuildinfo
 *.bak
 *.tmp
@@ -50,6 +58,7 @@ docs/auditoria/**/screenshots/
 tsc_errors*.txt
 out/
 dist/
+build/
 .vercel/
 playwright-report/
 test-results/

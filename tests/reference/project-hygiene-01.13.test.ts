@@ -9,6 +9,15 @@ describe('01.13 — Organização, limpeza e higienização do projeto', () => {
   it('1. .vercelignore e .gitignore contêm regras essenciais de isolamento de deploy e segurança', () => {
     const vercelIgnore = fs.readFileSync(path.join(ROOT, '.vercelignore'), 'utf8');
     for (const entry of [
+      'node_modules',
+      '.next',
+      '.turbo',
+      '.swc',
+      '.cache',
+      'out',
+      'dist',
+      '.env*',
+      '!.env.example',
       '.agents',
       '_reversa_sdd',
       '.reversa',
@@ -22,8 +31,37 @@ describe('01.13 — Organização, limpeza e higienização do projeto', () => {
     }
 
     const gitIgnore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
-    for (const entry of ['.data/', '.bug-hunter/', 'docs/auditoria/eslint_warnings.json', 'artifacts/']) {
+    for (const entry of [
+      'node_modules/',
+      '.next/',
+      '.turbo/',
+      '.swc/',
+      '.cache/',
+      'out/',
+      'dist/',
+      'build/',
+      '.vercel/',
+      '.env*',
+      '!.env.example',
+      '.data/',
+      '.bug-hunter/',
+      'docs/auditoria/eslint_warnings.json',
+      'artifacts/',
+    ]) {
       assert.ok(gitIgnore.includes(entry), `.gitignore deve cobrir ${entry}`);
+    }
+
+    // Arquivos essenciais para reconstrução permanecem presentes
+    for (const essential of [
+      'package.json',
+      'package-lock.json',
+      'tsconfig.json',
+      'next.config.ts',
+      'postcss.config.mjs',
+      'eslint.config.mjs',
+      '.env.example',
+    ]) {
+      assert.equal(fs.existsSync(path.join(ROOT, essential)), true, `Arquivo essencial ausente: ${essential}`);
     }
   });
 
