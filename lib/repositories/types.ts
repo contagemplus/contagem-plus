@@ -38,6 +38,7 @@ export interface SaveSessionAtomicInput {
   expectedVersion?: number | null;
   idempotencyKey?: string | null;
   retroactivePermissionId?: string | null;
+  allowEmptyRecords?: boolean;
   records: Array<{
     memberId: string;
     present: boolean;

@@ -119,6 +119,7 @@ export function createSupabaseRepositories(client: SupabaseClient): DataReposito
           p_expected_version: input.expectedVersion ?? null,
           p_idempotency_key: input.idempotencyKey ?? null,
           p_retroactive_permission_id: input.retroactivePermissionId ?? null,
+          p_allow_empty_records: input.allowEmptyRecords ?? false,
         });
 
         if (error) throw translateSupabaseError(error);
