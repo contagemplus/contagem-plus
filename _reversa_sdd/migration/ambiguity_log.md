@@ -1,47 +1,44 @@
 ---
 schemaVersion: 1
-generatedAt: "2026-12-21T22:50:00-03:00"
+generatedAt: "2026-12-21T23:35:00-03:00"
 reversa:
   version: "1.3.6"
 kind: ambiguity_log
 producedBy: orchestrator
 ---
 
-# Log de Decisões e Ambiguidades Pendentes — Etapa 02.01
+# Log de Decisões e Ambiguidades — Etapa 02.01
 
 > Nenhum cargo novo foi inventado e nenhum acesso foi ampliado.
-> As **6 decisões abaixo exigem confirmação explícita do usuário** antes da execução de `02.03`–`02.05`.
+> Todas as **6 decisões (`DEC-01`..`DEC-06`) foram confirmadas explicitamente pelo usuário** em `21/12/2026`.
 
-## PENDENTES (aguardando confirmação humana)
+## PENDENTES
 
-### `DEC-01` — Visibilidade em tela de `/estaca/dados` para Sumo Conselheiro (`MANUAL_REVIEW` de `01.03`/`01.05`)
-- **Contexto:** exportações já filtram apenas unidades delegadas (`allowedUnitIds`), mas a visualização em tela de `/estaca/dados` precisa de regra definitiva no RLS (`02.03`).
-- **Opção A (Recomendada):** restringir `/estaca/dados` via RLS às unidades delegadas em `user_unit_delegations` (coerente com as exportações e princípio de menor privilégio).
-- **Opção B:** permitir visualização apenas de indicadores agregados da Estaca (sem nomes individuais nem listas nominais).
+*(Nenhuma decisão pendente na etapa `02.01`.)*
 
-### `DEC-02` — Identificador de login no Supabase Auth (`02.04`)
-- **Contexto:** contas legadas usam apenas `username` (sem e-mail obrigatório). O Supabase Auth opera nativamente com e-mail/senha.
-- **Opção A (Recomendada):** solicitar e-mail real no fluxo de convite/ativação (mantendo `username` como apelido exibido e permitindo recuperação de senha nativa por e-mail).
-- **Opção B:** manter login exclusivamente por `username` usando e-mail sintético interno (`<username>@interno.invalid`), com recuperação de senha mediada pelo administrador da Estaca.
+## RESOLVIDOS COM DECISÃO HUMANA (`21/12/2026`)
 
-### `DEC-03` — Política do bucket `conference-assets` no Supabase Storage (`02.03`/`02.05`)
-- **Contexto:** imagens enviadas para formulários públicos de conferência (`.data/uploads/*`) precisam ser exibidas em `/confirmar-presenca/[token]` e preview OG.
-- **Opção A (Recomendada):** bucket **privado** servido via Route Handler / URL assinada apenas enquanto o formulário estiver com `status = 'open'` (maior privacidade e controle de revogação).
-- **Opção B:** bucket **público** restrito apenas a imagens de cabeçalho/OG (menor latência e sem custo de assinatura, porém acessíveis diretamente pela URL mesmo após encerrar o formulário).
+### `DEC-01` — Opção A (Aprovada): `/estaca/dados` para Sumo Conselheiro
+- **Decisão:** restringir `/estaca/dados` via RLS às unidades delegadas em `user_unit_delegations`, mantendo total coerência com as exportações PDF/Excel e o princípio de menor privilégio.
 
-### `DEC-04` — Granularidade do cutover de dados reais (`02.05`)
-- **Opção A (Recomendada):** cutover por **Estaca inteira** (importação única idempotente + reconciliação completa + rollback via feature flag).
-- **Opção B:** migração gradual **unidade por unidade** (exige convivência híbrida temporária mais complexa entre dados locais e remotos).
+### `DEC-02` — Opção A + recuperação assistida segura (Aprovada): Login e recuperação de senha no Supabase Auth
+- **Decisão:**
+  1. **E-mail real obrigatório** no registro/ativação da conta (mantendo `username` como apelido/login exibido).
+  2. **Autorrecuperação por e-mail:** o próprio usuário pode solicitar redefinição de senha via Supabase Auth.
+  3. **Link assistido pelo líder:** o líder autorizado da Estaca (`gerenciamento_contas = 'alterar'`) continua podendo gerar um link de recuperação de uso único e expiração curta via backend seguro (Supabase Auth server-side, ex.: `auth.admin.generateLink({ type: 'recovery' })`).
+  4. **Privacidade e criptografia de senhas:** todas as senhas ficam armazenadas com hash/criptografia exclusivamente no **Supabase Auth (`auth.users`)** — **nenhum líder ou tabela `public.*` tem acesso às senhas** (nem em texto puro nem reversível), e a geração do link é registrada em `audit_logs`.
 
-### `DEC-05` — Escopo da 1ª onda de chaves paralelas (`02.05`)
-- **Contexto:** `contagem_atas_sacramentais` e `contagem_welcome_templates` já entram no backup unificado v2 (`01.10`). Restam escalas (`contagem_speaking_schedule_*`), overrides de guias/mordomias e preferências de notificação.
-- **Opção A (Recomendada):** incluir escalas mensais, overrides de guias/mordomias e preferências já na **1ª onda** da migração (`02.05`), eliminando todas as chaves de domínio no `LocalStorage`.
-- **Opção B:** migrar núcleo + atas + conferências na 1ª onda e manter escalas/guias/preferências para uma 2ª onda curta.
+### `DEC-03` — Opção A (Aprovada): Bucket `conference-assets` privado
+- **Decisão:** bucket **privado** no Supabase Storage, servido via Route Handler / URL assinada apenas enquanto o formulário estiver com `status = 'open'`.
 
-### `DEC-06` — Troca de contexto Estaca ↔ Unidade (`02.04`)
-- **Contexto:** hoje `switchActiveUnit` / `switchActiveToStake` fazem reload completo via `window.location`.
-- **Opção A (Recomendada):** evoluir para troca reativa de contexto em memória/estado (sem reload completo quando possível), preservando o isolamento de sessão server-side.
-- **Opção B:** manter o reload completo atual para simplicidade máxima na 1ª entrega em nuvem.
+### `DEC-04` — Opção A (Aprovada): Cutover por Estaca inteira
+- **Decisão:** importação única idempotente por Estaca inteira com reconciliação automática completa e rollback via feature flag `NEXT_PUBLIC_DATA_BACKEND`.
+
+### `DEC-05` — Opção A (Aprovada): Chaves paralelas na 1ª onda (`02.05`)
+- **Decisão:** incluir escalas mensais (`contagem_speaking_schedule_*`), overrides de guias/mordomias e preferências de notificação já na **1ª onda** de migração.
+
+### `DEC-06` — Opção A (Aprovada): Troca reativa Estaca ↔ Unidade
+- **Decisão:** evoluir `switchActiveUnit` / `switchActiveToStake` para estado reativo sem reload completo da página quando possível, preservando validação server-side da sessão.
 
 ## RESOLVIDOS COM DECISÃO HUMANA (Fase `01` / `questions.md`)
 - `Q1` Autosave de chamada dominical → entregue localmente em `01.11` (`attendance-draft.ts`).

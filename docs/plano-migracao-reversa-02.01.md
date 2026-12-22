@@ -23,16 +23,15 @@ Escopo desta etapa: **somente planejamento e especificação** (nenhum recurso n
 
 ---
 
-## 2. Síntese de decisões que exigem confirmação do usuário (`DEC-01` a `DEC-06`)
+## 2. Decisões confirmadas pelo usuário (`DEC-01` a `DEC-06` — `21/12/2026`)
 
-| ID | Tema | Recomendação | Alternativa |
+| ID | Tema | Decisão aprovada | Status |
 | --- | --- | --- | --- |
-| **`DEC-01`** | Visibilidade de `/estaca/dados` para Sumo Conselheiro | Restringir via RLS às unidades delegadas (coerente com exportações) | Permitir agregados da Estaca sem dados nominativos |
-| **`DEC-02`** | Login no Supabase Auth | Solicitar e-mail real na ativação/convite (mantendo `username` como apelido e reset nativo) | Login apenas por `username` com e-mail sintético interno e reset pelo admin |
-| **`DEC-03`** | Bucket `conference-assets` (imagens de conferência) | Bucket **privado** servido por proxy/URL assinada enquanto `status = 'open'` | Bucket público apenas para cabeçalho/OG |
-| **`DEC-04`** | Granularidade do cutover de dados reais | Cutover por **Estaca inteira** (importação única idempotente + reconciliação) | Migração gradual unidade por unidade |
-| **`DEC-05`** | Chaves paralelas (escalas, guias, preferências) | Incluir já na **1ª onda** de migração (`02.05`) | Deixar para 2ª onda curta |
-| **`DEC-06`** | Troca de contexto Estaca ↔ Unidade | Evoluir para troca reativa sem reload completo quando possível | Manter reload completo atual via `window.location` |
+| **`DEC-01`** | `/estaca/dados` para Sumo Conselheiro | **Opção A:** restringir via RLS às unidades delegadas (coerente com exportações) | ✅ Aprovado |
+| **`DEC-02`** | Login e recuperação de senha no Supabase Auth | **Opção A + recuperação assistida segura:** e-mail real **obrigatório** no registro/ativação, autorrecuperação por e-mail **e** link de recuperação de uso único gerado pelo líder via backend server-side (`auth.admin.generateLink`); senhas criptografadas exclusivamente em `auth.users`, **sem acesso dos líderes às senhas** | ✅ Aprovado |
+| **`DEC-03`** | Bucket `conference-assets` (imagens de conferência) | **Opção A:** bucket **privado** servido por proxy/URL assinada enquanto `status = 'open'` | ✅ Aprovado |
+| **`DEC-04`** | Granularidade do cutover de dados reais | **Opção A:** cutover por **Estaca inteira** (importação única idempotente + reconciliação) | ✅ Aprovado |
+| **`DEC-05`** | Chaves paralelas (escalas, guias, preferências) | **Opção A:** incluir já na **1ª onda** de migração (`02.05`) | ✅ Aprovado |
+| **`DEC-06`** | Troca de contexto Estaca ↔ Unidade | **Opção A:** evoluir para troca reativa sem reload completo quando possível | ✅ Aprovado |
 
-> **Atenção:** nenhuma implementação de `02.03`–`02.05` alterará regras de permissão sem sua confirmação explícita acima.
 > **Pré-requisito de dados reais (`00.02`):** executar e validar o backup manual do `LocalStorage` real conforme [guia-backup-e-restauracao-local.md](file:///d:/Vin%C3%ADcius/Contagem%20PLUS%20BACKUP/contagem+/docs/guia-backup-e-restauracao-local.md) antes da migração em `02.05`.

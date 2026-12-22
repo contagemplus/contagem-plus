@@ -4,13 +4,13 @@
   "engine": "antigravity",
   "mode": "interactive",
   "startedAt": "2026-12-21T22:50:00-03:00",
-  "lastCheckpoint": "2026-12-21T22:50:00-03:00",
+  "lastCheckpoint": "2026-12-21T23:35:00-03:00",
   "currentAgent": {
-    "agent": "inspector",
-    "phase": "user_confirmation",
-    "status": "awaiting_user_approval",
-    "topologyApproved": false,
-    "screenModeApproved": false
+    "agent": null,
+    "phase": null,
+    "status": "complete",
+    "topologyApproved": true,
+    "screenModeApproved": true
   },
   "completedAgents": [
     "paradigm_advisor",
@@ -20,14 +20,15 @@
     "screen_translator",
     "inspector"
   ],
-  "pendingDecisions": [
-    "DEC-01",
-    "DEC-02",
-    "DEC-03",
-    "DEC-04",
-    "DEC-05",
-    "DEC-06"
-  ],
+  "pendingDecisions": [],
+  "resolvedDecisions": {
+    "DEC-01": "A — /estaca/dados restrito via RLS às unidades delegadas ao Sumo Conselheiro",
+    "DEC-02": "A+ — e-mail real obrigatório no cadastro/ativação, autorrecuperação por e-mail e link assistido de uso único gerado pelo líder via Supabase Auth server-side, com senhas criptografadas exclusivamente em auth.users sem acesso dos líderes",
+    "DEC-03": "A — bucket conference-assets privado servido via proxy/URL assinada enquanto status='open'",
+    "DEC-04": "A — cutover por Estaca inteira com importação idempotente e reconciliação",
+    "DEC-05": "A — escalas mensais, overrides de guias/mordomias e preferências incluídos na 1ª onda (02.05)",
+    "DEC-06": "A — troca reativa Estaca <-> Unidade sem reload completo quando possível"
+  },
   "artifacts": [
     "migration_brief.md",
     "paradigm_decision.md",

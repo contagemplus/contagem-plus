@@ -27,13 +27,13 @@ producedBy: orchestrator
 | `target_architecture.md` | designer (Fase 2) | criado |
 | `data_migration_plan.md` | designer (Fase 2) | criado |
 | `parity_specs.md` | inspector | criado |
-| `ambiguity_log.md` | orchestrator | **6 decisões pendentes (`DEC-01`..`DEC-06`)** |
-| `.state.json` | orchestrator | `awaiting_user_approval` |
+| `ambiguity_log.md` | orchestrator | **0 decisões pendentes (`DEC-01`..`DEC-06` aprovadas)** |
+| `.state.json` | orchestrator | `complete` |
 | `handoff.md` | orchestrator | criado |
 
-## Bloqueadores antes de iniciar implementação na nuvem (`02.03`–`02.05`)
+## Pré-requisitos antes de iniciar execução na nuvem (`02.02`–`02.05`)
 
-- **`DEC-01`..`DEC-06`** em [`ambiguity_log.md`](ambiguity_log.md) aguardando confirmação explícita do usuário.
+- **Decisões de produto/permissões (`DEC-01`..`DEC-06`):** **✅ todas aprovadas em `21/12/2026`** (ver [`ambiguity_log.md`](ambiguity_log.md)).
 - **`00.02`** (backup manual do `LocalStorage` real pelo usuário) obrigatório antes da migração real de dados em `02.05`.
 - Autorização explícita do usuário para criar recursos externos (repositório GitHub privado, projetos Supabase Staging/Prod e projeto Vercel).
 
@@ -41,7 +41,7 @@ producedBy: orchestrator
 
 1. **`02.02` — GitHub privado e integração contínua:** criar repositório privado, publicar commit estável revisado (após autorização) e configurar GitHub Actions (`npm ci`, `tsc`, `lint`, `test:reference`, `test:logic`, `build`, `Gitleaks`, `Opengrep`).
 2. **`02.03` — Supabase — esquema, RLS e dados:** implementar migrations SQL de `target_data_model.md`, funções `SECURITY DEFINER`, `ENABLE/FORCE RLS` e testes positivos/negativos da matriz de `parity_specs.md`.
-3. **`02.04` — Autenticação e autorização:** integrar Supabase Auth SSR, substituir `auth_user`/`hashPassword`/`cf_admin_session` client-trusted, proteger `/api/notifications/push/subscribe` e adicionar opção "permanecer conectado" no `/login`.
+3. **`02.04` — Autenticação e autorização:** integrar Supabase Auth SSR com e-mail real obrigatório no registro/ativação, autorrecuperação por e-mail e link assistido de uso único gerado pelo líder via server-side (`DEC-02`, sem acesso às senhas); substituir `auth_user`/`hashPassword`/`cf_admin_session` client-trusted, proteger `/api/notifications/push/subscribe`, adicionar opção "permanecer conectado" no `/login` e evoluir troca reativa Estaca ↔ Unidade (`DEC-06`).
 4. **`02.05` — Persistência e migração de registros:** criar `lib/repositories/`, importador idempotente baseado em `legacy_id` + backup v2, reconciliação automática e migração de `.data/`.
 5. **`02.06` — Sincronização offline e concorrência:** implementar fila `outbox` com `idempotency_key` e resolução de conflitos (`409 Conflict`).
 6. **`02.07` — Integridade transacional, concorrência e idempotência:** RPCs transacionais (chamada + consumo de token retroativo, reorganização de unidades, importação de backup) e testes de concorrência.

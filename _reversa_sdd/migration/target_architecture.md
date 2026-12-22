@@ -16,7 +16,7 @@ producedBy: designer
 | Perfil existente | `role` | `access_mode` | `unit_access_scope` | Escopo de dados (RLS) | Cards `conselho` / `gestao` padrão |
 | --- | --- | --- | --- | --- | --- |
 | **Presidência / Secretário da Estaca** | `'estaca'` | `'geral'` | `null` | Todas as unidades e tabelas do próprio `stake_id` | 8 cards `conselho` = `alterar`; 5 cards `gestao` = `alterar` |
-| **Sumo Conselheiro** | `'estaca'` | `'restrito'` | `null` | Apenas próprio `stake_id`; acesso às unidades operacionais **somente** se listadas em `user_unit_delegations` (`unit_full_access = true`) *(ver `DEC-01` para `/estaca/dados`)* | `coordenacao_missionaria` = `alterar`; outros 7 cards `conselho` = `visualizar`; 5 cards `gestao` = `indisponivel` *(respeitando `permissions_override` explícito)* |
+| **Sumo Conselheiro** | `'estaca'` | `'restrito'` | `null` | Apenas próprio `stake_id`; acesso às unidades operacionais e `/estaca/dados` **somente** se listadas em `user_unit_delegations` (`unit_full_access = true`) — **`DEC-01 = A`** | `coordenacao_missionaria` = `alterar`; outros 7 cards `conselho` = `visualizar`; 5 cards `gestao` = `indisponivel` *(respeitando `permissions_override` explícito)* |
 | **Líder de Unidade** | `'unidade'` | `'restrito'` | `'full'` | Exclusivamente a própria `unit_id` (zero acesso a outras unidades ou à Estaca) | Todos os cards `conselho`/`gestao` = `indisponivel` |
 | **Coordenação Missionária da Unidade** | `'unidade'` | `'restrito'` | `'missionary_coordination'` | Exclusivamente a própria `unit_id` e apenas tabelas/rotas de coordenação missionária (`missionary_coordination_*`, leitura mínima de `members` elegíveis/visitantes) | Todos os cards `conselho`/`gestao` = `indisponivel` |
 | **Público anônimo (`/confirmar-presenca/[token]`)** | `anon` | — | — | **Zero acesso direto via RLS** às tabelas privadas; somente via Route Handlers server-side com projeção mínima (`toPublicConferenceForm`, `{ ref, fullName }`), rate limit persistente e honeypot | N/A |
@@ -32,7 +32,14 @@ producedBy: designer
    - `public.has_card_access(target_stake_id uuid, module text, card_id text, required_level text)` → replica exatamente `resolveAccountPermissions` no SQL.
 3. **Políticas explícitas separadas por comando** (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) usando `(select auth.uid())` para cache por statement pelo planejador do Postgres.
 4. **Notas sensíveis (`ministration_notes`, `covenant_progress.coordinationNotes`, `friend_info.notes`):** nunca retornadas em endpoints públicos nem expostas fora da própria `unit_id` / perfis autorizados da Estaca (`questions.md#pergunta-8`).
-5. **`SUPABASE_SERVICE_ROLE_KEY`:** restrita a Route Handlers server-side estritamente necessários (ex.: envio público `/api/conference-forms/[token]`, importador CLI/admin, cron de notificações), **nunca** prefixada com `NEXT_PUBLIC_` e nunca enviada ao navegador.
+5. **`SUPABASE_SERVICE_ROLE_KEY`:** restrita a Route Handlers server-side estritamente necessários (ex.: envio público `/api/conference-forms/[token]`, geração de link de recuperação assistida pelo líder via `auth.admin.generateLink({ type: 'recovery' })`, importador CLI/admin e cron de notificações), **nunca** prefixada com `NEXT_PUBLIC_` e nunca enviada ao navegador.
+6. **Decisões fechadas (`DEC-01`..`DEC-06`, `21/12/2026`):**
+   - `DEC-01 (A)`: `/estaca/dados` restrito via RLS às unidades delegadas ao Sumo Conselheiro.
+   - `DEC-02 (A+)`: e-mail real **obrigatório** ao registrar/ativar a conta; autorrecuperação de senha por e-mail via Supabase Auth **e** link de recuperação de uso único/expiração curta gerado pelo líder autorizado da Estaca via backend server-side (`audit_logs`); senhas criptografadas exclusivamente em `auth.users`, **zero acesso dos líderes às senhas**.
+   - `DEC-03 (A)`: bucket `conference-assets` privado servido via proxy/URL assinada enquanto `status = 'open'`.
+   - `DEC-04 (A)`: cutover por Estaca inteira com importação idempotente e reconciliação.
+   - `DEC-05 (A)`: escalas mensais, overrides de guias/mordomias e preferências incluídos já na 1ª onda (`02.05`).
+   - `DEC-06 (A)`: troca reativa Estaca ↔ Unidade sem reload completo quando possível.
 
 ## 3. Ambientes, Segredos e CI/CD
 
