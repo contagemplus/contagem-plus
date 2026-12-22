@@ -7,7 +7,8 @@ Status: **Concluída e validada localmente contra PostgreSQL real isolado (`@ele
 
 ## 1. Escopo Auditado e Endurecido
 
-Migration adicionada: [20261222000500_0207_transactional_integrity.sql](file:///d:/Vin%C3%ADcius/Contagem%20PLUS%20BACKUP/contagem+/supabase/migrations/20261222000500_0207_transactional_integrity.sql)
+Migration adicionada: [20261222000500_0207_transactional_integrity.sql](file:///d:/Vin%C3%ADcius/Contagem%20PLUS%20BACKUP/contagem+/supabase/migrations/20261222000500_0207_transactional_integrity.sql)  
+Hardening complementar: [20261222000600_0207_harden_attendance_rpc.sql](file:///d:/Vin%C3%ADcius/Contagem%20PLUS%20BACKUP/contagem+/supabase/migrations/20261222000600_0207_harden_attendance_rpc.sql) (validação fail-fast de `p_records`, isolamento `stake_id + unit_id`, `p_allow_empty_records` explícito e upsert seletivo preservando `id`/`created_at` dos registros mantidos).
 
 Todas as 4 RPCs permanecem **`SECURITY INVOKER` + `SET search_path = ''`** (zero `SECURITY DEFINER` em `public`, zero grants para `public`/`anon`):
 

@@ -12,6 +12,7 @@ const IDS = {
   users: {
     presA: '10000000-0000-4000-8000-000000000001',
     liderA1: '10000000-0000-4000-8000-000000000003',
+    missaoA1: '10000000-0000-4000-8000-000000000004',
     presB: '10000000-0000-4000-8000-000000000006',
   },
   stakes: {
@@ -26,6 +27,7 @@ const IDS = {
   members: {
     a1_1: '50000000-0000-4000-8000-000000000001',
     a1_2: '50000000-0000-4000-8000-000000000002',
+    a2_1: '50000000-0000-4000-8000-000000000003',
     b1_1: '50000000-0000-4000-8000-000000000004',
   },
 };
@@ -482,5 +484,351 @@ describe('02.07 — Integridade transacional, concorrência e idempotência (Pos
         and has_function_privilege('anon', p.oid, 'EXECUTE');
     `);
     assert.deepEqual(anonExec.rows, []);
+  });
+
+  it('7. save_attendance_session_atomic: entradas inválidas (NULL, {}, string, item malformado, [] acidental) preservam registros intactos', async () => {
+    // Cria 2 membros próprios em A1 (a1_1/a1_2 foram transferidos para A2 no teste 3)
+    const mA1One = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) =>
+      (await tx.query<{ id: string }>(
+        `select public.create_member_with_history($1, $2, 'Membro Teste 7A', 'M', '2026-09-01', 'membro', 't7-a', $3::uuid) as id;`,
+        [IDS.stakes.a, IDS.units.a1, crypto.randomUUID()]
+      )).rows[0].id
+    );
+    const mA1Two = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) =>
+      (await tx.query<{ id: string }>(
+        `select public.create_member_with_history($1, $2, 'Membro Teste 7B', 'F', '2026-09-01', 'membro', 't7-b', $3::uuid) as id;`,
+        [IDS.stakes.a, IDS.units.a1, crypto.randomUUID()]
+      )).rows[0].id
+    );
+
+    const createRes = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      return (
+        await tx.query<{ res: { session_id: string; version: number; records_saved: number } }>(
+          `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 2, null, 0, 'completed', 'Inicial', null, $5::uuid, null, false) as res;`,
+          [
+            IDS.stakes.a,
+            IDS.units.a1,
+            '2026-09-06',
+            JSON.stringify([
+              { member_id: mA1One, present: true, member_name_snapshot: 'M1' },
+              { member_id: mA1Two, present: false, member_name_snapshot: 'M2' },
+            ]),
+            crypto.randomUUID(),
+          ]
+        )
+      ).rows[0].res;
+    });
+    assert.equal(createRes.version, 1);
+    assert.equal(createRes.records_saved, 2);
+
+    const verifyUnchanged = async (label: string) => {
+      const s = await db.query<{ version: number; notes: string }>(
+        `select version, notes from public.attendance_sessions where id = $1;`,
+        [createRes.session_id]
+      );
+      const r = await db.query<{ member_id: string; present: boolean }>(
+        `select member_id, present from public.attendance_records where session_id = $1 order by member_id;`,
+        [createRes.session_id]
+      );
+      assert.equal(Number(s.rows[0].version), 1, `${label}: version deveria permanecer 1`);
+      assert.equal(s.rows[0].notes, 'Inicial', `${label}: notes nao deveria mudar`);
+      assert.equal(r.rows.length, 2, `${label}: os 2 registros deveriam ser preservados`);
+    };
+
+    const badPayloads: Array<{ label: string; sqlVal: string | null }> = [
+      { label: 'NULL', sqlVal: null },
+      { label: 'objeto {}', sqlVal: '{}' },
+      { label: 'string', sqlVal: '"invalido"' },
+      { label: 'array de numero', sqlVal: '[123]' },
+      { label: 'member_id invalido', sqlVal: JSON.stringify([{ member_id: 'nao-uuid', present: true, member_name_snapshot: 'M1' }]) },
+      { label: 'present nao booleano', sqlVal: JSON.stringify([{ member_id: mA1One, present: 'sim', member_name_snapshot: 'M1' }]) },
+      { label: 'nome vazio', sqlVal: JSON.stringify([{ member_id: mA1One, present: true, member_name_snapshot: '   ' }]) },
+      { label: 'lista vazia acidental em edicao completed', sqlVal: '[]' },
+    ];
+
+    for (const bp of badPayloads) {
+      await assert.rejects(
+        () =>
+          asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+            await tx.query(
+              `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 2, null, 0, 'completed', 'Edit ruim', 1, null, null, false);`,
+              [IDS.stakes.a, IDS.units.a1, '2026-09-06', bp.sqlVal]
+            );
+          }),
+        (err: unknown) => (err as { code?: string }).code === '22023',
+        `Esperado 22023 para ${bp.label}`
+      );
+      await verifyUnchanged(bp.label);
+    }
+  });
+
+  it('8. save_attendance_session_atomic: edição com remoção seletiva preserva id mantido e aceita [] somente explícito', async () => {
+    const otherSessionBefore = await db.query<{ cnt: string }>(
+      `select count(*)::text as cnt from public.attendance_sessions where unit_id = $1 and session_date = '2026-12-20';`,
+      [IDS.units.a1]
+    );
+    const otherRecordsBefore = await db.query<{ cnt: string }>(
+      `select count(*)::text as cnt from public.attendance_records where session_id = '60000000-0000-4000-8000-0000000000a1';`
+    );
+
+    const mOne = (await db.query<{ id: string }>(`select id from public.members where legacy_id = 't7-a';`)).rows[0].id;
+    const mTwo = (await db.query<{ id: string }>(`select id from public.members where legacy_id = 't7-b';`)).rows[0].id;
+
+    const created = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      return (
+        await tx.query<{ res: { session_id: string; version: number } }>(
+          `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 1, null, 0, 'completed', 'V1', null, $5::uuid, null, false) as res;`,
+          [
+            IDS.stakes.a,
+            IDS.units.a1,
+            '2026-09-13',
+            JSON.stringify([
+              { member_id: mOne, present: true, member_name_snapshot: 'M1' },
+              { member_id: mTwo, present: false, member_name_snapshot: 'M2' },
+            ]),
+            crypto.randomUUID(),
+          ]
+        )
+      ).rows[0].res;
+    });
+
+    const keptRowBefore = (
+      await db.query<{ id: string }>(
+        `select id from public.attendance_records where session_id = $1 and member_id = $2;`,
+        [created.session_id, mOne]
+      )
+    ).rows[0].id;
+
+    // Edição v1 -> v2: remove mTwo e mantém mOne (com present alterado para false)
+    const edited = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      return (
+        await tx.query<{ res: { version: number; records_saved: number } }>(
+          `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 1, null, 0, 'completed', 'V2', 1, $5::uuid, null, false) as res;`,
+          [
+            IDS.stakes.a,
+            IDS.units.a1,
+            '2026-09-13',
+            JSON.stringify([
+              { member_id: mOne, present: false, member_name_snapshot: 'M1 atualizado' },
+            ]),
+            crypto.randomUUID(),
+          ]
+        )
+      ).rows[0].res;
+    });
+    assert.equal(edited.version, 2);
+    assert.equal(edited.records_saved, 1);
+
+    const rowsAfterEdit = (
+      await db.query<{ id: string; member_id: string; present: boolean }>(
+        `select id, member_id, present from public.attendance_records where session_id = $1;`,
+        [created.session_id]
+      )
+    ).rows;
+    assert.equal(rowsAfterEdit.length, 1);
+    assert.equal(rowsAfterEdit[0].id, keptRowBefore, 'Registro mantido preserva UUID original via upsert');
+    assert.equal(rowsAfterEdit[0].member_id, mOne);
+    assert.equal(rowsAfterEdit[0].present, false);
+
+    // Outra sessão da mesma unidade permanece intacta
+    const otherSessionAfter = await db.query<{ cnt: string }>(
+      `select count(*)::text as cnt from public.attendance_sessions where unit_id = $1 and session_date = '2026-12-20';`,
+      [IDS.units.a1]
+    );
+    const otherRecordsAfter = await db.query<{ cnt: string }>(
+      `select count(*)::text as cnt from public.attendance_records where session_id = '60000000-0000-4000-8000-0000000000a1';`
+    );
+    assert.equal(otherSessionAfter.rows[0].cnt, otherSessionBefore.rows[0].cnt);
+    assert.equal(otherRecordsAfter.rows[0].cnt, otherRecordsBefore.rows[0].cnt);
+
+    // Edição v2 -> v3: lista vazia permitida quando status = 'no_meeting'
+    const noMeeting = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      return (
+        await tx.query<{ res: { version: number; records_saved: number } }>(
+          `select public.save_attendance_session_atomic($1, $2, $3::date, '[]'::jsonb, null, 0, null, 0, 'no_meeting', 'Sem reuniao', 2, $4::uuid, null, false) as res;`,
+          [IDS.stakes.a, IDS.units.a1, '2026-09-13', crypto.randomUUID()]
+        )
+      ).rows[0].res;
+    });
+    assert.equal(noMeeting.version, 3);
+    assert.equal(noMeeting.records_saved, 0);
+
+    // Repopula v3 -> v4 e limpa explicitamente v4 -> v5 com allow_empty_records=true
+    await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      await tx.query(
+        `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 0, null, 0, 'completed', 'V4', 3, $5::uuid, null, false);`,
+        [IDS.stakes.a, IDS.units.a1, '2026-09-13', JSON.stringify([{ member_id: mOne, present: true, member_name_snapshot: 'M1' }]), crypto.randomUUID()]
+      );
+    });
+    const explicitClear = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      return (
+        await tx.query<{ res: { version: number; records_saved: number } }>(
+          `select public.save_attendance_session_atomic($1, $2, $3::date, '[]'::jsonb, null, 0, null, 0, 'completed', 'Limpeza explicita', 4, $4::uuid, null, true) as res;`,
+          [IDS.stakes.a, IDS.units.a1, '2026-09-13', crypto.randomUUID()]
+        )
+      ).rows[0].res;
+    });
+    assert.equal(explicitClear.version, 5);
+    assert.equal(explicitClear.records_saved, 0);
+  });
+
+  it('9. save_attendance_session_atomic: falha na gravação preserva estado anterior, bloqueia membro cross-unit/cross-stake e isola RLS', async () => {
+    const mOne = (await db.query<{ id: string }>(`select id from public.members where legacy_id = 't7-a';`)).rows[0].id;
+    const mTwo = (await db.query<{ id: string }>(`select id from public.members where legacy_id = 't7-b';`)).rows[0].id;
+
+    const created = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      return (
+        await tx.query<{ res: { session_id: string; version: number } }>(
+          `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 1, null, 0, 'completed', 'Original', null, $5::uuid, null, false) as res;`,
+          [
+            IDS.stakes.a,
+            IDS.units.a1,
+            '2026-09-20',
+            JSON.stringify([{ member_id: mOne, present: true, member_name_snapshot: 'M1' }]),
+            crypto.randomUUID(),
+          ]
+        )
+      ).rows[0].res;
+    });
+
+    // 9.1 Falha de permissão retroativa após UPDATE/DELETE sofre ROLLBACK total
+    await assert.rejects(
+      () =>
+        asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+          await tx.query(
+            `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 5, null, 0, 'completed', 'Nao deveria gravar', 1, $5::uuid, $6::uuid, false);`,
+            [
+              IDS.stakes.a,
+              IDS.units.a1,
+              '2026-09-20',
+              JSON.stringify([{ member_id: mTwo, present: true, member_name_snapshot: 'M2' }]),
+              crypto.randomUUID(),
+              '95000000-0000-4000-8000-999999999999',
+            ]
+          );
+        }),
+      (err: unknown) => (err as { code?: string }).code === '42501'
+    );
+
+    // 9.2 Membro de OUTRA UNIDADE (a2_1 em A2) rejeitado com 23503 mesmo para presA (isolamento estrito entre unidades)
+    await assert.rejects(
+      () =>
+        asRole(db, 'authenticated', IDS.users.presA, async (tx) => {
+          await tx.query(
+            `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 1, null, 0, 'completed', 'Cross unit', 1, null, null, false);`,
+            [
+              IDS.stakes.a,
+              IDS.units.a1,
+              '2026-09-20',
+              JSON.stringify([{ member_id: IDS.members.a2_1, present: true, member_name_snapshot: 'Outro A2' }]),
+            ]
+          );
+        }),
+      (err: unknown) => (err as { code?: string }).code === '23503'
+    );
+
+    // 9.3 Membro de OUTRA ESTACA (b1_1) rejeitado com 23503 antes de qualquer exclusão
+    await assert.rejects(
+      () =>
+        asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+          await tx.query(
+            `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 1, null, 0, 'completed', 'Cross stake', 1, null, null, false);`,
+            [
+              IDS.stakes.a,
+              IDS.units.a1,
+              '2026-09-20',
+              JSON.stringify([{ member_id: IDS.members.b1_1, present: true, member_name_snapshot: 'Outro B1' }]),
+            ]
+          );
+        }),
+      (err: unknown) => (err as { code?: string }).code === '23503'
+    );
+
+    // 9.4 missao_a1, presB e anon bloqueados
+    await assert.rejects(
+      () =>
+        asRole(db, 'authenticated', IDS.users.missaoA1, async (tx) => {
+          await tx.query(
+            `select public.save_attendance_session_atomic($1, $2, $3::date, '[]'::jsonb, null, 0, null, 0, 'no_meeting', 'Missao nao edita', 1, null, null, true);`,
+            [IDS.stakes.a, IDS.units.a1, '2026-09-20']
+          );
+        }),
+      (err: unknown) => ['42501', 'P0002'].includes((err as { code?: string }).code || '')
+    );
+    await assert.rejects(
+      () =>
+        asRole(db, 'authenticated', IDS.users.presB, async (tx) => {
+          await tx.query(
+            `select public.save_attendance_session_atomic($1, $2, $3::date, '[]'::jsonb, null, 0, null, 0, 'no_meeting', 'Hack', 1, null, null, true);`,
+            [IDS.stakes.a, IDS.units.a1, '2026-09-20']
+          );
+        }),
+      (err: unknown) => ['42501', 'P0002'].includes((err as { code?: string }).code || '')
+    );
+    await assert.rejects(
+      () =>
+        asRole(db, 'anon', null, async (tx) => {
+          await tx.query(
+            `select public.save_attendance_session_atomic($1, $2, $3::date, '[]'::jsonb);`,
+            [IDS.stakes.a, IDS.units.a1, '2026-09-20']
+          );
+        }),
+      (err: unknown) => (err as { code?: string }).code === '42501'
+    );
+
+    // Estado original 100% preservado
+    const sessAfter = (
+      await db.query<{ version: number; notes: string; visitors_count: number }>(
+        `select version, notes, visitors_count from public.attendance_sessions where id = $1;`,
+        [created.session_id]
+      )
+    ).rows[0];
+    const recsAfter = (
+      await db.query<{ member_id: string; present: boolean }>(
+        `select member_id, present from public.attendance_records where session_id = $1;`,
+        [created.session_id]
+      )
+    ).rows;
+    assert.equal(Number(sessAfter.version), 1);
+    assert.equal(sessAfter.notes, 'Original');
+    assert.equal(Number(sessAfter.visitors_count), 1);
+    assert.equal(recsAfter.length, 1);
+    assert.equal(recsAfter[0].member_id, mOne);
+    assert.equal(recsAfter[0].present, true);
+
+    // 9.5 Replay idempotente da edição e OCC stale
+    const editKey = crypto.randomUUID();
+    const editOk = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      return (
+        await tx.query<{ res: { version: number; idempotent_replay: boolean } }>(
+          `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 2, null, 0, 'completed', 'Edit ok', 1, $5::uuid, null, false) as res;`,
+          [IDS.stakes.a, IDS.units.a1, '2026-09-20', JSON.stringify([{ member_id: mOne, present: true, member_name_snapshot: 'M1' }]), editKey]
+        )
+      ).rows[0].res;
+    });
+    assert.equal(editOk.version, 2);
+    assert.equal(editOk.idempotent_replay, false);
+
+    const replayOk = await asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+      return (
+        await tx.query<{ res: { version: number; idempotent_replay: boolean } }>(
+          `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 2, null, 0, 'completed', 'Edit ok', 1, $5::uuid, null, false) as res;`,
+          [IDS.stakes.a, IDS.units.a1, '2026-09-20', JSON.stringify([{ member_id: mOne, present: true, member_name_snapshot: 'M1' }]), editKey]
+        )
+      ).rows[0].res;
+    });
+    assert.equal(replayOk.idempotent_replay, true);
+    assert.equal(replayOk.version, 2);
+
+    await assert.rejects(
+      () =>
+        asRole(db, 'authenticated', IDS.users.liderA1, async (tx) => {
+          await tx.query(
+            `select public.save_attendance_session_atomic($1, $2, $3::date, $4::jsonb, null, 9, null, 0, 'completed', 'Stale', 1, null, null, false);`,
+            [IDS.stakes.a, IDS.units.a1, '2026-09-20', JSON.stringify([{ member_id: mOne, present: true, member_name_snapshot: 'M1' }])]
+          );
+        }),
+      (err: unknown) => (err as { code?: string }).code === '40001'
+    );
   });
 });
