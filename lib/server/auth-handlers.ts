@@ -17,11 +17,22 @@ import {
   resolveServerCardAccess,
   resolveServerSession,
 } from '@/lib/server/auth-guard';
+import { validatePasswordStrength } from '@/lib/security/password-policy';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 import { createSupabaseAdminClient, createSupabaseServerClient } from '@/lib/supabase/server';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ALLOWED_OTP_TYPES = new Set([
+  'recovery',
+  'invite',
+  'magiclink',
+  'email',
+  'signup',
+  'email_change',
+] as const);
+
+export type AllowedOtpType = 'recovery' | 'invite' | 'magiclink' | 'email' | 'signup' | 'email_change';
 
 export interface AuthHandlerDeps extends AuthGuardDeps {
   signInWithPassword?: (credentials: { email: string; password: string }) => Promise<{
@@ -65,6 +76,83 @@ export interface AuthHandlerDeps extends AuthGuardDeps {
     email: string;
     password: string;
   }) => Promise<{ ok: true; username: string } | { ok: false; status: number; error: string }>;
+  exchangeCodeForSession?: (code: string) => Promise<{ ok: boolean }>;
+  verifyOtpTokenHash?: (params: {
+    tokenHash: string;
+    type: AllowedOtpType;
+  }) => Promise<{ ok: boolean }>;
+}
+
+export function sanitizeRelativeRedirectPath(
+  rawNext: string | null | undefined,
+  fallback = '/login'
+): string {
+  if (!rawNext || typeof rawNext !== 'string') return fallback;
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith('/')) return fallback;
+  if (trimmed.startsWith('//')) return fallback;
+  if (trimmed.includes('\\')) return fallback;
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+export async function handleAuthCallback(
+  request: NextRequest,
+  deps?: AuthHandlerDeps
+): Promise<NextResponse> {
+  const safeNext = sanitizeRelativeRedirectPath(request.nextUrl.searchParams.get('next'), '/login');
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (!useSupabase) {
+    return NextResponse.redirect(new URL(safeNext, request.nextUrl.origin), {
+      headers: NO_STORE_HEADERS,
+    });
+  }
+
+  const code = request.nextUrl.searchParams.get('code')?.trim() || '';
+  const tokenHash = request.nextUrl.searchParams.get('token_hash')?.trim() || '';
+  const rawType = request.nextUrl.searchParams.get('type')?.trim() || '';
+
+  if (code) {
+    const exchange =
+      deps?.exchangeCodeForSession ??
+      (async (authCode: string) => {
+        const supabase = await createSupabaseServerClient();
+        const { error } = await supabase.auth.exchangeCodeForSession(authCode);
+        return { ok: !error };
+      });
+    const res = await exchange(code).catch(() => ({ ok: false }));
+    if (res.ok) {
+      return NextResponse.redirect(new URL(safeNext, request.nextUrl.origin), {
+        headers: NO_STORE_HEADERS,
+      });
+    }
+    return NextResponse.redirect(new URL('/login?auth_error=callback_failed', request.nextUrl.origin), {
+      headers: NO_STORE_HEADERS,
+    });
+  }
+
+  if (tokenHash && ALLOWED_OTP_TYPES.has(rawType as AllowedOtpType)) {
+    const verify =
+      deps?.verifyOtpTokenHash ??
+      (async (params: { tokenHash: string; type: AllowedOtpType }) => {
+        const supabase = await createSupabaseServerClient();
+        const { error } = await supabase.auth.verifyOtp({
+          token_hash: params.tokenHash,
+          type: params.type,
+        });
+        return { ok: !error };
+      });
+    const res = await verify({ tokenHash, type: rawType as AllowedOtpType }).catch(() => ({ ok: false }));
+    if (res.ok) {
+      return NextResponse.redirect(new URL(safeNext, request.nextUrl.origin), {
+        headers: NO_STORE_HEADERS,
+      });
+    }
+  }
+
+  return NextResponse.redirect(new URL('/login?auth_error=callback_failed', request.nextUrl.origin), {
+    headers: NO_STORE_HEADERS,
+  });
 }
 
 function hashTokenSha256(token: string): string {
@@ -185,7 +273,7 @@ export async function handleAuthLogin(
           const supabase = await createSupabaseServerClient();
           await supabase.auth.signOut({ scope: 'global' });
         });
-      await signOut().catch(() => {});
+      await signOut().catch(() => { });
       return NextResponse.json(
         { error: 'Esta conta está desativada ou pendente de ativação.' },
         { status: 403, headers: NO_STORE_HEADERS }
@@ -286,7 +374,7 @@ export async function handleAuthLogout(
         const supabase = await createSupabaseServerClient();
         await supabase.auth.signOut({ scope: 'global' });
       });
-    await signOut().catch(() => {});
+    await signOut().catch(() => { });
   }
 
   const secure = cookieSecureFlag(request);
@@ -361,7 +449,7 @@ export async function handleRecoveryRequest(
 
   const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
   if (useSupabase) {
-    const redirectTo = `${request.nextUrl.origin}/login`;
+    const redirectTo = `${request.nextUrl.origin}/auth/callback?next=/login`;
     const sendReset =
       deps?.requestPasswordResetEmail ??
       (async (targetEmail: string, targetRedirect: string) => {
@@ -369,7 +457,7 @@ export async function handleRecoveryRequest(
         await supabase.auth.resetPasswordForEmail(targetEmail, { redirectTo: targetRedirect });
       });
     // Resposta genérica anti-enumeração mesmo que o e-mail não exista
-    await sendReset(email, redirectTo).catch(() => {});
+    await sendReset(email, redirectTo).catch(() => { });
   }
 
   return NextResponse.json(
@@ -464,7 +552,7 @@ export async function handleGenerateRecoveryLink(
     );
   }
 
-  const redirectTo = `${request.nextUrl.origin}/login`;
+  const redirectTo = `${request.nextUrl.origin}/auth/callback?next=/login`;
   const genLink =
     deps?.generateRecoveryLink ??
     (async (targetEmail: string, targetRedirect: string) => {
@@ -539,9 +627,10 @@ export async function handleAcceptInvite(
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
-  if (password.length < 8) {
+  const passwordCheck = validatePasswordStrength(password, { email });
+  if (!passwordCheck.ok) {
     return NextResponse.json(
-      { error: 'A senha deve ter pelo menos 8 caracteres.' },
+      { error: passwordCheck.error, code: passwordCheck.code },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }

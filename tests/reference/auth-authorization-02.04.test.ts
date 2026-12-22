@@ -15,13 +15,16 @@ import {
 } from '@/lib/server/auth-guard';
 import {
   handleAcceptInvite,
+  handleAuthCallback,
   handleAuthLogin,
   handleAuthLogout,
   handleAuthMe,
   handleConferenceSessionPost,
   handleGenerateRecoveryLink,
   handleRecoveryRequest,
+  sanitizeRelativeRedirectPath,
 } from '@/lib/server/auth-handlers';
+import { validatePasswordStrength } from '@/lib/security/password-policy';
 import { resetRateLimitsForTests } from '@/lib/server/conference-forms-security';
 import {
   DELETE as deletePushSub,
@@ -421,5 +424,137 @@ describe('02.04 — Autenticação e autorização server-side', () => {
     assert.equal(evaluatePrivilegedMfaRequirement(SESSIONS.liderA1).requiredForProduction, false);
     assert.equal(fs.existsSync(path.join(process.cwd(), 'proxy.ts')), true, 'Next.js 16 proxy.ts deve existir');
     assert.equal(fs.existsSync(path.join(process.cwd(), 'middleware.ts')), false, 'middleware.ts depreciado nao deve existir');
+  });
+
+  it('7. politica gratuita de senha forte compensa Leaked Password Protection (Supabase Free)', async () => {
+    assert.equal(validatePasswordStrength('12345').ok, false);
+    assert.equal(validatePasswordStrength('A1!'.repeat(45)).ok, false);
+    assert.equal(validatePasswordStrength('abcdefghij').ok, false);
+    assert.equal(validatePasswordStrength('1234567890').ok, false);
+    assert.equal(validatePasswordStrength('aaaaaaaaaa').ok, false);
+    assert.equal(validatePasswordStrength('Password123!').ok, false);
+    assert.equal(validatePasswordStrength('Mudar12345!').ok, false);
+    assert.equal(validatePasswordStrength('Contagem123!').ok, false);
+    assert.equal(
+      validatePasswordStrength('JoaoSilva2026!A', { email: 'joaosilva@example.test' }).ok,
+      false
+    );
+    assert.equal(
+      validatePasswordStrength('LiderAla2026!A', { username: 'liderala' }).ok,
+      false
+    );
+    assert.equal(
+      validatePasswordStrength('V3r1f!c4_Estaca#29', { email: 'joaosilva@example.test', username: 'liderala' }).ok,
+      true
+    );
+
+    const weakInviteRes = await handleAcceptInvite(
+      new NextRequest('http://127.0.0.1:3000/api/auth/invites/accept', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.55' },
+        body: JSON.stringify({
+          token: 't'.repeat(24),
+          email: 'novo@example.test',
+          password: 'Password123!',
+        }),
+      }),
+      { useSupabase: true }
+    );
+    assert.equal(weakInviteRes.status, 400);
+    const weakInviteJson = (await weakInviteRes.json()) as { code?: string };
+    assert.equal(weakInviteJson.code, 'PASSWORD_COMMON_LEAKED');
+  });
+
+  it('8. callback PKCE/OTP (/auth/callback) compativel com Redirect URLs do Supabase e protegido contra Open Redirect', async () => {
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'app/auth/callback/route.ts')), true);
+
+    assert.equal(sanitizeRelativeRedirectPath('/estaca/dashboard'), '/estaca/dashboard');
+    assert.equal(sanitizeRelativeRedirectPath('https://evil.test/phish'), '/login');
+    assert.equal(sanitizeRelativeRedirectPath('//evil.test/phish'), '/login');
+    assert.equal(sanitizeRelativeRedirectPath('/\\evil.test/phish'), '/login');
+    assert.equal(sanitizeRelativeRedirectPath('/ok\r\nSet-Cookie: bad=1'), '/login');
+
+    // PKCE ?code=...
+    let receivedCode = '';
+    const pkceRes = await handleAuthCallback(
+      new NextRequest('https://preview.example.test/auth/callback?code=synth-code-123&next=/estaca'),
+      {
+        useSupabase: true,
+        exchangeCodeForSession: async (code) => {
+          receivedCode = code;
+          return { ok: true };
+        },
+      }
+    );
+    assert.equal(receivedCode, 'synth-code-123');
+    assert.equal(pkceRes.status, 307);
+    assert.equal(pkceRes.headers.get('location'), 'https://preview.example.test/estaca');
+    assert.equal(pkceRes.headers.get('cache-control'), 'no-store');
+
+    // OTP ?token_hash=...&type=recovery
+    let otpType = '';
+    const otpRes = await handleAuthCallback(
+      new NextRequest(
+        'https://preview.example.test/auth/callback?token_hash=synth-hash&type=recovery&next=//evil.test'
+      ),
+      {
+        useSupabase: true,
+        verifyOtpTokenHash: async (params) => {
+          otpType = params.type;
+          return { ok: true };
+        },
+      }
+    );
+    assert.equal(otpType, 'recovery');
+    assert.equal(otpRes.status, 307);
+    assert.equal(otpRes.headers.get('location'), 'https://preview.example.test/login');
+
+    // Tipo invalido ou parametros ausentes
+    const badTypeRes = await handleAuthCallback(
+      new NextRequest('https://preview.example.test/auth/callback?token_hash=synth-hash&type=admin_hack'),
+      { useSupabase: true }
+    );
+    assert.equal(badTypeRes.headers.get('location'), 'https://preview.example.test/login?auth_error=callback_failed');
+
+    // Recovery request e generate-link apontam para /auth/callback?next=/login
+    let capturedReqRedirect = '';
+    await handleRecoveryRequest(
+      new NextRequest('https://preview.example.test/api/auth/recovery/request', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.88' },
+        body: JSON.stringify({ email: 'synth@example.test' }),
+      }),
+      {
+        useSupabase: true,
+        requestPasswordResetEmail: async (_email, redirectTo) => {
+          capturedReqRedirect = redirectTo;
+        },
+      }
+    );
+    assert.equal(capturedReqRedirect, 'https://preview.example.test/auth/callback?next=/login');
+
+    let capturedGenRedirect = '';
+    await handleGenerateRecoveryLink(
+      new NextRequest('https://preview.example.test/api/auth/recovery/generate-link', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.89' },
+        body: JSON.stringify({ targetUserId: 'usr-lider-a1' }),
+      }),
+      {
+        ...makeSupaDeps(SESSIONS.presA),
+        findRecoveryTarget: async () => ({
+          id: 'usr-lider-a1',
+          email: 'lider-a1@example.test',
+          status: 'active',
+          stake_id: 'stake-a',
+        }),
+        generateRecoveryLink: async (_email, redirectTo) => {
+          capturedGenRedirect = redirectTo;
+          return 'https://example.test/auth/recovery?one-time=synth';
+        },
+        writeAuditLog: async () => {},
+      }
+    );
+    assert.equal(capturedGenRedirect, 'https://preview.example.test/auth/callback?next=/login');
   });
 });

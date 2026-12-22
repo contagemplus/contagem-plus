@@ -65,7 +65,7 @@ Caso precise testar endpoints administrativos que dependem de `SUPABASE_SERVICE_
 
 ### 6.2 Supabase Auth Staging (Dashboard)
 1. Em **Supabase → `contagem-plus-staging` → Authentication → Providers / Attack Protection**, habilite **Leaked Password Protection** (aviso `WARN` reportado pelo Advisor de segurança).
-2. Em **Authentication → URL Configuration**, mantenha apenas URLs de teste (`https://contagem-plus-git-preview-0208-staging-contagem-plus.vercel.app/**` e `http://localhost:3000/**`) como *Redirect URLs* permitidas durante a fase de Staging.
+2. Em **Authentication → URL Configuration**, manter `Site URL` e *Redirect URLs* configurados apenas para os ambientes de teste (`https://contagem-plus-git-preview-0208-staging-contagem-plus.vercel.app/**` e `http://localhost:3000/**`). A rota `/auth/callback` (`app/auth/callback/route.ts`, suporte PKCE `?code=...` e OTP `?token_hash=...&type=...` com proteção anti-Open Redirect) já é coberta pelo curinga `/**` e fica ativa no Preview após o próximo PR/sync da branch `preview/02.08-staging`.
 
 ## 7. Evidências de smoke tests, headers e integridade
 
