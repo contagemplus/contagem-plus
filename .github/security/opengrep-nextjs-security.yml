@@ -3,27 +3,12 @@ rules:
     languages: [typescript, javascript]
     severity: ERROR
     message: >-
-      Uso de sink de XSS no DOM (innerHTML, outerHTML ou document.write). Use
-      renderizacao declarativa segura ou sanitizacao validada.
+      Uso de sink de XSS no DOM (dangerouslySetInnerHTML, innerHTML, outerHTML ou
+      document.write). Use renderizacao declarativa segura ou sanitizacao validada.
     metadata:
       category: security
       owasp: "A03:2021-Injection"
-    pattern-regex: "(\\.(innerHTML|outerHTML)\\s*=|\\bdocument\\.write\\s*\\()"
-
-  - id: ts-dangerously-set-inner-html
-    languages: [typescript, javascript]
-    severity: ERROR
-    message: >-
-      Uso de dangerouslySetInnerHTML exige revisao de seguranca e sanitizacao
-      estrita. Apenas o bootstrap estatico de SW/ChunkLoadError em app/layout.tsx
-      foi verificado como falso positivo na auditoria 01.12.
-    metadata:
-      category: security
-      owasp: "A03:2021-Injection"
-    paths:
-      exclude:
-        - app/layout.tsx
-    pattern-regex: "dangerouslySetInnerHTML"
+    pattern-regex: "(dangerouslySetInnerHTML|\\.(innerHTML|outerHTML)\\s*=|\\bdocument\\.write\\s*\\()"
 
   - id: ts-eval-or-function
     languages: [typescript, javascript]

@@ -101,10 +101,10 @@ jobs:
           chmod +x ./opengrep
 
       - name: Varrer codigo da aplicacao (bloqueia ERROR)
-        run: ./opengrep scan --config .github/security/opengrep-nextjs-security.yml --severity ERROR --error app components lib public/sw.js
+        run: ./opengrep scan --config .github/security/opengrep-nextjs-security.yml --severity ERROR --error app components lib public/sw.js public/sw-bootstrap.js
 
   security-dependencies:
-    name: Auditoria de dependencias (criticas)
+    name: Auditoria de dependencias (altas e criticas)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -116,5 +116,5 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Auditar dependencias de producao (bloqueia critical)
-        run: npm audit --omit=dev --audit-level=critical
+      - name: Auditar dependencias de producao (bloqueia high e critical)
+        run: npm audit --omit=dev --audit-level=high

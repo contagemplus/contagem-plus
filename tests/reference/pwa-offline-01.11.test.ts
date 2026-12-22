@@ -77,6 +77,7 @@ describe('01.11 — PWA local e experiência offline', () => {
 
     assert.match(sw, /const CACHE_VERSION = 'v4';/);
     assert.match(sw, /'\/offline\.html'/);
+    assert.match(sw, /'\/sw-bootstrap\.js'/);
     assert.match(sw, /'\/icon-512\.png'/);
     assert.match(sw, /'\/icon-maskable-512\.png'/);
     assert.match(sw, /'\/apple-touch-icon\.png'/);
@@ -111,9 +112,10 @@ describe('01.11 — PWA local e experiência offline', () => {
     }
   });
 
-  it('4. next.config.ts e app/layout.tsx aplicam headers no-cache em /sw.js, theme-color e updateViaCache=none', () => {
+  it('4. next.config.ts, app/layout.tsx e public/sw-bootstrap.js aplicam headers, theme-color e updateViaCache=none sem dangerouslySetInnerHTML', () => {
     const nextConfig = fs.readFileSync(path.join(ROOT, 'next.config.ts'), 'utf8');
     assert.match(nextConfig, /source:\s*'\/sw\.js'/);
+    assert.match(nextConfig, /source:\s*'\/sw-bootstrap\.js'/);
     assert.match(nextConfig, /no-cache,\s*no-store,\s*must-revalidate/);
     assert.match(nextConfig, /X-Content-Type-Options/);
     assert.match(nextConfig, /nosniff/);
@@ -121,8 +123,16 @@ describe('01.11 — PWA local e experiência offline', () => {
 
     const rootLayout = fs.readFileSync(path.join(ROOT, 'app', 'layout.tsx'), 'utf8');
     assert.match(rootLayout, /<meta name="theme-color" content="#0F766E" \/>/);
-    assert.match(rootLayout, /updateViaCache:\s*'none'/);
-    assert.match(rootLayout, /contagem:sw-update-available/);
+    assert.match(rootLayout, /<script[\s\S]*src="\/sw-bootstrap\.js"/);
+    assert.equal(
+      rootLayout.includes('dangerouslySetInnerHTML'),
+      false,
+      'app/layout.tsx não deve usar dangerouslySetInnerHTML'
+    );
+
+    const bootstrap = fs.readFileSync(path.join(ROOT, 'public', 'sw-bootstrap.js'), 'utf8');
+    assert.match(bootstrap, /updateViaCache:\s*'none'/);
+    assert.match(bootstrap, /contagem:sw-update-available/);
   });
 
   it('5. lib/storage/attendance-draft.ts persiste, restaura, expira e limpa rascunhos corrompidos com segurança', () => {

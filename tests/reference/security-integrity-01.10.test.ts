@@ -307,7 +307,7 @@ describe('01.10 — Integridade, privacidade e segurança local', () => {
         if (/\b(innerHTML|outerHTML|document\.write|new Function)\b|\beval\(|javascript:/.test(line)) {
           dangerousSinkHits.push(`${rel}:${idx + 1}: ${line.trim().slice(0, 80)}`);
         }
-        if (line.includes('dangerouslySetInnerHTML') && rel !== 'app/layout.tsx') {
+        if (line.includes('dangerouslySetInnerHTML')) {
           dangerousSinkHits.push(`${rel}:${idx + 1}: dangerouslySetInnerHTML inesperado`);
         }
         for (const pat of secretPatterns) {

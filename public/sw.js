@@ -6,6 +6,7 @@ const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE];
 const PRECACHE_ASSETS = [
   '/offline.html',
   '/manifest.json',
+  '/sw-bootstrap.js',
   '/favicon.svg',
   '/favicon.ico',
   '/icon-192.png',
@@ -54,7 +55,8 @@ function isImmutableStaticAsset(pathname) {
   return (
     pathname === '/apple-touch-icon.png' ||
     pathname === '/manifest.json' ||
-    pathname === '/offline.html'
+    pathname === '/offline.html' ||
+    pathname === '/sw-bootstrap.js'
   );
 }
 

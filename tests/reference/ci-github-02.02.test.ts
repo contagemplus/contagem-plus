@@ -45,7 +45,8 @@ describe('02.02 — GitHub privado e integração contínua (contratos locais)',
     assert.match(ci, /--redact/);
     assert.match(ci, /--exit-code 1/);
     assert.match(ci, /--severity ERROR --error/);
-    assert.match(ci, /npm audit --omit=dev --audit-level=critical/);
+    assert.match(ci, /public\/sw-bootstrap\.js/);
+    assert.match(ci, /npm audit --omit=dev --audit-level=high/);
   });
 
   it('2. .gitleaks.toml esta sem BOM, estende regras padrao e mantem allowlist minima', () => {
@@ -65,11 +66,10 @@ describe('02.02 — GitHub privado e integração contínua (contratos locais)',
     assert.match(cfg, /missionary-only-account-access/);
   });
 
-  it('3. regras Opengrep cobrem XSS, eval, TLS, segredos, child_process, SERVICE_ROLE e Math.random', () => {
+  it('3. regras Opengrep cobrem XSS (sem exclusoes), eval, TLS, segredos, child_process, SERVICE_ROLE e Math.random', () => {
     const rules = readText('.github/security/opengrep-nextjs-security.yml');
     for (const ruleId of [
       'ts-dom-xss-sink',
-      'ts-dangerously-set-inner-html',
       'ts-eval-or-function',
       'ts-tls-reject-unauthorized-false',
       'ts-hardcoded-provider-secret',
@@ -79,8 +79,10 @@ describe('02.02 — GitHub privado e integração contínua (contratos locais)',
     ]) {
       assert.ok(rules.includes(`id: ${ruleId}`), `Regra Opengrep ausente: ${ruleId}`);
     }
+    assert.match(rules, /dangerouslySetInnerHTML/);
+    assert.doesNotMatch(rules, /paths:\s*\r?\n\s*exclude:/, 'Nao deve haver exclusoes de arquivo em regras ERROR');
+    assert.doesNotMatch(rules, /app\/layout\.tsx/, 'Excecao para app/layout.tsx deve estar eliminada');
     assert.match(rules, /NEXT_PUBLIC_\[A-Z0-9_\]\*SERVICE_ROLE/);
-    assert.match(rules, /app\/layout\.tsx/);
     assert.match(rules, /severity:\s*ERROR/);
     assert.match(rules, /severity:\s*WARNING/);
   });
