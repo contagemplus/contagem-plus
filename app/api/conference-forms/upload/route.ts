@@ -9,6 +9,7 @@ import {
   verifyAdminSessionCookie,
 } from '@/lib/server/conference-forms-security';
 import { saveUploadedImage } from '@/lib/server/conference-forms-store';
+import { logServerError } from '@/lib/server/safe-logger';
 
 const MAX_UPLOAD_REQUEST_BYTES = Math.ceil(MAX_IMAGE_UPLOAD_BYTES * 1.45);
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
@@ -105,7 +106,7 @@ export async function POST(request: NextRequest) {
       { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
-    console.error('Erro no upload de imagem do formulário:', err);
+    logServerError('conference-forms.upload', err);
     return NextResponse.json(
       { error: 'Não foi possível enviar a imagem.' },
       { status: 500, headers: NO_STORE_HEADERS }

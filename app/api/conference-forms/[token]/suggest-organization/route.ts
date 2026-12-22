@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/server/conference-forms-security';
+import { logServerError } from '@/lib/server/safe-logger';
 import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
 import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import {
@@ -70,7 +71,7 @@ export async function POST(
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    console.error('Erro ao sugerir organização no formulário:', err);
+    logServerError('conference-forms.suggest-organization', err);
     return NextResponse.json({ organization: null }, { status: 500 });
   }
 }

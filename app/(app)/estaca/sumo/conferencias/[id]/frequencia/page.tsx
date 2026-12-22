@@ -239,14 +239,16 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
   const sedeUnitsCount = Math.max(0, activeUnits.length - transmissionUnitsCount);
 
   // Ajusta filtro padrão de modalidade ao trocar de sessão
+  const activeSessionId = activeSession?.id;
+  const activeSessionType = activeSession?.type;
   useEffect(() => {
-    if (!activeSession) return;
-    if (activeSession.type === 'general_session' && transmissionUnitsCount > 0) {
+    if (!activeSessionId) return;
+    if (activeSessionType === 'general_session' && transmissionUnitsCount > 0) {
       setModalityFilter('sede');
     } else {
       setModalityFilter('all');
     }
-  }, [activeSession?.id, activeSession?.type, transmissionUnitsCount]);
+  }, [activeSessionId, activeSessionType, transmissionUnitsCount]);
 
   // Carrega baseValues sem sobrescrever deltas em curso quando houver refresh do mesmo sessionId
   useEffect(() => {

@@ -347,7 +347,7 @@ export function PerfilUnidadeEditarClient() {
         setInitialSnapshot(JSON.stringify({ profile: p, unitGroups: clonedGroups }));
       }
     }
-  }, [user]);
+  }, [user, isMissionaryOnly]);
 
   const isDirty = useMemo(() => {
     if (!profile || !initialSnapshot) return false;

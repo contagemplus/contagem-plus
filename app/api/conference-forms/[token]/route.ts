@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/server/conference-forms-security';
+import { logServerError } from '@/lib/server/safe-logger';
 import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
 import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import {
@@ -56,7 +57,7 @@ export async function GET(
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    console.error('Erro ao carregar formulário público:', err);
+    logServerError('conference-forms.public-get', err);
     return NextResponse.json(
       { error: 'Não foi possível carregar o formulário.' },
       { status: 500 }
@@ -214,7 +215,7 @@ export async function POST(
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    console.error('Erro ao registrar confirmação pública:', err);
+    logServerError('conference-forms.public-submit', err);
     return NextResponse.json(
       { ok: false, error: 'Não foi possível registrar sua confirmação.' },
       { status: 500 }
