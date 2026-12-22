@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { db } from '@/lib/storage';
 import { setMemoryStakeUser } from '@/lib/services/access-switching';
+import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 
 interface AuthContextType {
   user: User | null;
@@ -28,32 +29,78 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener('contagem_storage_error', handleStorageError);
 
-    try {
-      const storedUser = localStorage.getItem('auth_user');
-      if (storedUser) {
-        const parsed = JSON.parse(storedUser);
-        const account = parsed?.username ? db.getUserAccountByUsername(parsed.username) : undefined;
-        if (account && account.status === 'inactive') {
-          localStorage.removeItem('auth_user');
-          setUser(null);
-        } else {
-          setUser(parsed);
-          if (parsed?.role === 'estaca') {
-            void import('@/lib/services/conference-confirmation-forms').then((m) =>
-              m.ensureConferenceAdminSession(parsed)
-            );
+    let cancelled = false;
+
+    const loadSession = async () => {
+      try {
+        if (isSupabaseBackendEnabled()) {
+          const res = await fetch('/api/auth/me', { cache: 'no-store' });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              session?: {
+                userId: string;
+                username: string;
+                role: 'estaca' | 'unidade';
+                stakeId: string;
+                unitId: string | null;
+              };
+            };
+            if (!cancelled && data.session) {
+              const verifiedUser: User = {
+                id: data.session.userId,
+                username: data.session.username,
+                role: data.session.role,
+                stakeId: data.session.stakeId,
+                unitId: data.session.unitId || undefined,
+              };
+              setUser(verifiedUser);
+              if (verifiedUser.role === 'estaca') {
+                void import('@/lib/services/conference-confirmation-forms').then((m) =>
+                  m.ensureConferenceAdminSession(verifiedUser)
+                );
+              }
+              return;
+            }
+          }
+          if (!cancelled) {
+            localStorage.removeItem('auth_user');
+            sessionStorage.removeItem('auth_user');
+            setUser(null);
+          }
+          return;
+        }
+
+        const storedUser = localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user');
+        if (storedUser) {
+          const parsed = JSON.parse(storedUser);
+          const account = parsed?.username ? db.getUserAccountByUsername(parsed.username) : undefined;
+          if (account && account.status === 'inactive') {
+            localStorage.removeItem('auth_user');
+            sessionStorage.removeItem('auth_user');
+            if (!cancelled) setUser(null);
+          } else {
+            if (!cancelled) setUser(parsed);
+            if (parsed?.role === 'estaca') {
+              void import('@/lib/services/conference-confirmation-forms').then((m) =>
+                m.ensureConferenceAdminSession(parsed)
+              );
+            }
           }
         }
+      } catch (e) {
+        console.error('Error loading stored user:', e);
+        localStorage.removeItem('auth_user');
+        sessionStorage.removeItem('auth_user');
+        if (!cancelled) setUser(null);
+      } finally {
+        if (!cancelled) setIsLoading(false);
       }
-    } catch (e) {
-      console.error('Error loading stored user:', e);
-      localStorage.removeItem('auth_user');
-      setUser(null);
-    } finally {
-      setIsLoading(false);
-    }
+    };
+
+    void loadSession();
 
     return () => {
+      cancelled = true;
       window.removeEventListener('contagem_storage_error', handleStorageError);
     };
   }, []);
@@ -86,6 +133,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('auth_user');
       localStorage.removeItem('contagem_stake_user');
+      sessionStorage.removeItem('auth_user');
+      sessionStorage.removeItem('contagem_stake_user');
       if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
         try {
           navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_SHELL_CACHE' });
@@ -93,6 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Limpeza best-effort de shell ao sair
         }
       }
+      void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
       void fetch('/api/conference-forms/session', { method: 'DELETE' }).catch(() => {});
     }
   };
@@ -109,6 +159,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         localStorage.removeItem('auth_user');
+        sessionStorage.removeItem('auth_user');
+        void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
         void fetch('/api/conference-forms/session', { method: 'DELETE' }).catch(() => {});
       }
     }

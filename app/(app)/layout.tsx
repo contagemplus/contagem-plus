@@ -3,7 +3,7 @@ import { useAuth } from '@/components/auth-provider';
 import { useRouter, usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { BottomNav } from '@/components/layout/bottom-nav';
-import { isMissionaryCoordinationOnlyUser } from '@/lib/services/account-permissions';
+import { getHomePathForUser, isMissionaryCoordinationOnlyUser } from '@/lib/services/account-permissions';
 import { TopBar } from '@/components/layout/top-bar';
 import { PwaLifecycleBar } from '@/components/layout/PwaLifecycleBar';
 import { LayoutProvider } from '@/components/layout/layout-context';
@@ -37,6 +37,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       };
     }
   }, [isStake]);
+
+  useEffect(() => {
+    if (!isLoading && user && isStake && user.role !== 'estaca') {
+      router.replace(getHomePathForUser(user));
+    }
+  }, [isLoading, user, isStake, router]);
 
   useEffect(() => {
     if (!isLoading && !user) {

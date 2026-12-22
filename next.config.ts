@@ -1,12 +1,29 @@
 import type {NextConfig} from 'next';
 
+const SUPABASE_CONNECT_ORIGIN = (() => {
+  const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
+    ) {
+      return ` ${parsed.origin}`;
+    }
+  } catch {
+    // Ignora URL inválida
+  }
+  return '';
+})();
+
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob:",
-  "connect-src 'self'",
+  `connect-src 'self'${SUPABASE_CONNECT_ORIGIN}`,
   "worker-src 'self' blob:",
   "frame-src 'self' blob:",
   "frame-ancestors 'self'",

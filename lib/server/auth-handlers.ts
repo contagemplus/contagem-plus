@@ -1,0 +1,704 @@
+import crypto from 'node:crypto';
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  ADMIN_COOKIE_NAME,
+  checkRateLimit,
+  createAdminSessionToken,
+  getClientIp,
+  isAuthorizedStakeManagerRole,
+} from '@/lib/server/conference-forms-security';
+import {
+  LOCAL_SESSION_COOKIE_NAME,
+  type AuthGuardDeps,
+  cookieSecureFlag,
+  createLocalSessionToken,
+  evaluatePrivilegedMfaRequirement,
+  isCrossSiteRequest,
+  resolveServerCardAccess,
+  resolveServerSession,
+} from '@/lib/server/auth-guard';
+import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
+import { createSupabaseAdminClient, createSupabaseServerClient } from '@/lib/supabase/server';
+
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export interface AuthHandlerDeps extends AuthGuardDeps {
+  signInWithPassword?: (credentials: { email: string; password: string }) => Promise<{
+    ok: boolean;
+    userId?: string;
+    email?: string | null;
+    error?: string;
+  }>;
+  signOutGlobal?: () => Promise<void>;
+  lookupEmailByUsername?: (username: string) => Promise<string | null>;
+  loadProfileByUserId?: (userId: string) => Promise<{
+    id: string;
+    stake_id: string;
+    unit_id: string | null;
+    username: string;
+    email: string;
+    role: 'estaca' | 'unidade';
+    access_mode: 'geral' | 'restrito';
+    unit_access_scope: 'full' | 'missionary_coordination' | null;
+    unit_full_access: boolean;
+    status: 'pending' | 'active' | 'inactive';
+  } | null>;
+  requestPasswordResetEmail?: (email: string, redirectTo: string) => Promise<void>;
+  findRecoveryTarget?: (targetUserId: string, stakeId: string) => Promise<{
+    id: string;
+    email: string;
+    status: 'pending' | 'active' | 'inactive';
+    stake_id: string;
+  } | null>;
+  generateRecoveryLink?: (email: string, redirectTo: string) => Promise<string>;
+  writeAuditLog?: (entry: {
+    stake_id: string;
+    actor_user_id: string;
+    action: string;
+    entity_type: string;
+    entity_id: string;
+    metadata: Record<string, unknown>;
+  }) => Promise<void>;
+  acceptInvite?: (params: {
+    tokenHash: string;
+    email: string;
+    password: string;
+  }) => Promise<{ ok: true; username: string } | { ok: false; status: number; error: string }>;
+}
+
+function hashTokenSha256(token: string): string {
+  return crypto.createHash('sha256').update(token.trim(), 'utf8').digest('hex');
+}
+
+function rateLimitResponse(retryAfterSec: number): NextResponse {
+  return NextResponse.json(
+    { error: 'Muitas tentativas. Aguarde um instante e tente novamente.' },
+    { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(retryAfterSec) } }
+  );
+}
+
+export async function handleAuthLogin(
+  request: NextRequest,
+  deps?: AuthHandlerDeps
+): Promise<NextResponse> {
+  if (isCrossSiteRequest(request)) {
+    return NextResponse.json({ error: 'Origem não autorizada.' }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: 'Payload JSON inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  }
+
+  const rawIdentifier =
+    typeof body.username === 'string'
+      ? body.username.trim().toLowerCase()
+      : typeof body.email === 'string'
+        ? body.email.trim().toLowerCase()
+        : '';
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(`auth-login:${ip}:${rawIdentifier || 'anon'}`, 10, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
+  const rememberMe = body.rememberMe !== false;
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+
+  if (useSupabase) {
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!rawIdentifier || !password) {
+      return NextResponse.json(
+        { error: 'Informe usuário/e-mail e senha.' },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    let email = rawIdentifier;
+    if (!EMAIL_REGEX.test(email)) {
+      const lookup =
+        deps?.lookupEmailByUsername ??
+        (async (uname: string) => {
+          const admin = createSupabaseAdminClient();
+          const { data } = await admin
+            .from('user_profiles')
+            .select('email')
+            .eq('username', uname)
+            .maybeSingle();
+          return data?.email || null;
+        });
+      const resolved = await lookup(rawIdentifier);
+      if (!resolved) {
+        return NextResponse.json(
+          { error: 'Credenciais inválidas.' },
+          { status: 401, headers: NO_STORE_HEADERS }
+        );
+      }
+      email = resolved.toLowerCase();
+    }
+
+    const signIn =
+      deps?.signInWithPassword ??
+      (async (creds: { email: string; password: string }) => {
+        const supabase = await createSupabaseServerClient();
+        const { data, error } = await supabase.auth.signInWithPassword(creds);
+        if (error || !data.user) {
+          return { ok: false, error: 'Credenciais inválidas.' };
+        }
+        return { ok: true, userId: data.user.id, email: data.user.email || null };
+      });
+
+    const authResult = await signIn({ email, password });
+    if (!authResult.ok || !authResult.userId) {
+      return NextResponse.json(
+        { error: 'Credenciais inválidas.' },
+        { status: 401, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const loadProfile =
+      deps?.loadProfileByUserId ??
+      (async (uid: string) => {
+        const supabase = await createSupabaseServerClient();
+        const { data } = await supabase
+          .from('user_profiles')
+          .select(
+            'id, stake_id, unit_id, username, email, role, access_mode, unit_access_scope, unit_full_access, status'
+          )
+          .eq('id', uid)
+          .maybeSingle();
+        return data as Awaited<ReturnType<NonNullable<AuthHandlerDeps['loadProfileByUserId']>>>;
+      });
+
+    const profile = await loadProfile(authResult.userId);
+    if (!profile || profile.status !== 'active') {
+      const signOut =
+        deps?.signOutGlobal ??
+        (async () => {
+          const supabase = await createSupabaseServerClient();
+          await supabase.auth.signOut({ scope: 'global' });
+        });
+      await signOut().catch(() => {});
+      return NextResponse.json(
+        { error: 'Esta conta está desativada ou pendente de ativação.' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        ok: true,
+        backend: 'supabase',
+        rememberMe,
+        user: {
+          id: profile.id,
+          username: profile.username,
+          email: profile.email,
+          role: profile.role,
+          stakeId: profile.stake_id,
+          unitId: profile.unit_id,
+          accessMode: profile.access_mode,
+          unitAccessScope: profile.unit_access_scope,
+          unitFullAccess: profile.unit_full_access,
+        },
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  }
+
+  // Modo local: emite cookie HttpOnly assinado para proteção de APIs locais (sem confiar em status inativo)
+  const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+  const username = typeof body.username === 'string' ? body.username.trim() : '';
+  const role = body.role;
+  const stakeId = typeof body.stakeId === 'string' && body.stakeId.trim() ? body.stakeId.trim() : 'estaca-contagem';
+  const unitId = typeof body.unitId === 'string' && body.unitId.trim() ? body.unitId.trim() : null;
+  const status = typeof body.status === 'string' ? body.status : 'active';
+
+  if (status === 'inactive') {
+    return NextResponse.json(
+      { error: 'Conta desativada.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (!userId || !username || (role !== 'estaca' && role !== 'unidade')) {
+    return NextResponse.json(
+      { error: 'Dados de sessão local incompletos.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const token = createLocalSessionToken(
+    {
+      userId,
+      username,
+      role,
+      stakeId,
+      unitId,
+      accessMode: body.accessMode === 'restrito' ? 'restrito' : role === 'estaca' ? 'geral' : 'restrito',
+      unitAccessScope:
+        body.unitAccessScope === 'missionary_coordination'
+          ? 'missionary_coordination'
+          : role === 'unidade'
+            ? 'full'
+            : null,
+      unitFullAccess: Boolean(body.unitFullAccess),
+      delegatedUnitIds: Array.isArray(body.delegatedUnitIds)
+        ? body.delegatedUnitIds.filter((x): x is string => typeof x === 'string')
+        : [],
+      rememberMe,
+    },
+    { secretOverride: deps?.secretOverride, now: deps?.now }
+  );
+
+  const response = NextResponse.json(
+    { ok: true, backend: 'local', rememberMe },
+    { headers: NO_STORE_HEADERS }
+  );
+  response.cookies.set({
+    name: LOCAL_SESSION_COOKIE_NAME,
+    value: token,
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: cookieSecureFlag(request),
+    maxAge: rememberMe ? 7 * 24 * 3600 : 12 * 3600,
+  });
+  return response;
+}
+
+export async function handleAuthLogout(
+  request: NextRequest,
+  deps?: AuthHandlerDeps
+): Promise<NextResponse> {
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (useSupabase) {
+    const signOut =
+      deps?.signOutGlobal ??
+      (async () => {
+        const supabase = await createSupabaseServerClient();
+        await supabase.auth.signOut({ scope: 'global' });
+      });
+    await signOut().catch(() => {});
+  }
+
+  const secure = cookieSecureFlag(request);
+  const response = NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });
+  response.cookies.set({
+    name: LOCAL_SESSION_COOKIE_NAME,
+    value: '',
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure,
+    maxAge: 0,
+  });
+  response.cookies.set({
+    name: ADMIN_COOKIE_NAME,
+    value: '',
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/api/conference-forms',
+    secure,
+    maxAge: 0,
+  });
+  return response;
+}
+
+export async function handleAuthMe(
+  request: NextRequest,
+  deps?: AuthGuardDeps
+): Promise<NextResponse> {
+  const resolved = await resolveServerSession(request, deps);
+  if (!resolved.ok) {
+    return NextResponse.json({ error: resolved.error }, { status: resolved.status, headers: NO_STORE_HEADERS });
+  }
+  return NextResponse.json(
+    {
+      ok: true,
+      session: resolved.session,
+      mfa: evaluatePrivilegedMfaRequirement(resolved.session),
+    },
+    { headers: NO_STORE_HEADERS }
+  );
+}
+
+export async function handleRecoveryRequest(
+  request: NextRequest,
+  deps?: AuthHandlerDeps
+): Promise<NextResponse> {
+  if (isCrossSiteRequest(request)) {
+    return NextResponse.json({ error: 'Origem não autorizada.' }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(`auth-recovery-req:${ip}`, 5, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
+  let body: { email?: unknown };
+  try {
+    body = (await request.json()) as { email?: unknown };
+  } catch {
+    return NextResponse.json({ error: 'Payload JSON inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  }
+
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!EMAIL_REGEX.test(email)) {
+    return NextResponse.json(
+      { error: 'Informe um endereço de e-mail válido.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (useSupabase) {
+    const redirectTo = `${request.nextUrl.origin}/login`;
+    const sendReset =
+      deps?.requestPasswordResetEmail ??
+      (async (targetEmail: string, targetRedirect: string) => {
+        const supabase = await createSupabaseServerClient();
+        await supabase.auth.resetPasswordForEmail(targetEmail, { redirectTo: targetRedirect });
+      });
+    // Resposta genérica anti-enumeração mesmo que o e-mail não exista
+    await sendReset(email, redirectTo).catch(() => {});
+  }
+
+  return NextResponse.json(
+    {
+      ok: true,
+      message:
+        'Se o e-mail informado estiver associado a uma conta ativa, você receberá as instruções de redefinição em instantes.',
+    },
+    { headers: NO_STORE_HEADERS }
+  );
+}
+
+export async function handleGenerateRecoveryLink(
+  request: NextRequest,
+  deps?: AuthHandlerDeps
+): Promise<NextResponse> {
+  if (isCrossSiteRequest(request)) {
+    return NextResponse.json({ error: 'Origem não autorizada.' }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(`auth-recovery-link:${ip}`, 15, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
+  const resolved = await resolveServerSession(request, deps);
+  if (!resolved.ok) {
+    return NextResponse.json({ error: resolved.error }, { status: resolved.status, headers: NO_STORE_HEADERS });
+  }
+
+  if (!resolveServerCardAccess(resolved.session, 'gestao', 'gerenciamento_contas', 'alterar')) {
+    return NextResponse.json(
+      { error: 'Apenas líderes autorizados podem gerar link de recuperação.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (!useSupabase) {
+    return NextResponse.json(
+      { error: 'Link assistido via Supabase Auth requer NEXT_PUBLIC_DATA_BACKEND=supabase.' },
+      { status: 501, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  let body: { targetUserId?: unknown };
+  try {
+    body = (await request.json()) as { targetUserId?: unknown };
+  } catch {
+    return NextResponse.json({ error: 'Payload JSON inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  }
+
+  const targetUserId = typeof body?.targetUserId === 'string' ? body.targetUserId.trim() : '';
+  if (!targetUserId) {
+    return NextResponse.json(
+      { error: 'Identificador da conta alvo é obrigatório.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const findTarget =
+    deps?.findRecoveryTarget ??
+    (async (uid: string, stakeId: string) => {
+      const admin = createSupabaseAdminClient();
+      const { data } = await admin
+        .from('user_profiles')
+        .select('id, email, status, stake_id')
+        .eq('id', uid)
+        .eq('stake_id', stakeId)
+        .maybeSingle();
+      return data as Awaited<ReturnType<NonNullable<AuthHandlerDeps['findRecoveryTarget']>>>;
+    });
+
+  const target = await findTarget(targetUserId, resolved.session.stakeId);
+  if (!target || target.stake_id !== resolved.session.stakeId) {
+    return NextResponse.json(
+      { error: 'Conta não encontrada no escopo da sua estaca.' },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
+  if (target.status !== 'active') {
+    return NextResponse.json(
+      { error: 'Não é possível gerar link de recuperação para conta inativa.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+  if (!EMAIL_REGEX.test(target.email)) {
+    return NextResponse.json(
+      { error: 'A conta alvo não possui e-mail válido cadastrado.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const redirectTo = `${request.nextUrl.origin}/login`;
+  const genLink =
+    deps?.generateRecoveryLink ??
+    (async (targetEmail: string, targetRedirect: string) => {
+      const admin = createSupabaseAdminClient();
+      const { data, error } = await admin.auth.admin.generateLink({
+        type: 'recovery',
+        email: targetEmail,
+        options: { redirectTo: targetRedirect },
+      });
+      if (error || !data?.properties?.action_link) {
+        throw new Error('Falha ao gerar link de recuperação.');
+      }
+      return data.properties.action_link;
+    });
+
+  const recoveryUrl = await genLink(target.email, redirectTo);
+
+  const audit =
+    deps?.writeAuditLog ??
+    (async (entry) => {
+      const admin = createSupabaseAdminClient();
+      await admin.from('audit_logs').insert(entry);
+    });
+
+  await audit({
+    stake_id: resolved.session.stakeId,
+    actor_user_id: resolved.session.userId,
+    action: 'RECOVERY_LINK_GENERATED',
+    entity_type: 'user_profile',
+    entity_id: target.id,
+    // Nunca registrar token, action_link completo ou senha no log de auditoria
+    metadata: { delivery: 'leader_assisted', singleUse: true },
+  });
+
+  return NextResponse.json(
+    { ok: true, recoveryUrl },
+    { headers: NO_STORE_HEADERS }
+  );
+}
+
+export async function handleAcceptInvite(
+  request: NextRequest,
+  deps?: AuthHandlerDeps
+): Promise<NextResponse> {
+  if (isCrossSiteRequest(request)) {
+    return NextResponse.json({ error: 'Origem não autorizada.' }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(`auth-invite-accept:${ip}`, 10, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
+  let body: { token?: unknown; email?: unknown; password?: unknown };
+  try {
+    body = (await request.json()) as { token?: unknown; email?: unknown; password?: unknown };
+  } catch {
+    return NextResponse.json({ error: 'Payload JSON inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  }
+
+  const token = typeof body?.token === 'string' ? body.token.trim() : '';
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body?.password === 'string' ? body.password : '';
+
+  if (token.length < 16) {
+    return NextResponse.json({ error: 'Token de convite inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  }
+  if (!EMAIL_REGEX.test(email)) {
+    return NextResponse.json(
+      { error: 'É obrigatório informar um e-mail real válido para ativar a conta.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+  if (password.length < 8) {
+    return NextResponse.json(
+      { error: 'A senha deve ter pelo menos 8 caracteres.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (!useSupabase) {
+    return NextResponse.json(
+      { error: 'Ativação via Supabase Auth requer NEXT_PUBLIC_DATA_BACKEND=supabase.' },
+      { status: 501, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const tokenHash = hashTokenSha256(token);
+  const accept =
+    deps?.acceptInvite ??
+    (async (params) => {
+      const admin = createSupabaseAdminClient();
+      const { data: invite } = await admin
+        .from('user_invites')
+        .select('id, profile_id, status, expires_at')
+        .eq('token_hash', params.tokenHash)
+        .maybeSingle();
+
+      if (!invite || invite.status !== 'Pendente' || new Date(invite.expires_at).getTime() <= Date.now()) {
+        return { ok: false as const, status: 400, error: 'Convite inválido, utilizado ou expirado.' };
+      }
+
+      const { data: profile } = await admin
+        .from('user_profiles')
+        .select('id, username, status')
+        .eq('id', invite.profile_id)
+        .maybeSingle();
+
+      if (!profile || profile.status === 'inactive') {
+        return { ok: false as const, status: 403, error: 'Conta indisponível para ativação.' };
+      }
+
+      const { error: authErr } = await admin.auth.admin.updateUserById(profile.id, {
+        email: params.email,
+        password: params.password,
+        email_confirm: true,
+      });
+      if (authErr) {
+        return { ok: false as const, status: 400, error: 'Não foi possível ativar as credenciais.' };
+      }
+
+      await admin
+        .from('user_profiles')
+        .update({ email: params.email, status: 'active' })
+        .eq('id', profile.id);
+
+      await admin
+        .from('user_invites')
+        .update({ status: 'Utilizado', used_at: new Date().toISOString() })
+        .eq('id', invite.id);
+
+      return { ok: true as const, username: profile.username };
+    });
+
+  const outcome = await accept({ tokenHash, email, password });
+  if (!outcome.ok) {
+    return NextResponse.json({ error: outcome.error }, { status: outcome.status, headers: NO_STORE_HEADERS });
+  }
+
+  return NextResponse.json({ ok: true, username: outcome.username }, { headers: NO_STORE_HEADERS });
+}
+
+export async function handleConferenceSessionPost(
+  request: NextRequest,
+  deps?: AuthGuardDeps
+): Promise<NextResponse> {
+  if (isCrossSiteRequest(request)) {
+    return NextResponse.json({ error: 'Origem não autorizada.' }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(`cf-session:${ip}`, 20, 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (useSupabase) {
+    // Nunca confia em userId/role/stakeId/canManage enviados no body!
+    const resolved = await resolveServerSession(request, deps);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status, headers: NO_STORE_HEADERS });
+    }
+    if (
+      resolved.session.role !== 'estaca' ||
+      !resolveServerCardAccess(resolved.session, 'conselho', 'conferencias', 'visualizar')
+    ) {
+      return NextResponse.json(
+        { error: 'Sessão administrativa não autorizada.' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const canManage = resolveServerCardAccess(resolved.session, 'conselho', 'conferencias', 'alterar');
+    const token = createAdminSessionToken({
+      userId: resolved.session.userId,
+      role: resolved.session.role,
+      stakeId: resolved.session.stakeId,
+      canManage,
+    });
+
+    const response = NextResponse.json({ ok: true, canManage }, { headers: NO_STORE_HEADERS });
+    response.cookies.set({
+      name: ADMIN_COOKIE_NAME,
+      value: token,
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/api/conference-forms',
+      secure: cookieSecureFlag(request),
+      maxAge: 12 * 3600,
+    });
+    return response;
+  }
+
+  // Modo local compatível
+  try {
+    const body = (await request.json()) as {
+      userId?: string;
+      role?: string;
+      stakeId?: string;
+      canManage?: boolean;
+    };
+
+    if (!body?.userId || !isAuthorizedStakeManagerRole(body.role)) {
+      return NextResponse.json(
+        { error: 'Sessão administrativa não autorizada.' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const token = createAdminSessionToken({
+      userId: String(body.userId),
+      role: String(body.role),
+      stakeId: body.stakeId ? String(body.stakeId) : undefined,
+      canManage: body.canManage !== false,
+    });
+
+    const response = NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });
+    response.cookies.set({
+      name: ADMIN_COOKIE_NAME,
+      value: token,
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/api/conference-forms',
+      secure: cookieSecureFlag(request),
+      maxAge: 12 * 3600,
+    });
+    return response;
+  } catch {
+    return NextResponse.json(
+      { error: 'Não foi possível iniciar a sessão.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+}

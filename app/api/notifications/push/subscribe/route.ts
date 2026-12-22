@@ -3,6 +3,7 @@ import {
   checkRateLimit,
   getClientIp,
 } from '@/lib/server/conference-forms-security';
+import { resolveServerSession } from '@/lib/server/auth-guard';
 import {
   isWebPushServerConfigured,
   listPushSubscriptions,
@@ -75,15 +76,31 @@ function isCrossSiteRequest(request: NextRequest): boolean {
   );
 }
 
-export async function GET() {
-  const subscriptions = listPushSubscriptions();
+export async function GET(request?: NextRequest) {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null;
 
+  if (request) {
+    const resolved = await resolveServerSession(request);
+    if (resolved.ok) {
+      const ownCount = listPushSubscriptions().filter(
+        (sub) => sub.userId === resolved.session.userId
+      ).length;
+      return NextResponse.json(
+        {
+          configured: isWebPushServerConfigured(),
+          publicKey,
+          subscriptionsCount: ownCount,
+        },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+  }
+
+  // Não expõe contagem global de inscrições a usuários não autenticados
   return NextResponse.json(
     {
       configured: isWebPushServerConfigured(),
       publicKey,
-      subscriptionsCount: subscriptions.length,
     },
     { headers: NO_STORE_HEADERS }
   );
@@ -94,6 +111,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: 'Origem não autorizada.' },
       { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const resolved = await resolveServerSession(request);
+  if (!resolved.ok) {
+    return NextResponse.json(
+      { error: resolved.error },
+      { status: resolved.status, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -130,7 +155,14 @@ export async function POST(request: NextRequest) {
   const sub = data.subscription as Record<string, unknown> | undefined;
   const keys = (sub?.keys as Record<string, unknown> | undefined) || undefined;
   const scope = data.scope;
-  const userId = typeof data.userId === 'string' ? data.userId.trim() : '';
+  const claimedUserId = typeof data.userId === 'string' ? data.userId.trim() : '';
+
+  if (claimedUserId && claimedUserId !== resolved.session.userId) {
+    return NextResponse.json(
+      { error: 'Não é permitido registrar inscrição push para outro usuário.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
 
   if (
     !sub ||
@@ -152,13 +184,6 @@ export async function POST(request: NextRequest) {
   if (scope !== 'unidade' && scope !== 'estaca') {
     return NextResponse.json(
       { error: 'Escopo inválido. Utilize "unidade" ou "estaca".' },
-      { status: 400, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  if (!userId || userId.length > MAX_ID_LENGTH) {
-    return NextResponse.json(
-      { error: 'Identificador de usuário inválido.' },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
@@ -186,9 +211,9 @@ export async function POST(request: NextRequest) {
       },
     },
     scope,
-    userId,
-    unitId,
-    stakeId,
+    userId: resolved.session.userId,
+    unitId: unitId ?? resolved.session.unitId ?? undefined,
+    stakeId: stakeId ?? resolved.session.stakeId,
     userAgent: rawUa ? rawUa.slice(0, MAX_UA_LENGTH) : undefined,
   });
 
@@ -207,6 +232,14 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json(
       { error: 'Origem não autorizada.' },
       { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const resolved = await resolveServerSession(request);
+  if (!resolved.ok) {
+    return NextResponse.json(
+      { error: resolved.error },
+      { status: resolved.status, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -239,6 +272,14 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json(
       { error: 'Endpoint obrigatório para remoção.' },
       { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const existing = listPushSubscriptions().find((s) => s.endpoint === endpoint);
+  if (existing && existing.userId !== resolved.session.userId) {
+    return NextResponse.json(
+      { error: 'Não é permitido remover inscrição push de outro usuário.' },
+      { status: 403, headers: NO_STORE_HEADERS }
     );
   }
 

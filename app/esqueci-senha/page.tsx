@@ -11,6 +11,7 @@ import {
 } from '@/components/design-system';
 import { LoginHeroPanel } from '@/components/auth/LoginHeroPanel';
 import { useMobileKeyboardScroll } from '@/lib/hooks/useMobileKeyboardScroll';
+import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -29,7 +30,7 @@ export default function EsqueciSenhaPage() {
     }
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = email.trim().toLowerCase();
 
@@ -46,6 +47,13 @@ export default function EsqueciSenhaPage() {
     }
 
     setError('');
+    if (isSupabaseBackendEnabled()) {
+      await fetch('/api/auth/recovery/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleaned }),
+      }).catch(() => {});
+    }
     setSubmittedEmail(cleaned);
     setIsSubmitted(true);
   };

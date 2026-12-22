@@ -4,6 +4,10 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
 import {
+  LOCAL_SESSION_COOKIE_NAME,
+  createLocalSessionToken,
+} from '@/lib/server/auth-guard';
+import {
   DELETE as deletePushSub,
   GET as getPushSub,
   POST as postPushSub,
@@ -35,9 +39,29 @@ describe('01.12 — Auditoria automatizada de segurança local e hardening', () 
     assert.equal('firebase-tools' in allDeps, false);
   });
 
-  it('3. rota push/subscribe bloqueia SSRF, HTTP, cross-site, payloads excessivos e aplica no-store', async () => {
-    const getRes = await getPushSub();
+  it('3. rota push/subscribe exige autenticacao, bloqueia SSRF, HTTP, cross-site, payloads excessivos e aplica no-store', async () => {
+    const getRes = await getPushSub(new NextRequest('http://127.0.0.1:3000/api/notifications/push/subscribe'));
     assert.equal(getRes.headers.get('cache-control'), 'no-store');
+    const getJson = (await getRes.json()) as Record<string, unknown>;
+    assert.equal('subscriptionsCount' in getJson, false, 'GET anonimo não deve expor contagem global');
+
+    const unauthPost = await postPushSub(
+      new NextRequest('http://127.0.0.1:3000/api/notifications/push/subscribe', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+    );
+    assert.equal(unauthPost.status, 401);
+    assert.equal(unauthPost.headers.get('cache-control'), 'no-store');
+
+    const authCookie = `${LOCAL_SESSION_COOKIE_NAME}=${createLocalSessionToken({
+      userId: 'usr_synth_0112',
+      username: 'synth_0112',
+      role: 'unidade',
+      stakeId: 'estaca-contagem',
+      unitId: 'unit_synth_0112',
+    })}`;
 
     const crossSiteReq = new NextRequest('http://127.0.0.1:3000/api/notifications/push/subscribe', {
       method: 'POST',
@@ -69,6 +93,7 @@ describe('01.12 — Auditoria automatizada de segurança local e hardening', () 
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          cookie: authCookie,
           'x-forwarded-for': `203.0.113.${20 + i}`,
         },
         body: JSON.stringify({
@@ -89,6 +114,7 @@ describe('01.12 — Auditoria automatizada de segurança local e hardening', () 
       method: 'POST',
       headers: {
         'content-type': 'application/json',
+        cookie: authCookie,
         'x-forwarded-for': '203.0.113.50',
       },
       body: JSON.stringify({

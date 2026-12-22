@@ -68,7 +68,7 @@ describe('02.01 — Plano de migração com Reversa', () => {
     assert.match(plan, /passwordHash/);
   });
 
-  it('4. ambiguity_log registra DEC-01..DEC-06 resolvidas (com regra segura de DEC-02) e package.json sem SDK de nuvem', () => {
+  it('4. ambiguity_log registra DEC-01..DEC-06 resolvidas (com regra segura de DEC-02) e SDKs Supabase com versoes fixadas (02.04)', () => {
     const log = fs.readFileSync(path.join(MIG_DIR, 'ambiguity_log.md'), 'utf8');
     for (const id of ['DEC-01', 'DEC-02', 'DEC-03', 'DEC-04', 'DEC-05', 'DEC-06']) {
       assert.ok(log.includes(id), `ambiguity_log.md deve listar ${id}`);
@@ -77,8 +77,8 @@ describe('02.01 — Plano de migração com Reversa', () => {
     assert.match(log, /nenhum líder ou tabela `public\.\*` tem acesso às senhas/i);
 
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-    const allDeps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
-    assert.equal('@supabase/supabase-js' in allDeps, false, '02.01 não deve instalar SDK Supabase ainda');
-    assert.equal('@supabase/ssr' in allDeps, false, '02.01 não deve instalar SDK Supabase SSR ainda');
+    const deps = pkg.dependencies || {};
+    assert.match(String(deps['@supabase/supabase-js'] || ''), /^\d+\.\d+\.\d+$/, '@supabase/supabase-js deve estar fixado (02.04)');
+    assert.match(String(deps['@supabase/ssr'] || ''), /^\d+\.\d+\.\d+$/, '@supabase/ssr deve estar fixado (02.04)');
   });
 });

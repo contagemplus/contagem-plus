@@ -13,6 +13,7 @@ import {
 } from '@/lib/services/access-switching';
 import { useMobileKeyboardScroll } from '@/lib/hooks/useMobileKeyboardScroll';
 import { LoginHeroPanel } from '@/components/auth/LoginHeroPanel';
+import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 import { User } from '@/lib/types';
 
 type InvalidField = 'username' | 'password' | 'confidentiality' | null;
@@ -28,7 +29,9 @@ export default function Login() {
   const [username, setUsername] = useState('barreiro');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [isConfidentialityAccepted, setIsConfidentialityAccepted] = useState(false);
+  const supabaseMode = isSupabaseBackendEnabled();
   const [error, setError] = useState('');
   const [invalidField, setInvalidField] = useState<InvalidField>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -113,7 +116,7 @@ export default function Login() {
     }
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setInvalidField(null);
@@ -131,18 +134,20 @@ export default function Login() {
       return;
     }
 
-    const targetAccount = db.getUserAccountByUsername(targetUsername);
-    if (targetAccount && targetAccount.status === 'inactive') {
-      failValidation(
-        'username',
-        'Esta conta foi desativada pela liderança da Estaca. Entre em contato com a administração para reativar seu acesso.'
-      );
-      return;
-    }
+    if (!supabaseMode) {
+      const targetAccount = db.getUserAccountByUsername(targetUsername);
+      if (targetAccount && targetAccount.status === 'inactive') {
+        failValidation(
+          'username',
+          'Esta conta foi desativada pela liderança da Estaca. Entre em contato com a administração para reativar seu acesso.'
+        );
+        return;
+      }
 
-    if (!verifyUserPassword(targetUsername, targetPassword)) {
-      failValidation('password', 'Senha incorreta. Verifique suas credenciais.');
-      return;
+      if (!verifyUserPassword(targetUsername, targetPassword)) {
+        failValidation('password', 'Senha incorreta. Verifique suas credenciais.');
+        return;
+      }
     }
 
     if (!isConfidentialityAccepted) {
@@ -156,13 +161,72 @@ export default function Login() {
     setIsSubmitting(true);
     justLoggedInRef.current = true;
     try {
-      const success = login(targetUsername);
-      if (success) {
+      if (supabaseMode) {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: targetUsername,
+            password: targetPassword,
+            rememberMe,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          user?: User;
+        };
+        if (!res.ok || !data.user) {
+          justLoggedInRef.current = false;
+          failValidation('password', data.error || 'Credenciais inválidas.');
+          setIsSubmitting(false);
+          return;
+        }
         if (typeof window !== 'undefined') {
           localStorage.setItem('contagem_last_login_unit', targetUsername);
+          const targetStorage = rememberMe ? localStorage : sessionStorage;
+          const otherStorage = rememberMe ? sessionStorage : localStorage;
+          otherStorage.removeItem('auth_user');
+          targetStorage.setItem('auth_user', JSON.stringify(data.user));
         }
+        setSessionUser?.(data.user);
+        if (data.user.role === 'estaca') {
+          setAuthenticatedStakeUser(data.user);
+          setStep('select_base');
+          setIsSubmitting(false);
+        } else {
+          navigateTo(getHomePathForUser(data.user));
+        }
+        return;
+      }
+
+      const success = login(targetUsername);
+      if (success) {
         const loggedUser = db.getUser(targetUsername);
         const userAccount = db.getUserAccountByUsername(targetUsername);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('contagem_last_login_unit', targetUsername);
+          if (loggedUser) {
+            const targetStorage = rememberMe ? localStorage : sessionStorage;
+            const otherStorage = rememberMe ? sessionStorage : localStorage;
+            otherStorage.removeItem('auth_user');
+            targetStorage.setItem('auth_user', JSON.stringify(loggedUser));
+            void fetch('/api/auth/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                userId: loggedUser.id,
+                username: loggedUser.username,
+                role: loggedUser.role,
+                stakeId: loggedUser.stakeId || 'estaca-contagem',
+                unitId: loggedUser.unitId || null,
+                accessMode: userAccount?.permissions?.accessMode || (loggedUser.role === 'estaca' ? 'geral' : 'restrito'),
+                unitAccessScope: userAccount?.permissions?.unitAccessScope || (loggedUser.role === 'unidade' ? 'full' : null),
+                status: userAccount?.status || 'active',
+                rememberMe,
+              }),
+            }).catch(() => {});
+          }
+        }
         const isStakeLeader =
           loggedUser?.role === 'estaca' ||
           userAccount?.accessArea === 'estaca' ||
@@ -332,10 +396,30 @@ export default function Login() {
                         </button>
                       }
                     />
-                    <p className="text-xs text-on-surface-variant pt-0.5">
-                      Senha padrão: <strong className="text-primary font-mono font-semibold">1234</strong>
-                    </p>
+                    {!supabaseMode && (
+                      <p className="text-xs text-on-surface-variant pt-0.5">
+                        Senha padrão: <strong className="text-primary font-mono font-semibold">1234</strong>
+                      </p>
+                    )}
                   </div>
+
+                  {/* Opção Permanecer conectado */}
+                  <label
+                    htmlFor="remember-me"
+                    className="flex items-center gap-3 px-3 py-2 min-h-[44px] rounded-xl border border-outline-variant/40 bg-surface-container-low/25 hover:bg-surface-container-low/55 transition-colors cursor-pointer select-none"
+                  >
+                    <input
+                      type="checkbox"
+                      id="remember-me"
+                      name="rememberMe"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 rounded border-outline-variant text-primary focus:ring-primary/20 accent-primary cursor-pointer shrink-0"
+                    />
+                    <span className="text-xs text-on-surface-variant leading-relaxed font-medium">
+                      Permanecer conectado neste dispositivo
+                    </span>
+                  </label>
 
                   {/* Checkbox de ciência de confidencialidade */}
                   <label

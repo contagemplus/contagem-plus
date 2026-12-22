@@ -271,10 +271,16 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
   };
 }
 
+export interface AccessSwitchOptions {
+  onSessionUser?: (user: User) => void;
+  navigate?: (path: string) => void;
+}
+
 /**
  * Alterna a sessão ativa para uma unidade específica.
+ * DEC-06 (A): suporta troca reativa sem reload completo quando callbacks são fornecidos.
  */
-export function switchActiveUnit(unitId: string): void {
+export function switchActiveUnit(unitId: string, options?: AccessSwitchOptions): void {
   if (typeof window === 'undefined') return;
 
   try {
@@ -300,6 +306,11 @@ export function switchActiveUnit(unitId: string): void {
 
     writeStorageItem(AUTH_USER_KEY, JSON.stringify(newUnitUser));
     writeStorageItem(LAST_LOGIN_UNIT_KEY, unit.id);
+    if (options?.onSessionUser && options?.navigate) {
+      options.onSessionUser(newUnitUser);
+      options.navigate('/unidade/dashboard');
+      return;
+    }
     // Reload intencional fora do React para reiniciar todo o estado de contexto entre Estaca e Unidade
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = '/unidade/dashboard';
@@ -310,8 +321,9 @@ export function switchActiveUnit(unitId: string): void {
 
 /**
  * Retorna a sessão ativa para a Estaca.
+ * DEC-06 (A): suporta troca reativa sem reload completo quando callbacks são fornecidos.
  */
-export function switchActiveToStake(): void {
+export function switchActiveToStake(options?: AccessSwitchOptions): void {
   if (typeof window === 'undefined') return;
 
   try {
@@ -330,6 +342,11 @@ export function switchActiveToStake(): void {
 
     removeStorageItem(STAKE_USER_KEY);
     writeStorageItem(AUTH_USER_KEY, JSON.stringify(targetStakeUser));
+    if (options?.onSessionUser && options?.navigate) {
+      options.onSessionUser(targetStakeUser);
+      options.navigate('/estaca/inicio');
+      return;
+    }
     // Reload intencional fora do React para reiniciar todo o estado de contexto ao retornar para a Estaca
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = '/estaca/inicio';
