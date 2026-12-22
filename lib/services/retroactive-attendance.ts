@@ -175,8 +175,15 @@ export function createRetroactiveLink(input: {
     throw new Error('A data selecionada precisa ser um domingo.');
   }
 
-  const token = `ret_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const permissionId = `perm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    throw new Error('Gerador criptográfico seguro indisponível neste ambiente.');
+  }
+  const randomHex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const token = `ret_${randomHex}`;
+  const permissionId = `perm_${Date.now()}_${randomHex.slice(0, 8)}`;
 
   const permission: RetroactivePermission = {
     id: permissionId,

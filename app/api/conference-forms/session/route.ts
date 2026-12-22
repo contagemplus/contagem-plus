@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
       canManage: body.canManage !== false,
     });
 
-    const response = NextResponse.json({ ok: true });
+    const response = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
     response.cookies.set({
       name: ADMIN_COOKIE_NAME,
       value: token,
@@ -46,14 +46,15 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE() {
-  const response = NextResponse.json({ ok: true });
+export async function DELETE(request: NextRequest) {
+  const response = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
   response.cookies.set({
     name: ADMIN_COOKIE_NAME,
     value: '',
     httpOnly: true,
     sameSite: 'lax',
     path: '/api/conference-forms',
+    secure: process.env.NODE_ENV === 'production' && request.nextUrl.protocol === 'https:',
     maxAge: 0,
   });
   return response;

@@ -29,10 +29,13 @@ export async function GET(request: NextRequest) {
       void _omit;
       return rest;
     });
-    return NextResponse.json({
-      forms: sanitizedForms,
-      responses: data.responses,
-    });
+    return NextResponse.json(
+      {
+        forms: sanitizedForms,
+        responses: data.responses,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     console.error('Erro ao listar formulários de conferência:', err);
     return NextResponse.json(
@@ -62,7 +65,10 @@ export async function POST(request: NextRequest) {
     const saved = await upsertServerForm(form);
     const { unitDirectorySnapshot: _omit, ...safeForm } = saved;
     void _omit;
-    return NextResponse.json({ ok: true, form: safeForm });
+    return NextResponse.json(
+      { ok: true, form: safeForm },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     console.error('Erro ao salvar formulário de conferência:', err);
     return NextResponse.json(

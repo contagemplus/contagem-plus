@@ -43,7 +43,10 @@ export async function GET(
     }
 
     // Projeção pública estrita: não retorna respostas, lista de membros nem IDs internos administrativos
-    return NextResponse.json({ form: toPublicConferenceForm(form) });
+    return NextResponse.json(
+      { form: toPublicConferenceForm(form) },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     console.error('Erro ao carregar formulário público:', err);
     return NextResponse.json(
@@ -185,11 +188,14 @@ export async function POST(
     );
 
     // Nunca vaza IDs internos administrativos nem gênero na resposta pública
-    return NextResponse.json({
-      ok: true,
-      confirmedSessions,
-      confirmedPeople,
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        confirmedSessions,
+        confirmedPeople,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     console.error('Erro ao registrar confirmação pública:', err);
     return NextResponse.json(
