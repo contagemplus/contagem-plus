@@ -74,16 +74,21 @@ async function writeServerConferenceFormsStore(data: ServerConferenceFormsData):
 }
 
 export async function upsertServerForm(
-  form: ConferenceConfirmationForm
+  form: ConferenceConfirmationForm,
+  expectedStakeId?: string
 ): Promise<ConferenceConfirmationForm> {
   return withStoreLock(async () => {
     const store = await readServerConferenceFormsStore();
     const idx = store.forms.findIndex((f) => f.id === form.id || f.token === form.token);
     if (idx >= 0) {
       const existing = store.forms[idx];
+      if (expectedStakeId && existing.stakeId && existing.stakeId !== expectedStakeId) {
+        throw new Error('FORBIDDEN_STAKE_SCOPE');
+      }
       // Preserva unitDirectorySnapshot existente se uma atualização parcial (ex: alternar status) não reenviou
       const merged: ConferenceConfirmationForm = {
         ...form,
+        stakeId: expectedStakeId || existing.stakeId || form.stakeId,
         unitDirectorySnapshot:
           form.unitDirectorySnapshot && form.unitDirectorySnapshot.length > 0
             ? form.unitDirectorySnapshot
@@ -94,18 +99,36 @@ export async function upsertServerForm(
       return merged;
     }
 
-    store.forms.push(form);
+    const toInsert: ConferenceConfirmationForm = expectedStakeId
+      ? { ...form, stakeId: form.stakeId || expectedStakeId }
+      : form;
+    if (expectedStakeId && toInsert.stakeId && toInsert.stakeId !== expectedStakeId) {
+      throw new Error('FORBIDDEN_STAKE_SCOPE');
+    }
+
+    store.forms.push(toInsert);
     await writeServerConferenceFormsStore(store);
-    return form;
+    return toInsert;
   });
 }
 
-export async function deleteServerForm(formId: string): Promise<void> {
+export async function deleteServerForm(
+  formId: string,
+  expectedStakeId?: string
+): Promise<{ deleted: boolean; forbidden?: boolean }> {
   return withStoreLock(async () => {
     const store = await readServerConferenceFormsStore();
+    const existing = store.forms.find((f) => f.id === formId);
+    if (!existing) {
+      return { deleted: false };
+    }
+    if (expectedStakeId && existing.stakeId && existing.stakeId !== expectedStakeId) {
+      return { deleted: false, forbidden: true };
+    }
     store.forms = store.forms.filter((f) => f.id !== formId);
     store.responses = store.responses.filter((r) => r.formId !== formId);
     await writeServerConferenceFormsStore(store);
+    return { deleted: true };
   });
 }
 
@@ -154,11 +177,22 @@ export async function addServerResponsesBatch(
   });
 }
 
-export async function deleteServerResponse(responseId: string): Promise<void> {
+export async function deleteServerResponse(
+  responseId: string,
+  expectedStakeId?: string
+): Promise<{ deleted: boolean; forbidden?: boolean }> {
   return withStoreLock(async () => {
     const store = await readServerConferenceFormsStore();
+    const existing = store.responses.find((r) => r.id === responseId);
+    if (!existing) {
+      return { deleted: false };
+    }
+    if (expectedStakeId && existing.stakeId && existing.stakeId !== expectedStakeId) {
+      return { deleted: false, forbidden: true };
+    }
     store.responses = store.responses.filter((r) => r.id !== responseId);
     await writeServerConferenceFormsStore(store);
+    return { deleted: true };
   });
 }
 

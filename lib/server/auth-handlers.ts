@@ -7,6 +7,7 @@ import {
   getClientIp,
   isAuthorizedStakeManagerRole,
 } from '@/lib/server/conference-forms-security';
+import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
 import {
   LOCAL_SESSION_COOKIE_NAME,
   type AuthGuardDeps,
@@ -81,6 +82,8 @@ export interface AuthHandlerDeps extends AuthGuardDeps {
     tokenHash: string;
     type: AllowedOtpType;
   }) => Promise<{ ok: boolean }>;
+  enforcePrivilegedMfa?: boolean;
+  rateLimitChecker?: typeof checkDistributedRateLimit;
 }
 
 export function sanitizeRelativeRedirectPath(
@@ -192,7 +195,8 @@ export async function handleAuthLogin(
         ? body.email.trim().toLowerCase()
         : '';
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`auth-login:${ip}:${rawIdentifier || 'anon'}`, 10, 15 * 60 * 1000);
+  const limiter = deps?.rateLimitChecker ?? checkDistributedRateLimit;
+  const limit = await limiter(`auth-login:${ip}:${rawIdentifier || 'anon'}`, 10, 15 * 60 * 1000);
   if (!limit.allowed) {
     return rateLimitResponse(limit.retryAfterSec);
   }
@@ -366,6 +370,10 @@ export async function handleAuthLogout(
   request: NextRequest,
   deps?: AuthHandlerDeps
 ): Promise<NextResponse> {
+  if (isCrossSiteRequest(request)) {
+    return NextResponse.json({ error: 'Origem não autorizada.' }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+
   const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
   if (useSupabase) {
     const signOut =
@@ -427,7 +435,8 @@ export async function handleRecoveryRequest(
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`auth-recovery-req:${ip}`, 5, 15 * 60 * 1000);
+  const limiter = deps?.rateLimitChecker ?? checkDistributedRateLimit;
+  const limit = await limiter(`auth-recovery-req:${ip}`, 5, 15 * 60 * 1000);
   if (!limit.allowed) {
     return rateLimitResponse(limit.retryAfterSec);
   }
@@ -479,7 +488,8 @@ export async function handleGenerateRecoveryLink(
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`auth-recovery-link:${ip}`, 15, 15 * 60 * 1000);
+  const limiter = deps?.rateLimitChecker ?? checkDistributedRateLimit;
+  const limit = await limiter(`auth-recovery-link:${ip}`, 15, 15 * 60 * 1000);
   if (!limit.allowed) {
     return rateLimitResponse(limit.retryAfterSec);
   }
@@ -492,6 +502,17 @@ export async function handleGenerateRecoveryLink(
   if (!resolveServerCardAccess(resolved.session, 'gestao', 'gerenciamento_contas', 'alterar')) {
     return NextResponse.json(
       { error: 'Apenas líderes autorizados podem gerar link de recuperação.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const requireMfa = deps?.enforcePrivilegedMfa ?? process.env.ENFORCE_PRIVILEGED_MFA === 'true';
+  if (requireMfa && !evaluatePrivilegedMfaRequirement(resolved.session).satisfied) {
+    return NextResponse.json(
+      {
+        error: 'Autenticação em dois fatores (MFA TOTP) obrigatória para esta ação.',
+        code: 'MFA_REQUIRED',
+      },
       { status: 403, headers: NO_STORE_HEADERS }
     );
   }
@@ -602,7 +623,8 @@ export async function handleAcceptInvite(
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`auth-invite-accept:${ip}`, 10, 15 * 60 * 1000);
+  const limiter = deps?.rateLimitChecker ?? checkDistributedRateLimit;
+  const limit = await limiter(`auth-invite-accept:${ip}`, 10, 15 * 60 * 1000);
   if (!limit.allowed) {
     return rateLimitResponse(limit.retryAfterSec);
   }

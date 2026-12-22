@@ -3,7 +3,7 @@ import {
   checkRateLimit,
   getClientIp,
 } from '@/lib/server/conference-forms-security';
-import { resolveServerSession } from '@/lib/server/auth-guard';
+import { assertServerUnitAccess, resolveServerSession } from '@/lib/server/auth-guard';
 import {
   isWebPushServerConfigured,
   listPushSubscriptions,
@@ -200,6 +200,35 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (stakeId && stakeId !== resolved.session.stakeId) {
+    return NextResponse.json(
+      { error: 'Não é permitido registrar inscrição push para outra estaca.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (scope === 'estaca' && resolved.session.role !== 'estaca') {
+    return NextResponse.json(
+      { error: 'Escopo de estaca restrito a contas da estaca.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (scope === 'unidade' && unitId) {
+    const unitCheck = assertServerUnitAccess(
+      resolved.session,
+      resolved.session.stakeId,
+      unitId,
+      'missionary_coordination'
+    );
+    if (!unitCheck.ok) {
+      return NextResponse.json(
+        { error: unitCheck.error },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+  }
+
   const rawUa = request.headers.get('user-agent') || '';
   const saved = upsertPushSubscription({
     subscription: {
@@ -213,7 +242,7 @@ export async function POST(request: NextRequest) {
     scope,
     userId: resolved.session.userId,
     unitId: unitId ?? resolved.session.unitId ?? undefined,
-    stakeId: stakeId ?? resolved.session.stakeId,
+    stakeId: resolved.session.stakeId,
     userAgent: rawUa ? rawUa.slice(0, MAX_UA_LENGTH) : undefined,
   });
 

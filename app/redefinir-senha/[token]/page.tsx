@@ -20,6 +20,7 @@ import {
   getPasswordResetByToken,
   resetAccountPassword,
 } from '@/lib/services/account-management';
+import { validatePasswordStrength } from '@/lib/security/password-policy';
 import { PasswordResetToken, UserAccount } from '@/lib/types';
 
 type InvalidField = 'password' | 'confirmPassword' | null;
@@ -130,8 +131,12 @@ export default function RedefinirSenhaPage() {
       return;
     }
 
-    if (trimmedPassword.length < 6) {
-      failValidation('password', 'A senha deve conter no mínimo 6 caracteres.');
+    const pwdCheck = validatePasswordStrength(trimmedPassword, {
+      email: resetData?.account.email ?? null,
+      username: resetData?.account.username ?? null,
+    });
+    if (!pwdCheck.ok) {
+      failValidation('password', pwdCheck.error);
       return;
     }
 
