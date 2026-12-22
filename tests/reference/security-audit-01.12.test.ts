@@ -29,6 +29,8 @@ describe('01.12 — Auditoria automatizada de segurança local e hardening', () 
     assert.match(cfg, /frame-ancestors 'self'/);
     assert.match(cfg, /base-uri 'self'/);
     assert.match(cfg, /form-action 'self'/);
+    assert.match(cfg, /const IS_DEV = process\.env\.NODE_ENV !== 'production';/);
+    assert.match(cfg, /"script-src 'self' 'unsafe-inline'"/);
   });
 
   it('2. package.json não contém dependências vulneráveis não utilizadas removidas em 01.12', () => {
