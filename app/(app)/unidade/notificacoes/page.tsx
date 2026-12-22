@@ -40,6 +40,7 @@ import {
   parseTimeToMinutes,
 } from '@/lib/services/unit-notifications';
 import {
+  getActivePushSubscriptionStatus,
   getPwaNotificationCapabilities,
   requestNotificationPermissionAndSync,
   showNativeNotification,
@@ -70,9 +71,12 @@ export default function UnidadeNotificacoesPage() {
     useState<BrowserPermissionState>('default');
   const [isRequestingPermission, setIsRequestingPermission] = useState(false);
   const [isSendingTest, setIsSendingTest] = useState(false);
+  const [isManagingPush, setIsManagingPush] = useState(false);
+  const [hasPushSubscription, setHasPushSubscription] = useState(false);
   const [pwaCapabilities, setPwaCapabilities] = useState<PwaNotificationCapabilities | null>(null);
 
   useEffect(() => {
+    let active = true;
     if (unitId) {
       const loaded = getUnitNotificationPreferences(unitId);
       setPrefs(loaded);
@@ -84,6 +88,14 @@ export default function UnidadeNotificacoesPage() {
     const caps = getPwaNotificationCapabilities();
     setPwaCapabilities(caps);
     setBrowserPermission(caps.permission);
+
+    void getActivePushSubscriptionStatus().then((status) => {
+      if (active) setHasPushSubscription(status.hasSubscription);
+    });
+
+    return () => {
+      active = false;
+    };
   }, [unitId]);
 
   const unitInfo = useMemo(() => {
@@ -152,22 +164,42 @@ export default function UnidadeNotificacoesPage() {
     prefs.channels.inAppToast &&
     prefs.channels.browserNotification;
 
-  const handleToggleMaster = (checked: boolean) => {
+  const syncPushWithFeedback = async (enabled: boolean) => {
+    if (!unitId) return null;
+    setIsManagingPush(true);
+    try {
+      const result = await syncPushSubscription({
+        scope: 'unidade',
+        userId: user?.id || user?.username || unitId,
+        unitId,
+        stakeId: user?.stakeId,
+        enabled,
+      });
+      if (result.status === 'subscribed') {
+        setHasPushSubscription(true);
+      } else if (result.status === 'unsubscribed') {
+        setHasPushSubscription(false);
+      } else if (result.status === 'requires_pwa') {
+        toast.info('No iPhone/iPad, adicione o Contagem+ à Tela de Início para ativar notificações push.');
+      } else if (result.status === 'error') {
+        toast.error('Não foi possível atualizar a assinatura push neste dispositivo agora.');
+      }
+      return result;
+    } finally {
+      setIsManagingPush(false);
+    }
+  };
+
+  const handleToggleMaster = async (checked: boolean) => {
     if (!unitId) return;
     const next = saveUnitNotificationPreferences(unitId, { enabled: checked });
     setPrefs(next);
-    void syncPushSubscription({
-      scope: 'unidade',
-      userId: user?.id || user?.username || unitId,
-      unitId,
-      stakeId: user?.stakeId,
-      enabled: checked && next.channels.browserNotification,
-    });
     toast.success(
       checked
         ? 'Notificações da unidade ativadas.'
         : 'Notificações da unidade desativadas.'
     );
+    await syncPushWithFeedback(checked && next.channels.browserNotification);
   };
 
   const handleToggleBefore = (checked: boolean) => {
@@ -269,7 +301,7 @@ export default function UnidadeNotificacoesPage() {
     toast.success(`Horário de aniversariantes salvo para ${normalized}.`);
   };
 
-  const handleToggleChannel = (
+  const handleToggleChannel = async (
     channel: 'inAppToast' | 'browserNotification',
     checked: boolean
   ) => {
@@ -281,16 +313,25 @@ export default function UnidadeNotificacoesPage() {
       },
     });
     setPrefs(next);
-    if (channel === 'browserNotification') {
-      void syncPushSubscription({
-        scope: 'unidade',
-        userId: user?.id || user?.username || unitId,
-        unitId,
-        stakeId: user?.stakeId,
-        enabled: next.enabled && checked,
-      });
-    }
     toast.success('Canal de entrega atualizado.');
+    if (channel === 'browserNotification') {
+      await syncPushWithFeedback(next.enabled && checked);
+    }
+  };
+
+  const handleCancelPushSubscription = async () => {
+    if (!unitId) return;
+    const next = saveUnitNotificationPreferences(unitId, {
+      channels: {
+        ...prefs.channels,
+        browserNotification: false,
+      },
+    });
+    setPrefs(next);
+    const result = await syncPushWithFeedback(false);
+    if (result?.status === 'unsubscribed') {
+      toast.success('Notificações push canceladas neste dispositivo.');
+    }
   };
 
   const handleRequestBrowserPermission = async () => {
@@ -310,10 +351,15 @@ export default function UnidadeNotificacoesPage() {
       });
       setBrowserPermission(permission);
       setPwaCapabilities(getPwaNotificationCapabilities());
+      setHasPushSubscription(pushSync.status === 'subscribed');
 
       if (permission === 'granted') {
         if (pushSync.status === 'subscribed') {
           toast.success('Notificações autorizadas e push em segundo plano conectado.');
+        } else if (pushSync.status === 'requires_pwa') {
+          toast.info('No iPhone/iPad, adicione o app à Tela de Início para receber push.');
+        } else if (pushSync.status === 'error') {
+          toast.warning('Permissão concedida, mas não foi possível conectar o push agora.');
         } else {
           toast.success('Notificações autorizadas neste dispositivo.');
         }
@@ -346,7 +392,7 @@ export default function UnidadeNotificacoesPage() {
     }
   };
 
-  const handleResetDefaults = () => {
+  const handleResetDefaults = async () => {
     if (!unitId) return;
     const next = resetUnitNotificationPreferences(unitId);
     setPrefs(next);
@@ -354,6 +400,9 @@ export default function UnidadeNotificacoesPage() {
     setAfterMinutesDraft(String(next.sacramentAttendance.minutesAfterMeetingStart));
     setBirthdayTimeDraft(next.dailyBirthdays.time);
     toast.success('Preferências restauradas para o padrão da unidade.');
+    if (browserPermission === 'granted') {
+      await syncPushWithFeedback(next.enabled && next.channels.browserNotification);
+    }
   };
 
   const getBrowserPermissionChip = () => {
@@ -769,18 +818,20 @@ export default function UnidadeNotificacoesPage() {
               <strong>iPhone / iPad:</strong> para receber notificações na barra do sistema, toque em <strong>Compartilhar → Adicionar à Tela de Início</strong> e abra o Contagem+ instalado como aplicativo.
             </div>
           )}
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2">
             {browserPermission === 'default' && (
               <SecondaryButton
                 id="btn-unit-request-browser-permission"
                 className="w-full sm:w-auto min-h-[44px]"
-                disabled={isRequestingPermission}
+                disabled={isRequestingPermission || Boolean(pwaCapabilities?.requiresPwaInstallForPush)}
                 onClick={handleRequestBrowserPermission}
               >
                 <MaterialSymbol name="notifications" size={18} />
                 {isRequestingPermission
                   ? 'Solicitando...'
-                  : 'Permitir notificações no navegador'}
+                  : pwaCapabilities?.requiresPwaInstallForPush
+                    ? 'Instale o app para ativar push'
+                    : 'Permitir notificações no navegador'}
               </SecondaryButton>
             )}
             {browserPermission === 'granted' && (
@@ -792,6 +843,17 @@ export default function UnidadeNotificacoesPage() {
               >
                 <MaterialSymbol name="notifications_active" size={18} />
                 {isSendingTest ? 'Enviando...' : 'Enviar notificação de teste'}
+              </SecondaryButton>
+            )}
+            {hasPushSubscription && (
+              <SecondaryButton
+                id="btn-unit-cancel-push-subscription"
+                className="w-full sm:w-auto min-h-[44px]"
+                disabled={isManagingPush}
+                onClick={handleCancelPushSubscription}
+              >
+                <MaterialSymbol name="notifications_off" size={18} />
+                {isManagingPush ? 'Cancelando...' : 'Cancelar push neste dispositivo'}
               </SecondaryButton>
             )}
           </div>

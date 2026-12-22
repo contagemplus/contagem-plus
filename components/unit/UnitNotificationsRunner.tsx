@@ -127,7 +127,8 @@ export function UnitNotificationsRunner() {
       title: string,
       message: string,
       variant: 'warning' | 'info',
-      url: string
+      url: string,
+      nativeBody?: string
     ) => {
       try {
         if (localStorage.getItem(storageKey)) {
@@ -152,7 +153,7 @@ export function UnitNotificationsRunner() {
       if (canDeliverBrowser) {
         void showNativeNotification({
           title,
-          body: message,
+          body: nativeBody ?? message,
           tag: storageKey,
           url,
         });
@@ -188,13 +189,19 @@ export function UnitNotificationsRunner() {
     });
 
     if (birthdayNotification.shouldNotify) {
+      const count = birthdayNotification.birthdays.length;
+      const safeNativeBirthdayBody =
+        count === 1
+          ? 'Há 1 aniversariante na lista de chamada hoje. Abra o Contagem+ para visualizar.'
+          : `Há ${count} aniversariantes na lista de chamada hoje. Abra o Contagem+ para visualizar.`;
       deliver(
         birthdayNotification.storageKey,
         `unit-birthdays-${birthdayNotification.dateIso}`,
         birthdayNotification.title,
         birthdayNotification.message,
         'info',
-        '/unidade/dashboard'
+        '/unidade/dashboard',
+        safeNativeBirthdayBody
       );
     }
   }, [user, dbVersion, prefsVersion, clockTick]);

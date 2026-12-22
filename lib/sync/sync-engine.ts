@@ -151,7 +151,7 @@ export class OfflineSyncEngine {
     );
   }
 
-  async flush(options?: { includeAuthRequired?: boolean }): Promise<FlushResult> {
+  async flush(options?: { includeAuthRequired?: boolean; includeFailed?: boolean }): Promise<FlushResult> {
     if (this.inFlight) {
       return {
         processed: 0,
@@ -164,7 +164,10 @@ export class OfflineSyncEngine {
       };
     }
 
-    this.inFlight = this.runFlush(Boolean(options?.includeAuthRequired));
+    this.inFlight = this.runFlush(
+      Boolean(options?.includeAuthRequired),
+      Boolean(options?.includeFailed)
+    );
     try {
       return await this.inFlight;
     } finally {
@@ -172,7 +175,7 @@ export class OfflineSyncEngine {
     }
   }
 
-  private async runFlush(includeAuthRequired: boolean): Promise<FlushResult> {
+  private async runFlush(includeAuthRequired: boolean, includeFailed: boolean): Promise<FlushResult> {
     const summary: FlushResult = {
       processed: 0,
       synced: 0,
@@ -186,7 +189,8 @@ export class OfflineSyncEngine {
     const eligible = items.filter(
       (item) =>
         item.status === 'pending' ||
-        (includeAuthRequired && item.status === 'auth_required')
+        (includeAuthRequired && item.status === 'auth_required') ||
+        (includeFailed && item.status === 'failed')
     );
 
     for (const item of eligible) {

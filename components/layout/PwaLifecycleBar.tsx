@@ -23,6 +23,11 @@ const EMPTY_SYNC_SUMMARY: SyncSummary = {
   lastSyncedAt: null,
 };
 
+type SyncNotice = {
+  message: string;
+  tone: 'success' | 'warning' | 'error';
+};
+
 export function PwaLifecycleBar() {
   const { user } = useSafeAuth();
   const userId = user?.id;
@@ -30,21 +35,24 @@ export function PwaLifecycleBar() {
   const [hasUpdateWaiting, setHasUpdateWaiting] = useState(false);
   const [isApplyingUpdate, setIsApplyingUpdate] = useState(false);
   const [isSyncingNow, setIsSyncingNow] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<SyncNotice | null>(null);
   const [syncSummary, setSyncSummary] = useState<SyncSummary>(EMPTY_SYNC_SUMMARY);
   const reloadingRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
 
-  const showTransientNotice = useCallback((message: string) => {
-    setSyncNotice(message);
-    if (noticeTimerRef.current !== null) {
-      window.clearTimeout(noticeTimerRef.current);
-    }
-    noticeTimerRef.current = window.setTimeout(() => {
-      setSyncNotice(null);
-      noticeTimerRef.current = null;
-    }, 4000);
-  }, []);
+  const showTransientNotice = useCallback(
+    (message: string, tone: SyncNotice['tone'] = 'success') => {
+      setSyncNotice({ message, tone });
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+      noticeTimerRef.current = window.setTimeout(() => {
+        setSyncNotice(null);
+        noticeTimerRef.current = null;
+      }, 5000);
+    },
+    []
+  );
 
   useEffect(() => {
     return () => {
@@ -88,12 +96,38 @@ export function PwaLifecycleBar() {
         userId,
         transport: createRepositorySyncTransport(repos),
       });
-      const result = await engine.flush({ includeAuthRequired: true });
-      if (result.synced > 0 && result.conflicts === 0 && result.failed === 0 && result.retriedLater === 0) {
-        showTransientNotice(`${result.synced} alteração(ões) sincronizada(s) com sucesso.`);
+      const result = await engine.flush({ includeAuthRequired: true, includeFailed: true });
+      if (result.failed > 0) {
+        showTransientNotice(
+          `Falha ao sincronizar ${result.failed} alteração(ões). Verifique sua conexão e tente novamente.`,
+          'error'
+        );
+      } else if (result.conflicts > 0) {
+        showTransientNotice(
+          `${result.conflicts} conflito(s) detectado(s) na sincronização. Revise antes de reenviar.`,
+          'warning'
+        );
+      } else if (result.authRequired > 0) {
+        showTransientNotice(
+          'Sua sessão expirou. Entre novamente para concluir a sincronização.',
+          'warning'
+        );
+      } else if (result.retriedLater > 0) {
+        showTransientNotice(
+          'Sem resposta do servidor. Suas alterações continuam salvas para nova tentativa.',
+          'warning'
+        );
+      } else if (result.synced > 0) {
+        showTransientNotice(
+          `${result.synced} alteração(ões) sincronizada(s) com sucesso.`,
+          'success'
+        );
       }
     } catch {
-      // Erros são refletidos no estado do outbox sem descartar pendências
+      showTransientNotice(
+        'Não foi possível sincronizar agora. Suas alterações continuam salvas neste navegador.',
+        'error'
+      );
     } finally {
       setIsSyncingNow(false);
       refreshSyncSummary();
@@ -182,10 +216,15 @@ export function PwaLifecycleBar() {
   }, []);
 
   const attentionCount =
-    syncSummary.pendingCount + syncSummary.conflictCount + syncSummary.authRequiredCount;
+    syncSummary.pendingCount +
+    syncSummary.conflictCount +
+    syncSummary.authRequiredCount +
+    syncSummary.failedCount;
   const hasSyncAlert = Boolean(userId) && attentionCount > 0;
+  const hasFailedTone = syncSummary.failedCount > 0;
   const needsWarningTone =
-    syncSummary.conflictCount > 0 || syncSummary.authRequiredCount > 0;
+    !hasFailedTone &&
+    (syncSummary.conflictCount > 0 || syncSummary.authRequiredCount > 0);
 
   if (!isOffline && !hasUpdateWaiting && !hasSyncAlert && !syncNotice) {
     return null;
@@ -195,19 +234,40 @@ export function PwaLifecycleBar() {
     <div className="shrink-0 w-full z-30">
       {syncNotice && !isOffline && (
         <div
-          role="status"
-          aria-live="polite"
+          role={syncNotice.tone === 'error' ? 'alert' : 'status'}
+          aria-live={syncNotice.tone === 'error' ? 'assertive' : 'polite'}
           data-testid="pwa-sync-notice"
-          className="w-full bg-success-container text-on-success-container border-b border-success-border px-4 py-2"
+          className={`w-full border-b px-4 py-2 ${
+            syncNotice.tone === 'error'
+              ? 'bg-error-container text-on-error-container border-error-border'
+              : syncNotice.tone === 'warning'
+                ? 'bg-warning-container text-on-warning-container border-warning-border'
+                : 'bg-success-container text-on-success-container border-success-border'
+          }`}
         >
           <div className="max-w-5xl mx-auto flex items-center gap-2.5 text-xs sm:text-sm font-medium leading-snug">
             <span
-              className="w-7 h-7 rounded-full bg-success/15 text-on-success-container flex items-center justify-center shrink-0"
+              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                syncNotice.tone === 'error'
+                  ? 'bg-error/15 text-on-error-container'
+                  : syncNotice.tone === 'warning'
+                    ? 'bg-warning/15 text-on-warning-container'
+                    : 'bg-success/15 text-on-success-container'
+              }`}
               aria-hidden="true"
             >
-              <MaterialSymbol name="cloud_done" size={16} />
+              <MaterialSymbol
+                name={
+                  syncNotice.tone === 'error'
+                    ? 'error'
+                    : syncNotice.tone === 'warning'
+                      ? 'sync_problem'
+                      : 'cloud_done'
+                }
+                size={16}
+              />
             </span>
-            <span>{syncNotice}</span>
+            <span>{syncNotice.message}</span>
           </div>
         </div>
       )}
@@ -231,36 +291,48 @@ export function PwaLifecycleBar() {
 
       {hasSyncAlert && (
         <div
-          role="status"
-          aria-live="polite"
+          role={hasFailedTone ? 'alert' : 'status'}
+          aria-live={hasFailedTone ? 'assertive' : 'polite'}
           data-testid="pwa-sync-banner"
           className={`w-full border-b px-4 py-2 ${
-            needsWarningTone
-              ? 'bg-warning-container text-on-warning-container border-warning-border'
-              : 'bg-info-container text-on-info-container border-info-border'
+            hasFailedTone
+              ? 'bg-error-container text-on-error-container border-error-border'
+              : needsWarningTone
+                ? 'bg-warning-container text-on-warning-container border-warning-border'
+                : 'bg-info-container text-on-info-container border-info-border'
           }`}
         >
           <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-medium">
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
-                  needsWarningTone
-                    ? 'bg-warning/15 text-on-warning-container'
-                    : 'bg-info/15 text-on-info-container'
+                  hasFailedTone
+                    ? 'bg-error/15 text-on-error-container'
+                    : needsWarningTone
+                      ? 'bg-warning/15 text-on-warning-container'
+                      : 'bg-info/15 text-on-info-container'
                 }`}
                 aria-hidden="true"
               >
                 <MaterialSymbol
-                  name={needsWarningTone ? 'sync_problem' : 'cloud_upload'}
+                  name={
+                    hasFailedTone
+                      ? 'error'
+                      : needsWarningTone
+                        ? 'sync_problem'
+                        : 'cloud_upload'
+                  }
                   size={16}
                 />
               </span>
               <span>
-                {syncSummary.conflictCount > 0
-                  ? `${syncSummary.conflictCount} conflito(s) de sincronização aguardando revisão.`
-                  : syncSummary.authRequiredCount > 0
-                    ? `${syncSummary.authRequiredCount} alteração(ões) pendente(s) aguardando nova autenticação.`
-                    : `${syncSummary.pendingCount} alteração(ões) aguardando sincronização.`}
+                {hasFailedTone
+                  ? `${syncSummary.failedCount} alteração(ões) falhou(aram) ao sincronizar. Tente novamente.`
+                  : syncSummary.conflictCount > 0
+                    ? `${syncSummary.conflictCount} conflito(s) de sincronização aguardando revisão.`
+                    : syncSummary.authRequiredCount > 0
+                      ? `${syncSummary.authRequiredCount} alteração(ões) pendente(s) aguardando nova autenticação.`
+                      : `${syncSummary.pendingCount} alteração(ões) aguardando sincronização.`}
               </span>
             </div>
             {!isOffline && isSupabaseBackendEnabled() && (
