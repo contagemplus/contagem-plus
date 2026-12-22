@@ -49,6 +49,9 @@ jobs:
       - name: Executar testes de logica
         run: npm run test:logic
 
+      - name: Executar testes de banco e RLS (PostgreSQL isolado)
+        run: npm run test:db
+
       - name: Build de producao
         env:
           NODE_ENV: production

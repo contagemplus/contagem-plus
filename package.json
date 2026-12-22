@@ -10,6 +10,7 @@
     "clean": "next clean",
     "test:logic": "node --import tsx --test lib/analytics/__tests__/*.test.ts lib/services/__tests__/*.test.ts lib/services/__tests__/*.test.tsx lib/export/__tests__/*.test.ts lib/utils/__tests__/*.test.ts",
     "test:reference": "node --import tsx --test tests/reference/*.test.ts",
+    "test:db": "node --import tsx --test tests/db/*.test.ts",
     "test:e2e:local": "node tests/reference/browser-e2e-baseline.mjs"
   },
   "dependencies": {
@@ -33,6 +34,7 @@
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@tailwindcss/postcss": "^4.3.3",
     "@tailwindcss/typography": "^0.5.19",
     "@types/node": "^24",
