@@ -104,7 +104,7 @@ jobs:
           chmod +x ./opengrep
 
       - name: Varrer codigo da aplicacao (bloqueia ERROR)
-        run: ./opengrep scan --config .github/security/opengrep-nextjs-security.yml --severity ERROR --error app components lib public/sw.js public/sw-bootstrap.js
+        run: ./opengrep scan --config .github/security/opengrep-nextjs-security.yml --severity ERROR --error app components lib public/sw.js public/sw-bootstrap.js proxy.ts
 
   security-dependencies:
     name: Auditoria de dependencias (altas e criticas)
