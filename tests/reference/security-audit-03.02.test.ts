@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
 import {
   DELETE as deleteConferenceForm,
@@ -81,6 +82,25 @@ function makeMemoryBucketStore(): DistributedRateLimitStore {
 }
 
 describe('03.02 — Auditoria de segurança (IDOR, CSRF, rate limit Postgres, MFA TOTP e política de senha)', () => {
+  let isolatedDir = '';
+  const prevDataDir = process.env.CONFERENCE_FORMS_DATA_DIR;
+
+  before(() => {
+    isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-0302-'));
+    process.env.CONFERENCE_FORMS_DATA_DIR = isolatedDir;
+  });
+
+  after(() => {
+    if (prevDataDir === undefined) {
+      delete process.env.CONFERENCE_FORMS_DATA_DIR;
+    } else {
+      process.env.CONFERENCE_FORMS_DATA_DIR = prevDataDir;
+    }
+    if (isolatedDir) {
+      fs.rmSync(isolatedDir, { recursive: true, force: true });
+    }
+  });
+
   beforeEach(() => {
     resetRateLimitsForTests();
   });

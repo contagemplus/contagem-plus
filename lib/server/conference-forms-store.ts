@@ -20,9 +20,20 @@ export interface ServerConferenceFormsData {
   responses: ConferenceConfirmationResponse[];
 }
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const STORE_FILE = path.join(DATA_DIR, 'conference-forms.json');
-const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+const DEFAULT_DATA_DIR = path.join(process.cwd(), '.data');
+
+function getDataDir(): string {
+  const override = process.env.CONFERENCE_FORMS_DATA_DIR?.trim();
+  return override || DEFAULT_DATA_DIR;
+}
+
+function getStoreFile(): string {
+  return path.join(getDataDir(), 'conference-forms.json');
+}
+
+function getUploadsDir(): string {
+  return path.join(getDataDir(), 'uploads');
+}
 
 let storeMutationQueue: Promise<void> = Promise.resolve();
 
@@ -36,16 +47,16 @@ function withStoreLock<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 async function ensureStoreDir() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.mkdir(getDataDir(), { recursive: true });
 }
 
 async function ensureUploadsDir() {
-  await fs.mkdir(UPLOADS_DIR, { recursive: true });
+  await fs.mkdir(getUploadsDir(), { recursive: true });
 }
 
 export async function readServerConferenceFormsStore(): Promise<ServerConferenceFormsData> {
   try {
-    const raw = await fs.readFile(STORE_FILE, 'utf-8');
+    const raw = await fs.readFile(getStoreFile(), 'utf-8');
     const parsed = JSON.parse(raw) as Partial<ServerConferenceFormsData>;
     return {
       forms: Array.isArray(parsed.forms) ? parsed.forms : [],
@@ -62,11 +73,26 @@ export async function readServerConferenceFormsStore(): Promise<ServerConference
 
 async function writeServerConferenceFormsStore(data: ServerConferenceFormsData): Promise<void> {
   await ensureStoreDir();
+  const storeFile = getStoreFile();
   const suffix = crypto.randomBytes(6).toString('hex');
-  const tmpFile = `${STORE_FILE}.${Date.now()}.${suffix}.tmp`;
+  const tmpFile = `${storeFile}.${Date.now()}.${suffix}.tmp`;
   try {
     await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
-    await fs.rename(tmpFile, STORE_FILE);
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        await fs.rename(tmpFile, storeFile);
+        return;
+      } catch (err: unknown) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        lastErr = err;
+        if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+      }
+    }
+    throw lastErr;
   } catch (err) {
     await fs.unlink(tmpFile).catch(() => undefined);
     throw err;
@@ -245,13 +271,48 @@ export function resolveServerFormMemberByRef(
   return null;
 }
 
+import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
+import { createSupabaseAdminClient } from '@/lib/supabase/server';
+
+export const CONFERENCE_ASSETS_BUCKET = 'conference-assets';
+
+function sanitizeStorageStakeSegment(stakeId: string): string {
+  return stakeId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'default';
+}
+
 export async function saveUploadedImage(
   buf: Buffer,
-  ext: 'jpg' | 'png' | 'webp'
+  ext: 'jpg' | 'png' | 'webp',
+  options?: { stakeId?: string; mime?: string }
 ): Promise<string> {
-  await ensureUploadsDir();
   const filename = `img_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${ext}`;
-  const fullPath = path.join(UPLOADS_DIR, filename);
+  const mime = options?.mime || mimeFromImageFilename(filename);
+
+  if (
+    isSupabaseBackendEnabled() &&
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() &&
+    options?.stakeId
+  ) {
+    try {
+      const admin = createSupabaseAdminClient();
+      const objectPath = `${sanitizeStorageStakeSegment(options.stakeId)}/${filename}`;
+      const { error } = await admin.storage
+        .from(CONFERENCE_ASSETS_BUCKET)
+        .upload(objectPath, buf, {
+          contentType: mime,
+          upsert: false,
+          cacheControl: '31536000',
+        });
+      if (!error) {
+        return filename;
+      }
+    } catch {
+      // Fallback para armazenamento local em caso de falha transitória
+    }
+  }
+
+  await ensureUploadsDir();
+  const fullPath = path.join(getUploadsDir(), filename);
   await fs.writeFile(fullPath, buf);
   return filename;
 }
@@ -263,7 +324,7 @@ export async function readUploadedImage(
     return null;
   }
   const safeName = path.basename(filename);
-  const fullPath = path.join(UPLOADS_DIR, safeName);
+  const fullPath = path.join(getUploadsDir(), safeName);
   try {
     const buffer = await fs.readFile(fullPath);
     return {

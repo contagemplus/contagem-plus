@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  checkRateLimit,
-  getClientIp,
-} from '@/lib/server/conference-forms-security';
+import { getClientIp } from '@/lib/server/conference-forms-security';
+import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
+import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import { assertServerUnitAccess, resolveServerSession } from '@/lib/server/auth-guard';
 import {
   isWebPushServerConfigured,
@@ -123,7 +122,7 @@ export async function POST(request: NextRequest) {
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`push-sub:${ip}`, 30, 60 * 1000);
+  const limit = await checkDistributedRateLimit(`push-sub:${ip}`, 30, 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Muitas requisições. Aguarde um instante e tente novamente.' },
@@ -134,24 +133,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const parsedBody = await readBoundedJsonBody<Record<string, unknown>>(request, 16 * 1024);
+  if (!parsedBody.ok) {
     return NextResponse.json(
-      { error: 'Payload JSON inválido.' },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { error: parsedBody.error },
+      { status: parsedBody.status, headers: NO_STORE_HEADERS }
     );
   }
-
-  if (!body || typeof body !== 'object') {
-    return NextResponse.json(
-      { error: 'Payload inválido.' },
-      { status: 400, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  const data = body as Record<string, unknown>;
+  const data = parsedBody.data;
   const sub = data.subscription as Record<string, unknown> | undefined;
   const keys = (sub?.keys as Record<string, unknown> | undefined) || undefined;
   const scope = data.scope;
@@ -273,7 +262,7 @@ export async function DELETE(request: NextRequest) {
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`push-unsub:${ip}`, 30, 60 * 1000);
+  const limit = await checkDistributedRateLimit(`push-unsub:${ip}`, 30, 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Muitas requisições. Aguarde um instante e tente novamente.' },

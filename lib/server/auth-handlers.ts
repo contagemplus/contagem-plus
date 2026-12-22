@@ -2,12 +2,12 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   ADMIN_COOKIE_NAME,
-  checkRateLimit,
   createAdminSessionToken,
   getClientIp,
   isAuthorizedStakeManagerRole,
 } from '@/lib/server/conference-forms-security';
 import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
+import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import {
   LOCAL_SESSION_COOKIE_NAME,
   type AuthGuardDeps,
@@ -177,16 +177,14 @@ export async function handleAuthLogin(
     return NextResponse.json({ error: 'Origem não autorizada.' }, { status: 403, headers: NO_STORE_HEADERS });
   }
 
-  let body: Record<string, unknown>;
-  try {
-    const parsed = await request.json();
-    if (!parsed || typeof parsed !== 'object') {
-      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
-    }
-    body = parsed as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: 'Payload JSON inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  const parsedBody = await readBoundedJsonBody<Record<string, unknown>>(request, 16 * 1024);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status, headers: NO_STORE_HEADERS }
+    );
   }
+  const body = parsedBody.data;
 
   const rawIdentifier =
     typeof body.username === 'string'
@@ -441,12 +439,14 @@ export async function handleRecoveryRequest(
     return rateLimitResponse(limit.retryAfterSec);
   }
 
-  let body: { email?: unknown };
-  try {
-    body = (await request.json()) as { email?: unknown };
-  } catch {
-    return NextResponse.json({ error: 'Payload JSON inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  const parsedBody = await readBoundedJsonBody<{ email?: unknown }>(request, 16 * 1024);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status, headers: NO_STORE_HEADERS }
+    );
   }
+  const body = parsedBody.data;
 
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
   if (!EMAIL_REGEX.test(email)) {
@@ -525,12 +525,14 @@ export async function handleGenerateRecoveryLink(
     );
   }
 
-  let body: { targetUserId?: unknown };
-  try {
-    body = (await request.json()) as { targetUserId?: unknown };
-  } catch {
-    return NextResponse.json({ error: 'Payload JSON inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  const parsedBody = await readBoundedJsonBody<{ targetUserId?: unknown }>(request, 16 * 1024);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status, headers: NO_STORE_HEADERS }
+    );
   }
+  const body = parsedBody.data;
 
   const targetUserId = typeof body?.targetUserId === 'string' ? body.targetUserId.trim() : '';
   if (!targetUserId) {
@@ -629,12 +631,17 @@ export async function handleAcceptInvite(
     return rateLimitResponse(limit.retryAfterSec);
   }
 
-  let body: { token?: unknown; email?: unknown; password?: unknown };
-  try {
-    body = (await request.json()) as { token?: unknown; email?: unknown; password?: unknown };
-  } catch {
-    return NextResponse.json({ error: 'Payload JSON inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
+  const parsedBody = await readBoundedJsonBody<{ token?: unknown; email?: unknown; password?: unknown }>(
+    request,
+    16 * 1024
+  );
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status, headers: NO_STORE_HEADERS }
+    );
   }
+  const body = parsedBody.data;
 
   const token = typeof body?.token === 'string' ? body.token.trim() : '';
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -729,7 +736,7 @@ export async function handleConferenceSessionPost(
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`cf-session:${ip}`, 20, 60 * 1000);
+  const limit = await checkDistributedRateLimit(`cf-session:${ip}`, 20, 60 * 1000);
   if (!limit.allowed) {
     return rateLimitResponse(limit.retryAfterSec);
   }
@@ -773,13 +780,20 @@ export async function handleConferenceSessionPost(
   }
 
   // Modo local compatível
+  const parsedBody = await readBoundedJsonBody<{
+    userId?: string;
+    role?: string;
+    stakeId?: string;
+    canManage?: boolean;
+  }>(request, 16 * 1024);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status, headers: NO_STORE_HEADERS }
+    );
+  }
   try {
-    const body = (await request.json()) as {
-      userId?: string;
-      role?: string;
-      stakeId?: string;
-      canManage?: boolean;
-    };
+    const body = parsedBody.data;
 
     if (!body?.userId || !isAuthorizedStakeManagerRole(body.role)) {
       return NextResponse.json(

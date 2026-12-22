@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  checkRateLimit,
-  getClientIp,
-} from '@/lib/server/conference-forms-security';
+import { getClientIp } from '@/lib/server/conference-forms-security';
+import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
 import {
   getServerFormByToken,
   searchServerFormDirectory,
@@ -14,12 +12,12 @@ export async function GET(
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
-  if (!token) {
-    return NextResponse.json({ members: [] }, { status: 400 });
+  if (!token || token.length > 128) {
+    return NextResponse.json({ members: [] }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`members:${ip}:${token}`, 30, 60 * 1000);
+  const limit = await checkDistributedRateLimit(`members:${ip}:${token}`, 30, 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Muitas consultas em sequência. Aguarde alguns segundos.' },

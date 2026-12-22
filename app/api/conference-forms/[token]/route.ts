@@ -1,9 +1,8 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  checkRateLimit,
-  getClientIp,
-} from '@/lib/server/conference-forms-security';
+import { getClientIp } from '@/lib/server/conference-forms-security';
+import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
+import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import {
   addServerResponsesBatch,
   getServerFormByToken,
@@ -25,12 +24,21 @@ interface SubmissionEntryPayload {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
-  if (!token) {
-    return NextResponse.json({ error: 'Token inválido.' }, { status: 400 });
+  if (!token || token.length > 128) {
+    return NextResponse.json({ error: 'Token inválido.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  const ip = getClientIp(request);
+  const limit = await checkDistributedRateLimit(`cf-get:${ip}`, 60, 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Muitas consultas em sequência. Aguarde alguns segundos.' },
+      { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(limit.retryAfterSec) } }
+    );
   }
 
   try {
@@ -61,12 +69,12 @@ export async function POST(
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
-  if (!token) {
-    return NextResponse.json({ error: 'Token inválido.' }, { status: 400 });
+  if (!token || token.length > 128) {
+    return NextResponse.json({ error: 'Token inválido.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`submit:${ip}:${token}`, 12, 60 * 1000);
+  const limit = await checkDistributedRateLimit(`submit:${ip}:${token}`, 12, 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       {
@@ -89,10 +97,19 @@ export async function POST(
       );
     }
 
-    const body = (await request.json()) as SubmissionEntryPayload & {
-      entries?: SubmissionEntryPayload[];
-      website?: string;
-    };
+    const parsedBody = await readBoundedJsonBody<
+      SubmissionEntryPayload & {
+        entries?: SubmissionEntryPayload[];
+        website?: string;
+      }
+    >(request, 64 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json(
+        { ok: false, error: parsedBody.error },
+        { status: parsedBody.status, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+    const body = parsedBody.data;
 
     // Honeypot silencioso contra preenchimentos automatizados
     if (typeof body?.website === 'string' && body.website.trim().length > 0) {

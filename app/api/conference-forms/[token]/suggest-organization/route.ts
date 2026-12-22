@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  checkRateLimit,
-  getClientIp,
-} from '@/lib/server/conference-forms-security';
+import { getClientIp } from '@/lib/server/conference-forms-security';
+import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
+import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import {
   getServerFormByToken,
   resolveServerFormMemberByRef,
@@ -17,12 +16,12 @@ export async function POST(
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
-  if (!token) {
-    return NextResponse.json({ organization: null }, { status: 400 });
+  if (!token || token.length > 128) {
+    return NextResponse.json({ organization: null }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`suggest:${ip}:${token}`, 40, 60 * 1000);
+  const limit = await checkDistributedRateLimit(`suggest:${ip}:${token}`, 40, 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Muitas requisições em sequência.' },
@@ -45,10 +44,17 @@ export async function POST(
       );
     }
 
-    const body = (await request.json()) as {
+    const parsedBody = await readBoundedJsonBody<{
       ref?: string;
       birthDate?: string;
-    };
+    }>(request, 4 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json(
+        { organization: null, error: parsedBody.error },
+        { status: parsedBody.status, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+    const body = parsedBody.data;
 
     const member = body?.ref
       ? resolveServerFormMemberByRef(form, body.ref)
