@@ -96,9 +96,11 @@ Executado em `tests/db/backup-restore-rehearsal-03.06.test.ts` com **duas instâ
 
 ---
 
-## 8. Correção de Warnings ESLint da `03.05`
-- Reduzido de **`10` → `6`** warnings (0 erros):
+## 8. Correção de Warnings ESLint da `03.05` e Endurecimento de Riscos (`03.06`)
+- **ESLint `0 errors, 0 warnings` (reduzido de `10` → `6` → `0`):**
   - `app/convite/[token]/page.tsx` e `app/redefinir-senha/[token]/page.tsx`: `window.location.assign('/login')` → `router.push('/login')`.
   - `app/(app)/estaca/sumo/conferencias/[id]/frequencia/page.tsx`: dependências primitivas estáveis no `useEffect`.
   - `app/(app)/unidade/perfil/editar/client.tsx`: `isMissionaryOnly` incluído nas dependências do `useEffect`.
-  - Os `6` warnings restantes são exclusivamente `<img>` intencionais de prévias/uploads dinâmicos para evitar custo/cota de Image Optimization do Vercel Hobby.
+  - Os `6` `<img>` restantes (`confirmacoes/page.tsx`, `PublicConferenceFormClient.tsx`, `ConferenceFormBuilderSheet.tsx`) foram migrados para `<Image unoptimized />` de `next/image`, zerando os warnings sem consumir cota de Image Optimization do Vercel Hobby.
+- **Verificação automática de backup e RPO (`verify`):** adicionado subcomando `node scripts/backup-restore-postgres.mjs verify --file <dump> --max-age-days 7` validando existência, tamanho `> 0`, checksum SHA-256 e frescor alinhado ao RPO semanal.
+- **Auditoria persistente ampliada:** `handleAcceptInvite` em `lib/server/auth-handlers.ts` agora registra `INVITE_ACCEPTED` em `public.audit_logs` (sem e-mail, senha ou token) de forma best-effort, compensando a retenção curta de logs do plano Free.

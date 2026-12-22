@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AppBottomSheet,
@@ -555,10 +556,12 @@ export function ConferenceFormBuilderSheet({
 
             {headerImageUrl && (
               <div className="space-y-2.5">
-                <div className="w-full aspect-[3/1] rounded-xl overflow-hidden border border-outline-variant/40 bg-surface-container-low">
-                  <img
+                <div className="relative w-full aspect-[3/1] rounded-xl overflow-hidden border border-outline-variant/40 bg-surface-container-low">
+                  <Image
                     src={headerImageUrl}
                     alt="Prévia da imagem de topo do formulário"
+                    fill
+                    unoptimized
                     className={
                       headerImageFit === 'contain'
                         ? 'w-full h-full object-contain'
@@ -858,10 +861,13 @@ export function ConferenceFormBuilderSheet({
                   {/* Imagem opcional da pergunta */}
                   {field.imageUrl && (
                     <div className="rounded-xl overflow-hidden border border-outline-variant/40 bg-surface-container-low p-2 flex items-center justify-between gap-3">
-                      <img
+                      <Image
                         src={field.imageUrl}
                         alt={`Imagem da pergunta ${field.label}`}
-                        className="max-h-28 rounded-lg object-contain"
+                        width={320}
+                        height={180}
+                        unoptimized
+                        className="h-auto w-auto max-h-28 rounded-lg object-contain"
                       />
                       <button
                         type="button"

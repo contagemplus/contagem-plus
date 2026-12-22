@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Card,
@@ -407,12 +408,15 @@ function PersonEntrySection({
 
             {field.imageUrl && (
               <div className="rounded-xl overflow-hidden border border-outline-variant/30 bg-surface-container-low">
-                <img
+                <Image
                   src={field.imageUrl}
                   alt={field.label}
+                  width={800}
+                  height={450}
+                  unoptimized
                   loading="lazy"
                   decoding="async"
-                  className="w-full max-h-64 object-contain"
+                  className="w-full h-auto max-h-64 object-contain"
                 />
               </div>
             )}
@@ -1011,10 +1015,13 @@ export function PublicConferenceFormClient({
         ) : form.status === 'closed' ? (
           <Card className="overflow-hidden border border-outline-variant/40 border-t-[8px] border-t-primary bg-surface">
             {form.headerImageUrl && (
-              <div className="w-full aspect-[3/1] overflow-hidden border-b border-outline-variant/30 bg-surface-container-low">
-                <img
+              <div className="relative w-full aspect-[3/1] overflow-hidden border-b border-outline-variant/30 bg-surface-container-low">
+                <Image
                   src={form.headerImageUrl}
                   alt={form.title}
+                  fill
+                  unoptimized
+                  priority
                   fetchPriority="high"
                   decoding="async"
                   className={headerImageClass}
@@ -1127,10 +1134,15 @@ export function PublicConferenceFormClient({
             {/* Cartão de Cabeçalho Estilo Google Forms */}
             <Card className="overflow-hidden border border-outline-variant/40 border-t-[8px] border-t-primary bg-surface">
               {form.headerImageUrl && (
-                <div className="w-full aspect-[3/1] overflow-hidden border-b border-outline-variant/30 bg-surface-container-low">
-                  <img
+                <div className="relative w-full aspect-[3/1] overflow-hidden border-b border-outline-variant/30 bg-surface-container-low">
+                  <Image
                     src={form.headerImageUrl}
                     alt={form.title}
+                    fill
+                    unoptimized
+                    priority
+                    fetchPriority="high"
+                    decoding="async"
                     className={headerImageClass}
                     style={headerImageStyle}
                   />
