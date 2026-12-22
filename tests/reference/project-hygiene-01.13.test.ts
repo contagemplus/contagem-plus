@@ -30,6 +30,13 @@ describe('01.13 — Organização, limpeza e higienização do projeto', () => {
       assert.ok(vercelIgnore.includes(entry), `.vercelignore deve excluir ${entry}`);
     }
 
+    assert.ok(vercelIgnore.includes('/supabase'), '.vercelignore deve ancorar /supabase na raiz para preservar lib/supabase/');
+    assert.equal(
+      vercelIgnore.split(/\r?\n/).some((line) => line.trim() === 'supabase'),
+      false,
+      '.vercelignore não deve conter supabase sem barra inicial (removeria lib/supabase/)'
+    );
+
     const gitIgnore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
     for (const entry of [
       'node_modules/',
