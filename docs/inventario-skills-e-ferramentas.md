@@ -120,12 +120,12 @@ Mecanismo nativo utilizado: diretório de descoberta do workspace `.agents/skill
 ### 6.2 Disponibilidade local de CLIs oficiais (verificação read-only em `2026-12-22`)
 | CLI | Status neste host Windows | Quando é necessária |
 | --- | --- | --- |
-| `gh` (GitHub CLI) | Não instalada | Opcional em `02.02+` para inspeção de PRs/CI/Branch Protection (autenticação do usuário) |
+| `gh` (GitHub CLI) | **Conectada via plugin oficial `antigravity-plugins-official/plugin/github`** (OAuth2, conta `contagemplus`, sem exposição de tokens) | Etapa `02.02+` (inspeção de CI/PRs/Rulesets no repositório `contagemplus/contagem-plus`) |
 | `supabase` (Supabase CLI) | Não instalada | Etapas `02.03`–`02.07` remotas em Staging (`supabase db push`, `advisors`) e `04.01` pelo operador |
 | `vercel` (Vercel CLI) | Não instalada | Etapa `02.08` (Preview com dados sintéticos) e `04.01` pelo operador |
 | `docker` / `psql` | Não instalados | Opcional para `pg_dump`/validação local (testes locais usam `@electric-sql/pglite`) |
 
-### 6.3 Política de MCPs oficiais (GitHub, Supabase, Vercel)
-- **Estado atual:** todos os MCPs externos (Supabase, GitHub, Vercel) permanecem **desativados e não autenticados**.
-- **Ativação futura:** somente com autorização explícita por serviço, identidade e projeto, começando em modo somente leitura (`read_only=true` + `project_ref` no Supabase; repositório restrito no GitHub; equipe de testes na Vercel).
+### 6.3 Política de MCPs e integrações oficiais (GitHub, Supabase, Vercel)
+- **GitHub:** plugin oficial `antigravity-plugins-official/plugin/github` (`gh`) autorizado e conectado em `22/12/2026` via OAuth2 (conta `contagemplus`), sem tokens em chat, código ou repositório.
+- **Supabase e Vercel:** permanecem **desativados e não autenticados** até autorização explícita por serviço, identidade e projeto (começando em modo somente leitura em ambiente de testes/staging).
 - **Produção (`04.01`–`04.05`):** conectores de produção nunca são ativados nem acessíveis à IA; credenciais e dados reais ficam exclusivamente sob custódia do operador autorizado fora do workspace.
