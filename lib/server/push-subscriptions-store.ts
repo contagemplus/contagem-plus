@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export interface StoredPushSubscription {
@@ -34,6 +35,13 @@ export interface UpsertPushSubscriptionInput {
 }
 
 const DEFAULT_STORE_PATH = path.join(process.cwd(), '.data', 'push-subscriptions.json');
+const FALLBACK_TMP_STORE_PATH = path.join(os.tmpdir(), 'contagem-plus', 'push-subscriptions.json');
+
+function isReadOnlyFsError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('code' in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return code === 'EROFS' || code === 'EACCES';
+}
 
 function ensureStoreDirectory(filePath: string): void {
   const dir = path.dirname(filePath);
@@ -43,20 +51,34 @@ function ensureStoreDirectory(filePath: string): void {
 }
 
 function readAllSubscriptions(filePath: string): StoredPushSubscription[] {
-  try {
-    if (!fs.existsSync(filePath)) return [];
-    const raw = fs.readFileSync(filePath, 'utf8');
-    if (!raw.trim()) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StoredPushSubscription[]) : [];
-  } catch {
-    return [];
+  const candidates =
+    filePath === DEFAULT_STORE_PATH ? [filePath, FALLBACK_TMP_STORE_PATH] : [filePath];
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const raw = fs.readFileSync(candidate, 'utf8');
+      if (!raw.trim()) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as StoredPushSubscription[]) : [];
+    } catch {
+      continue;
+    }
   }
+  return [];
 }
 
 function writeAllSubscriptions(filePath: string, items: StoredPushSubscription[]): void {
-  ensureStoreDirectory(filePath);
-  fs.writeFileSync(filePath, JSON.stringify(items, null, 2), 'utf8');
+  try {
+    ensureStoreDirectory(filePath);
+    fs.writeFileSync(filePath, JSON.stringify(items, null, 2), 'utf8');
+  } catch (error) {
+    if (filePath === DEFAULT_STORE_PATH && isReadOnlyFsError(error)) {
+      ensureStoreDirectory(FALLBACK_TMP_STORE_PATH);
+      fs.writeFileSync(FALLBACK_TMP_STORE_PATH, JSON.stringify(items, null, 2), 'utf8');
+      return;
+    }
+    throw error;
+  }
 }
 
 export function isWebPushServerConfigured(): boolean {

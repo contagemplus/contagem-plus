@@ -22,6 +22,7 @@ export default function RootLayout({
       <head>
         <title>Contagem+</title>
         <meta name="description" content="Sistema de gestão de frequência" />
+        <meta name="robots" content="noindex, nofollow" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual" />
         <meta name="theme-color" content="#0F766E" />
         <meta name="mobile-web-app-capable" content="yes" />

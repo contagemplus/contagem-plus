@@ -143,7 +143,8 @@ export async function POST(request: NextRequest) {
   const data = parsedBody.data;
   const sub = data.subscription as Record<string, unknown> | undefined;
   const keys = (sub?.keys as Record<string, unknown> | undefined) || undefined;
-  const scope = data.scope;
+  const rawScope = data.scope;
+  const scope = rawScope === undefined ? resolved.session.role : rawScope;
   const claimedUserId = typeof data.userId === 'string' ? data.userId.trim() : '';
 
   if (claimedUserId && claimedUserId !== resolved.session.userId) {

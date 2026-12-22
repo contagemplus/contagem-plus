@@ -18,6 +18,7 @@ const PRECACHE_ASSETS = [
 
 const FORBIDDEN_CACHE_PREFIXES = [
   '/api/',
+  '/auth/',
   '/confirmar-presenca/',
   '/convite/',
   '/redefinir-senha/',
@@ -76,6 +77,20 @@ function sanitizeNotificationPath(rawUrl) {
     return rawUrl;
   }
   return '/';
+}
+
+function sanitizeNotificationAssetPath(rawPath, fallback) {
+  if (typeof rawPath === 'string' && rawPath.startsWith('/') && !rawPath.startsWith('//')) {
+    return rawPath;
+  }
+  return fallback;
+}
+
+function sanitizeNotificationText(raw, maxLen) {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return cleaned.slice(0, maxLen).trim();
 }
 
 async function handleStaticAsset(request) {
@@ -211,15 +226,16 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : 'Contagem+';
-  const body = typeof payload.body === 'string' ? payload.body : '';
+  const title = sanitizeNotificationText(payload.title, 120) || 'Contagem+';
+  const body = sanitizeNotificationText(payload.body, 240);
   const targetUrl = sanitizeNotificationPath(payload.url || (payload.data && payload.data.url));
+  const tag = sanitizeNotificationText(payload.tag, 120) || undefined;
 
   const options = {
     body,
-    icon: typeof payload.icon === 'string' && payload.icon ? payload.icon : '/icon-192.png',
-    badge: typeof payload.badge === 'string' && payload.badge ? payload.badge : '/icon-maskable-192.png',
-    tag: typeof payload.tag === 'string' && payload.tag ? payload.tag : undefined,
+    icon: sanitizeNotificationAssetPath(payload.icon, '/icon-192.png'),
+    badge: sanitizeNotificationAssetPath(payload.badge, '/icon-maskable-192.png'),
+    tag,
     renotify: Boolean(payload.renotify),
     data: { url: targetUrl },
   };
@@ -275,6 +291,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 
         return fetch('/api/notifications/push/subscribe', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             subscription: {
@@ -285,8 +302,6 @@ self.addEventListener('pushsubscriptionchange', (event) => {
                 auth: subJson.keys.auth,
               },
             },
-            scope: 'unidade',
-            userId: 'sw-refresh',
           }),
         }).catch(() => undefined);
       })

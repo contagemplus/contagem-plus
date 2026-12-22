@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { User } from '@/lib/types';
 import { db } from '@/lib/storage';
@@ -8,6 +8,7 @@ import { evaluateSafeLogoutCleanup } from '@/lib/sync/outbox-store';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 
 const PUBLIC_ROUTE_PREFIXES = [
+  '/auth',
   '/login',
   '/esqueci-senha',
   '/confirmar-presenca',
@@ -41,6 +42,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [sessionAttempt, setSessionAttempt] = useState(0);
+  const conferenceSessionSyncedRef = useRef<string | null>(null);
+
+  const syncConferenceSessionOnce = useCallback((candidate: User) => {
+    if (candidate.role !== 'estaca') return;
+    if (conferenceSessionSyncedRef.current === candidate.id) return;
+    conferenceSessionSyncedRef.current = candidate.id;
+    void import('@/lib/services/conference-confirmation-forms').then((m) =>
+      m.ensureConferenceAdminSession(candidate)
+    );
+  }, []);
 
   const retrySession = useCallback(() => {
     setSessionError(null);
@@ -111,17 +122,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               };
               setSessionError(null);
               setUser(verifiedUser);
-              if (verifiedUser.role === 'estaca') {
-                void import('@/lib/services/conference-confirmation-forms').then((m) =>
-                  m.ensureConferenceAdminSession(verifiedUser)
-                );
-              }
+              syncConferenceSessionOnce(verifiedUser);
               return;
             }
           }
 
           if (res.status === 401 || res.status === 403) {
             if (!cancelled) {
+              conferenceSessionSyncedRef.current = null;
               setSessionError(null);
               localStorage.removeItem('auth_user');
               sessionStorage.removeItem('auth_user');
@@ -141,15 +149,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(storedUser);
           const account = parsed?.username ? db.getUserAccountByUsername(parsed.username) : undefined;
           if (account && account.status === 'inactive') {
+            conferenceSessionSyncedRef.current = null;
             localStorage.removeItem('auth_user');
             sessionStorage.removeItem('auth_user');
             if (!cancelled) setUser(null);
           } else {
             if (!cancelled) setUser(parsed);
             if (parsed?.role === 'estaca') {
-              void import('@/lib/services/conference-confirmation-forms').then((m) =>
-                m.ensureConferenceAdminSession(parsed)
-              );
+              syncConferenceSessionOnce(parsed);
             }
           }
         }
@@ -193,9 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           localStorage.setItem('auth_user', JSON.stringify(foundUser));
         }
         if (foundUser.role === 'estaca') {
-          void import('@/lib/services/conference-confirmation-forms').then((m) =>
-            m.ensureConferenceAdminSession(foundUser)
-          );
+          syncConferenceSessionOnce(foundUser);
         }
         return true;
       }
@@ -208,6 +213,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     const currentUserId = user?.id;
+    const currentRole = user?.role;
     let preservedPendingCount = 0;
     if (typeof window !== 'undefined' && currentUserId) {
       try {
@@ -218,6 +224,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    conferenceSessionSyncedRef.current = null;
     setUser(null);
     setMemoryStakeUser(null);
     if (typeof window !== 'undefined') {
@@ -240,8 +247,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           );
         });
       }
-      void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-      void fetch('/api/conference-forms/session', { method: 'DELETE' }).catch(() => {});
+      const finalizeRemoteLogout = () => {
+        void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+        void fetch('/api/conference-forms/session', { method: 'DELETE' }).catch(() => {});
+      };
+      if (currentUserId && (currentRole === 'unidade' || currentRole === 'estaca')) {
+        void import('@/lib/services/pwa-notifications')
+          .then((m) =>
+            m.syncPushSubscription({
+              scope: currentRole,
+              userId: currentUserId,
+              enabled: false,
+            })
+          )
+          .catch(() => {})
+          .finally(finalizeRemoteLogout);
+      } else {
+        finalizeRemoteLogout();
+      }
     }
   };
 
@@ -251,11 +274,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (sessionUser) {
         localStorage.setItem('auth_user', JSON.stringify(sessionUser));
         if (sessionUser.role === 'estaca') {
-          void import('@/lib/services/conference-confirmation-forms').then((m) =>
-            m.ensureConferenceAdminSession(sessionUser)
-          );
+          syncConferenceSessionOnce(sessionUser);
         }
       } else {
+        conferenceSessionSyncedRef.current = null;
         localStorage.removeItem('auth_user');
         sessionStorage.removeItem('auth_user');
         void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});

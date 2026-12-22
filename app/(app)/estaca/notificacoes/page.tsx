@@ -23,6 +23,7 @@ import {
   type NotificationPreferences,
 } from '@/lib/services/notification-preferences';
 import {
+  getActivePushSubscriptionStatus,
   getPwaNotificationCapabilities,
   requestNotificationPermissionAndSync,
   showNativeNotification,
@@ -43,14 +44,25 @@ export default function EstacaNotificacoesPage() {
     useState<BrowserPermissionState>('default');
   const [isRequestingPermission, setIsRequestingPermission] = useState(false);
   const [isSendingTest, setIsSendingTest] = useState(false);
+  const [isManagingPush, setIsManagingPush] = useState(false);
+  const [hasPushSubscription, setHasPushSubscription] = useState(false);
   const [pwaCapabilities, setPwaCapabilities] = useState<PwaNotificationCapabilities | null>(null);
 
   useEffect(() => {
+    let active = true;
     setPrefs(getNotificationPreferences(userIdentifier));
 
     const caps = getPwaNotificationCapabilities();
     setPwaCapabilities(caps);
     setBrowserPermission(caps.permission);
+
+    void getActivePushSubscriptionStatus().then((status) => {
+      if (active) setHasPushSubscription(status.hasSubscription);
+    });
+
+    return () => {
+      active = false;
+    };
   }, [userIdentifier]);
 
   const sundayNotificationMeta = EXISTING_APP_NOTIFICATIONS[0];
@@ -62,42 +74,60 @@ export default function EstacaNotificacoesPage() {
     !prefs.channels.browserNotification;
   const isDefault = areNotificationPreferencesDefault(prefs);
 
-  const handleToggleMaster = (checked: boolean) => {
+  const syncPushWithFeedback = async (enabled: boolean) => {
+    setIsManagingPush(true);
+    try {
+      const result = await syncPushSubscription({
+        scope: 'estaca',
+        userId: userIdentifier,
+        stakeId: user?.stakeId,
+        enabled,
+      });
+      if (result.status === 'subscribed') {
+        setHasPushSubscription(true);
+      } else if (result.status === 'unsubscribed') {
+        setHasPushSubscription(false);
+      } else if (result.status === 'requires_pwa') {
+        toast.info('No iPhone/iPad, adicione o Contagem+ à Tela de Início para ativar notificações push.');
+      } else if (result.status === 'error') {
+        toast.error('Não foi possível atualizar a assinatura push neste dispositivo agora.');
+      }
+      return result;
+    } finally {
+      setIsManagingPush(false);
+    }
+  };
+
+  const handleToggleMaster = async (checked: boolean) => {
     const next = saveNotificationPreferences({ enabled: checked }, userIdentifier);
     setPrefs(next);
-    void syncPushSubscription({
-      scope: 'estaca',
-      userId: userIdentifier,
-      stakeId: user?.stakeId,
-      enabled: checked && next.items.stakeSundayAttendanceCompletion && next.channels.browserNotification,
-    });
     toast.success(
       checked
         ? 'Notificações do aplicativo ativadas.'
         : 'Notificações do aplicativo desativadas.'
     );
+    await syncPushWithFeedback(
+      checked && next.items.stakeSundayAttendanceCompletion && next.channels.browserNotification
+    );
   };
 
-  const handleToggleSundayCompletion = (checked: boolean) => {
+  const handleToggleSundayCompletion = async (checked: boolean) => {
     const next = saveNotificationPreferences(
       { items: { stakeSundayAttendanceCompletion: checked } },
       userIdentifier
     );
     setPrefs(next);
-    void syncPushSubscription({
-      scope: 'estaca',
-      userId: userIdentifier,
-      stakeId: user?.stakeId,
-      enabled: next.enabled && checked && next.channels.browserNotification,
-    });
     toast.success(
       checked
         ? 'Notificação de conclusão da frequência de domingo ativada.'
         : 'Notificação de conclusão da frequência de domingo desativada.'
     );
+    await syncPushWithFeedback(
+      next.enabled && checked && next.channels.browserNotification
+    );
   };
 
-  const handleToggleChannel = (
+  const handleToggleChannel = async (
     channel: 'inAppToast' | 'browserNotification',
     checked: boolean
   ) => {
@@ -106,15 +136,24 @@ export default function EstacaNotificacoesPage() {
       userIdentifier
     );
     setPrefs(next);
-    if (channel === 'browserNotification') {
-      void syncPushSubscription({
-        scope: 'estaca',
-        userId: userIdentifier,
-        stakeId: user?.stakeId,
-        enabled: next.enabled && next.items.stakeSundayAttendanceCompletion && checked,
-      });
-    }
     toast.success('Preferência de entrega atualizada.');
+    if (channel === 'browserNotification') {
+      await syncPushWithFeedback(
+        next.enabled && next.items.stakeSundayAttendanceCompletion && checked
+      );
+    }
+  };
+
+  const handleCancelPushSubscription = async () => {
+    const next = saveNotificationPreferences(
+      { channels: { browserNotification: false } },
+      userIdentifier
+    );
+    setPrefs(next);
+    const result = await syncPushWithFeedback(false);
+    if (result?.status === 'unsubscribed') {
+      toast.success('Notificações push canceladas neste dispositivo.');
+    }
   };
 
   const handleRequestBrowserPermission = async () => {
@@ -136,10 +175,15 @@ export default function EstacaNotificacoesPage() {
       });
       setBrowserPermission(permission);
       setPwaCapabilities(getPwaNotificationCapabilities());
+      setHasPushSubscription(pushSync.status === 'subscribed');
 
       if (permission === 'granted') {
         if (pushSync.status === 'subscribed') {
           toast.success('Notificações autorizadas e push em segundo plano conectado.');
+        } else if (pushSync.status === 'requires_pwa') {
+          toast.info('No iPhone/iPad, adicione o app à Tela de Início para receber push.');
+        } else if (pushSync.status === 'error') {
+          toast.warning('Permissão concedida, mas não foi possível conectar o push agora.');
         } else {
           toast.success('Notificações autorizadas no navegador.');
         }
@@ -172,10 +216,15 @@ export default function EstacaNotificacoesPage() {
     }
   };
 
-  const handleResetDefaults = () => {
+  const handleResetDefaults = async () => {
     const next = resetNotificationPreferences(userIdentifier);
     setPrefs(next);
     toast.success('Preferências de notificação restauradas para o padrão.');
+    if (browserPermission === 'granted') {
+      await syncPushWithFeedback(
+        next.enabled && next.items.stakeSundayAttendanceCompletion && next.channels.browserNotification
+      );
+    }
   };
 
   const getBrowserPermissionChip = () => {
@@ -429,16 +478,19 @@ export default function EstacaNotificacoesPage() {
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2 pt-1">
             {browserPermission === 'default' && (
               <PrimaryButton
                 type="button"
                 iconLeft="notifications_active"
                 isLoading={isRequestingPermission}
+                disabled={Boolean(pwaCapabilities?.requiresPwaInstallForPush)}
                 onClick={handleRequestBrowserPermission}
                 className="w-full sm:w-auto min-h-[44px]"
               >
-                Autorizar no navegador
+                {pwaCapabilities?.requiresPwaInstallForPush
+                  ? 'Instale o app para ativar push'
+                  : 'Autorizar no navegador'}
               </PrimaryButton>
             )}
             {browserPermission === 'granted' && (
@@ -450,6 +502,17 @@ export default function EstacaNotificacoesPage() {
                 className="w-full sm:w-auto min-h-[44px]"
               >
                 Enviar notificação de teste
+              </SecondaryButton>
+            )}
+            {hasPushSubscription && (
+              <SecondaryButton
+                type="button"
+                iconLeft="notifications_off"
+                isLoading={isManagingPush}
+                onClick={handleCancelPushSubscription}
+                className="w-full sm:w-auto min-h-[44px]"
+              >
+                Cancelar push neste dispositivo
               </SecondaryButton>
             )}
           </div>
