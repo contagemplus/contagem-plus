@@ -1,8 +1,0 @@
-{
-  "name": "Remix Remix Contagem+",
-  "description": "Plataforma interna para registrar e analisar a frequência semanal.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}

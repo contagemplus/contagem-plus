@@ -18,6 +18,10 @@ docs/auditoria/screenshots/temp-chrome-profile/
 docs/auditoria/chrome-profile/
 .browser-profiles/
 .data/
+.bug-hunter/
+artifacts/
+assets/.aistudio/
+docs/auditoria/eslint_warnings.json
 
 # Segredos, chaves e credenciais
 *.pem
