@@ -1,0 +1,95 @@
+rules:
+  - id: ts-dom-xss-sink
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Uso de sink de XSS no DOM (innerHTML, outerHTML ou document.write). Use
+      renderizacao declarativa segura ou sanitizacao validada.
+    metadata:
+      category: security
+      owasp: "A03:2021-Injection"
+    pattern-regex: "(\\.(innerHTML|outerHTML)\\s*=|\\bdocument\\.write\\s*\\()"
+
+  - id: ts-dangerously-set-inner-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Uso de dangerouslySetInnerHTML exige revisao de seguranca e sanitizacao
+      estrita. Apenas o bootstrap estatico de SW/ChunkLoadError em app/layout.tsx
+      foi verificado como falso positivo na auditoria 01.12.
+    metadata:
+      category: security
+      owasp: "A03:2021-Injection"
+    paths:
+      exclude:
+        - app/layout.tsx
+    pattern-regex: "dangerouslySetInnerHTML"
+
+  - id: ts-eval-or-function
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Execucao dinamica de codigo (eval ou new Function) e proibida por risco de
+      injecao e violacao de CSP.
+    metadata:
+      category: security
+      owasp: "A03:2021-Injection"
+    pattern-regex: "(\\beval\\s*\\(|\\bnew\\s+Function\\s*\\()"
+
+  - id: ts-tls-reject-unauthorized-false
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Desabilitar validacao TLS (rejectUnauthorized: false) expoe trafego a
+      interceptacao MITM.
+    metadata:
+      category: security
+      owasp: "A02:2021-Cryptographic-Failures"
+    pattern-regex: "rejectUnauthorized\\s*:\\s*false"
+
+  - id: ts-hardcoded-provider-secret
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Possivel credencial ou chave privada hardcoded detectada no codigo-fonte.
+      Use variaveis de ambiente seguras fora do repositorio.
+    metadata:
+      category: security
+      owasp: "A07:2021-Identification-and-Authentication-Failures"
+    pattern-regex: "(sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|ghp_[A-Za-z0-9]{30,}|sbp_[A-Za-z0-9]{30,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)"
+
+  - id: ts-child-process-import
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Importacao de child_process em codigo da aplicacao exige revisao de seguranca
+      para evitar command injection.
+    metadata:
+      category: security
+      owasp: "A03:2021-Injection"
+    pattern-regex: "(from\\s+['\"](node:)?child_process['\"]|require\\s*\\(\\s*['\"](node:)?child_process['\"]\\s*\\))"
+
+  - id: ts-service-role-client-leak
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Chaves service role nunca podem usar prefixo NEXT_PUBLIC_ nem ser expostas
+      ao navegador.
+    metadata:
+      category: security
+      owasp: "A01:2021-Broken-Access-Control"
+    pattern-regex: "NEXT_PUBLIC_[A-Z0-9_]*SERVICE_ROLE"
+
+  - id: ts-math-random-in-security-token
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      Evite Math.random() em arquivos de geracao de token/convite; use CSPRNG
+      (crypto.getRandomValues / crypto.randomBytes).
+    metadata:
+      category: security
+      owasp: "A02:2021-Cryptographic-Failures"
+    paths:
+      include:
+        - lib/services/retroactive-attendance.ts
+    pattern-regex: "Math\\.random\\s*\\("

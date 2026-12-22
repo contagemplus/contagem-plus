@@ -1,5 +1,6 @@
 .git
 .github
+.gitleaks.toml
 node_modules
 .next
 .turbo

@@ -1,0 +1,16 @@
+title = "Contagem+ Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Escopo minimo: diretorios gerados locais e 4 ocorrencias verificadas como falso positivo ou fixture sintetica na auditoria 01.12"
+paths = [
+  '''(^|[/\\])node_modules[/\\]''',
+  '''(^|[/\\])\.next[/\\]''',
+  '''(^|[/\\])\.git[/\\]''',
+  '''(^|[/\\])\.agents[/\\]skills[/\\]bug-hunter[/\\]\.bug-hunter-install-manifest\.json$''',
+  '''(^|[/\\])\.agents[/\\]skills[/\\]bug-hunter[/\\]scripts[/\\]benchmark-suite\.cjs$''',
+  '''(^|[/\\])lib[/\\]services[/\\]__tests__[/\\]account-management\.test\.ts$''',
+  '''(^|[/\\])lib[/\\]services[/\\]__tests__[/\\]missionary-only-account-access\.test\.ts$''',
+]
