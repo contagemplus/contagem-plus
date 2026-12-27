@@ -9,9 +9,22 @@ import {
   resetRateLimitsForTests,
 } from '@/lib/server/conference-forms-security';
 import {
+  FORM_SELECT_COLUMNS,
+  RESPONSE_SELECT_COLUMNS,
   addServerResponsesBatch,
+  deleteServerForm,
+  deleteServerResponse,
+  getServerFormByToken,
   listServerFormsAndResponsesByConference,
+  mapFormToSupabaseRow,
+  mapResponseToSupabaseRow,
+  mapSupabaseRowToForm,
+  mapSupabaseRowToResponse,
   upsertServerForm,
+  type ConferenceDbQueryLike,
+  type ConferenceSupabaseClientLike,
+  type SupabaseFormRow,
+  type SupabaseResponseRow,
 } from '@/lib/server/conference-forms-store';
 import type { ConferenceConfirmationForm, ConferenceConfirmationResponse } from '@/lib/types';
 
@@ -141,5 +154,184 @@ describe('03.08 — Teste de carga com k6, integridade concorrente e rate limit'
     assert.ok(longThird.retryAfterSec >= 1);
 
     resetRateLimitsForTests();
+  });
+
+  it('4. conference-forms-store persiste em Supabase com projeções explícitas, round-trip de mappers e bloqueio cross-stake', async () => {
+    const stakeA = '20000000-0000-4000-8000-00000000000a';
+    const stakeB = '20000000-0000-4000-8000-00000000000b';
+    const confA = '91000000-0000-4000-8000-0000000000a1';
+    const formUuid = '92000000-0000-4000-8000-0000000000a1';
+    const respUuid = '93000000-0000-4000-8000-0000000000a1';
+
+    const form: ConferenceConfirmationForm = {
+      id: 'cform_legacy_0308',
+      token: 'token-supabase-0308-synthetic',
+      conferenceId: confA,
+      conferenceTitle: 'Conferência Sintética Supabase',
+      stakeId: stakeA,
+      stakeName: 'Estaca Sintética A',
+      title: 'Confirmação de Presença',
+      description: 'Descrição sintética',
+      status: 'open',
+      sessionIds: ['csess_1'],
+      sessionsSnapshot: [{ id: 'csess_1', title: 'Sessão Geral', date: '2099-12-20', startTime: '10:00' }],
+      fields: [
+        { id: 'fld_name', type: 'short_text', systemRole: 'full_name', label: 'Nome', required: true },
+      ],
+      unitDirectorySnapshot: [{ unitId: 'u1', unitName: 'Ala 1', members: [] }],
+      createdAt: '2026-12-27T00:00:00.000Z',
+      updatedAt: '2026-12-27T00:00:00.000Z',
+    };
+
+    const formRow = mapFormToSupabaseRow(form);
+    const fullFormRow: SupabaseFormRow = { ...formRow, id: formUuid };
+    const mappedBack = mapSupabaseRowToForm(fullFormRow);
+    assert.equal(mappedBack.id, 'cform_legacy_0308');
+    assert.equal(mappedBack.token, form.token);
+    assert.equal(mappedBack.stakeName, form.stakeName);
+    assert.equal(mappedBack.description, form.description);
+    assert.equal(mappedBack.fields.length, 1);
+
+    const response: ConferenceConfirmationResponse = {
+      id: respUuid,
+      formId: formUuid,
+      formToken: form.token,
+      conferenceId: confA,
+      stakeId: stakeA,
+      memberName: 'Pessoa Sintética Supabase',
+      unitName: 'Ala 1',
+      birthDateIso: '1990-05-10',
+      selectedSessionIds: ['csess_1'],
+      answers: { fld_name: 'Pessoa Sintética Supabase' },
+      submittedAt: '2026-12-27T01:00:00.000Z',
+    };
+    const respRow = mapResponseToSupabaseRow(response, formUuid);
+    const fullRespRow: SupabaseResponseRow = { ...respRow, id: respUuid };
+    const mappedRespBack = mapSupabaseRowToResponse(fullRespRow, form.token);
+    assert.equal(mappedRespBack.memberName, response.memberName);
+    assert.equal(mappedRespBack.birthDateIso, '1990-05-10');
+    assert.equal(mappedRespBack.formToken, form.token);
+
+    // Fake Supabase client em memória validando projeções explícitas e CRUD
+    const formsTable: Array<Record<string, unknown>> = [];
+    const responsesTable: Array<Record<string, unknown>> = [];
+    const selectColsSeen: string[] = [];
+
+    const makeFakeClient = (): ConferenceSupabaseClientLike => ({
+      from(table: string): ConferenceDbQueryLike {
+        const rows =
+          table === 'conference_confirmation_forms' ? formsTable : responsesTable;
+        let op: 'select' | 'upsert' | 'insert' | 'delete' = 'select';
+        const filters: Array<[string, string]> = [];
+        let pendingPayload: Array<Record<string, unknown>> = [];
+
+        const applyFilters = () =>
+          rows.filter((r) => filters.every(([col, val]) => String(r[col] ?? '') === val));
+
+        const exec = (): { data: Record<string, unknown>[]; error: null } => {
+          if (op === 'upsert') {
+            const out: Record<string, unknown>[] = [];
+            for (const item of pendingPayload) {
+              const idx = rows.findIndex((r) => r.token === item.token);
+              const stored = { id: formUuid, ...item };
+              if (idx >= 0) rows[idx] = stored;
+              else rows.push(stored);
+              out.push(stored);
+            }
+            return { data: out, error: null };
+          }
+          if (op === 'insert') {
+            for (const item of pendingPayload) {
+              rows.push({ id: respUuid, ...item });
+            }
+            return { data: pendingPayload, error: null };
+          }
+          if (op === 'delete') {
+            const matches = new Set(applyFilters());
+            for (let i = rows.length - 1; i >= 0; i--) {
+              if (matches.has(rows[i])) rows.splice(i, 1);
+            }
+            return { data: [], error: null };
+          }
+          return { data: applyFilters(), error: null };
+        };
+
+        type Result = { data?: unknown[] | null; error?: null };
+        const q: ConferenceDbQueryLike & PromiseLike<Result> = {
+          select(columns) {
+            selectColsSeen.push(columns);
+            return q;
+          },
+          upsert(values) {
+            op = 'upsert';
+            pendingPayload = Array.isArray(values) ? values : [values];
+            return q;
+          },
+          insert(values) {
+            op = 'insert';
+            pendingPayload = Array.isArray(values) ? values : [values];
+            return q;
+          },
+          delete() {
+            op = 'delete';
+            return q;
+          },
+          eq(col, val) {
+            filters.push([col, val]);
+            return q;
+          },
+          async maybeSingle() {
+            const res = exec();
+            return { data: res.data[0] ?? null, error: null };
+          },
+          async single() {
+            const res = exec();
+            return { data: res.data[0] ?? null, error: null };
+          },
+          then<T1 = Result, T2 = never>(
+            onfulfilled?: ((value: Result) => T1 | PromiseLike<T1>) | null,
+            onrejected?: ((reason: unknown) => T2 | PromiseLike<T2>) | null
+          ) {
+            return Promise.resolve(exec()).then(onfulfilled, onrejected);
+          },
+        };
+        return q;
+      },
+    });
+
+    const sbDeps = { supabaseClient: makeFakeClient() };
+
+    const saved = await upsertServerForm(form, stakeA, sbDeps);
+    assert.equal(saved.token, form.token);
+
+    // Bloqueia atualização cross-stake
+    await assert.rejects(
+      () => upsertServerForm(form, stakeB, sbDeps),
+      /FORBIDDEN_STAKE_SCOPE/
+    );
+
+    const fetched = await getServerFormByToken(form.token, sbDeps);
+    assert.equal(fetched?.id, 'cform_legacy_0308');
+
+    await addServerResponsesBatch([response], sbDeps);
+    const listed = await listServerFormsAndResponsesByConference(confA, sbDeps);
+    assert.equal(listed.forms.length, 1);
+    assert.equal(listed.responses.length, 1);
+    assert.equal(listed.responses[0].formToken, form.token);
+
+    // Bloqueia delete cross-stake
+    const forbidFormDel = await deleteServerForm('cform_legacy_0308', stakeB, sbDeps);
+    assert.equal(forbidFormDel.forbidden, true);
+    const forbidRespDel = await deleteServerResponse(respUuid, stakeB, sbDeps);
+    assert.equal(forbidRespDel.forbidden, true);
+
+    const okRespDel = await deleteServerResponse(respUuid, stakeA, sbDeps);
+    assert.equal(okRespDel.deleted, true);
+    const okFormDel = await deleteServerForm('cform_legacy_0308', stakeA, sbDeps);
+    assert.equal(okFormDel.deleted, true);
+
+    assert.equal(selectColsSeen.includes('*'), false, 'Nunca deve executar SELECT *');
+    assert.ok(selectColsSeen.includes(FORM_SELECT_COLUMNS));
+    assert.ok(selectColsSeen.includes(RESPONSE_SELECT_COLUMNS));
   });
 });
