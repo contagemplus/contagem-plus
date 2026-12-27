@@ -36,6 +36,28 @@ function getUploadsDir(): string {
 }
 
 let storeMutationQueue: Promise<void> = Promise.resolve();
+let cachedStore: {
+  filePath: string;
+  mtimeMs: number;
+  size: number;
+  data: ServerConferenceFormsData;
+} | null = null;
+let ensuredDataDir: string | null = null;
+
+// Group-commit com versão monotônica por storeFile:
+// - Enquanto `dirtyVersion > flushedVersion`, leituras NUNCA recarregam o arquivo antigo do disco.
+// - Cada waiter só resolve depois que `flushedVersion >= waiter.targetVersion` (durabilidade garantida).
+interface PendingFlushState {
+  inFlight: boolean;
+  dirtyVersion: number;
+  flushedVersion: number;
+  waiters: Array<{
+    targetVersion: number;
+    resolve: () => void;
+    reject: (err: unknown) => void;
+  }>;
+}
+const pendingFlushes = new Map<string, PendingFlushState>();
 
 function withStoreLock<T>(operation: () => Promise<T>): Promise<T> {
   const result = storeMutationQueue.then(operation, operation);
@@ -47,7 +69,10 @@ function withStoreLock<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 async function ensureStoreDir() {
-  await fs.mkdir(getDataDir(), { recursive: true });
+  const dataDir = getDataDir();
+  if (ensuredDataDir === dataDir) return;
+  await fs.mkdir(dataDir, { recursive: true });
+  ensuredDataDir = dataDir;
 }
 
 async function ensureUploadsDir() {
@@ -55,17 +80,88 @@ async function ensureUploadsDir() {
 }
 
 export async function readServerConferenceFormsStore(): Promise<ServerConferenceFormsData> {
+  const storeFile = getStoreFile();
+  const pending = pendingFlushes.get(storeFile);
+  if (
+    cachedStore &&
+    cachedStore.filePath === storeFile &&
+    pending &&
+    pending.dirtyVersion > pending.flushedVersion
+  ) {
+    return cachedStore.data;
+  }
+
   try {
-    const raw = await fs.readFile(getStoreFile(), 'utf-8');
+    const stat = await fs.stat(storeFile);
+    if (
+      cachedStore &&
+      cachedStore.filePath === storeFile &&
+      (cachedStore.mtimeMs === stat.mtimeMs && cachedStore.size === stat.size)
+    ) {
+      return cachedStore.data;
+    }
+
+    let raw = '';
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        raw = await fs.readFile(storeFile, 'utf-8');
+        lastErr = undefined;
+        break;
+      } catch (err: unknown) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        lastErr = err;
+        if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10 * (attempt + 1)));
+      }
+    }
+    if (lastErr) throw lastErr;
+
+    // Se uma escrita marcou o cache como sujo enquanto líamos o disco, preserva a versão viva
+    const pendingAfterRead = pendingFlushes.get(storeFile);
+    if (
+      cachedStore &&
+      cachedStore.filePath === storeFile &&
+      pendingAfterRead &&
+      pendingAfterRead.dirtyVersion > pendingAfterRead.flushedVersion
+    ) {
+      return cachedStore.data;
+    }
+
     const parsed = JSON.parse(raw) as Partial<ServerConferenceFormsData>;
-    return {
+    const data: ServerConferenceFormsData = {
       forms: Array.isArray(parsed.forms) ? parsed.forms : [],
       responses: Array.isArray(parsed.responses) ? parsed.responses : [],
     };
+    cachedStore = {
+      filePath: storeFile,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      data,
+    };
+    return data;
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'ENOENT') {
-      return { forms: [], responses: [] };
+      const pendingAfterErr = pendingFlushes.get(storeFile);
+      if (
+        cachedStore &&
+        cachedStore.filePath === storeFile &&
+        pendingAfterErr &&
+        pendingAfterErr.dirtyVersion > pendingAfterErr.flushedVersion
+      ) {
+        return cachedStore.data;
+      }
+      const empty: ServerConferenceFormsData = { forms: [], responses: [] };
+      cachedStore = {
+        filePath: storeFile,
+        mtimeMs: -1,
+        size: 0,
+        data: empty,
+      };
+      return empty;
     }
     throw err;
   }
@@ -76,12 +172,20 @@ async function writeServerConferenceFormsStore(data: ServerConferenceFormsData):
   const storeFile = getStoreFile();
   const suffix = crypto.randomBytes(6).toString('hex');
   const tmpFile = `${storeFile}.${Date.now()}.${suffix}.tmp`;
+  const serialized = JSON.stringify(data);
   try {
-    await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
+    await fs.writeFile(tmpFile, serialized, 'utf-8');
     let lastErr: unknown;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
       try {
         await fs.rename(tmpFile, storeFile);
+        const stat = await fs.stat(storeFile).catch(() => null);
+        cachedStore = {
+          filePath: storeFile,
+          mtimeMs: stat ? stat.mtimeMs : Date.now(),
+          size: stat ? stat.size : Buffer.byteLength(serialized, 'utf-8'),
+          data,
+        };
         return;
       } catch (err: unknown) {
         const code = (err as NodeJS.ErrnoException)?.code;
@@ -89,7 +193,7 @@ async function writeServerConferenceFormsStore(data: ServerConferenceFormsData):
         if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') {
           throw err;
         }
-        await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+        await new Promise((resolve) => setTimeout(resolve, 15 * (attempt + 1)));
       }
     }
     throw lastErr;
@@ -97,6 +201,49 @@ async function writeServerConferenceFormsStore(data: ServerConferenceFormsData):
     await fs.unlink(tmpFile).catch(() => undefined);
     throw err;
   }
+}
+
+function scheduleCoalescedFlush(storeFile: string, data: ServerConferenceFormsData): Promise<void> {
+  let state = pendingFlushes.get(storeFile);
+  if (!state) {
+    state = { inFlight: false, dirtyVersion: 0, flushedVersion: 0, waiters: [] };
+    pendingFlushes.set(storeFile, state);
+  }
+  state.dirtyVersion += 1;
+  const targetVersion = state.dirtyVersion;
+
+  return new Promise<void>((resolve, reject) => {
+    state.waiters.push({ targetVersion, resolve, reject });
+    if (state.inFlight) return;
+    state.inFlight = true;
+
+    setImmediate(() => {
+      const drain = async () => {
+        while (state.flushedVersion < state.dirtyVersion) {
+          const snapshotVersion = state.dirtyVersion;
+          const latestData =
+            cachedStore && cachedStore.filePath === storeFile ? cachedStore.data : data;
+          try {
+            await withStoreLock(() => writeServerConferenceFormsStore(latestData));
+            state.flushedVersion = snapshotVersion;
+            const ready = state.waiters.filter((w) => w.targetVersion <= snapshotVersion);
+            state.waiters = state.waiters.filter((w) => w.targetVersion > snapshotVersion);
+            for (const w of ready) w.resolve();
+          } catch (err) {
+            const failed = state.waiters.filter((w) => w.targetVersion <= snapshotVersion);
+            state.waiters = state.waiters.filter((w) => w.targetVersion > snapshotVersion);
+            state.flushedVersion = snapshotVersion;
+            for (const w of failed) w.reject(err);
+          }
+        }
+        state.inFlight = false;
+        if (state.waiters.length === 0 && state.flushedVersion >= state.dirtyVersion) {
+          pendingFlushes.delete(storeFile);
+        }
+      };
+      void drain();
+    });
+  });
 }
 
 export async function upsertServerForm(
@@ -188,19 +335,22 @@ export async function addServerResponsesBatch(
   responses: ConferenceConfirmationResponse[]
 ): Promise<ConferenceConfirmationResponse[]> {
   if (responses.length === 0) return [];
-  return withStoreLock(async () => {
-    const store = await readServerConferenceFormsStore();
-    for (const response of responses) {
-      const idx = store.responses.findIndex((r) => r.id === response.id);
-      if (idx >= 0) {
-        store.responses[idx] = response;
-      } else {
-        store.responses.push(response);
-      }
+  const storeFile = getStoreFile();
+  let store = await readServerConferenceFormsStore();
+  // Se outra operação substituiu o cache durante o I/O, usa sempre a referência viva atual
+  if (cachedStore && cachedStore.filePath === storeFile) {
+    store = cachedStore.data;
+  }
+  for (const response of responses) {
+    const idx = store.responses.findIndex((r) => r.id === response.id);
+    if (idx >= 0) {
+      store.responses[idx] = response;
+    } else {
+      store.responses.push(response);
     }
-    await writeServerConferenceFormsStore(store);
-    return responses;
-  });
+  }
+  await scheduleCoalescedFlush(storeFile, store);
+  return responses;
 }
 
 export async function deleteServerResponse(
