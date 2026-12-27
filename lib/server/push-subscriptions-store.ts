@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export interface StoredPushSubscription {
   endpoint: string;
@@ -79,6 +81,194 @@ function writeAllSubscriptions(filePath: string, items: StoredPushSubscription[]
     }
     throw error;
   }
+}
+
+export class PushSubscriptionConflictError extends Error {
+  readonly code: string;
+
+  constructor(
+    message = 'Este navegador já está vinculado a outra conta. Cancele as notificações na conta anterior ou limpe os dados do navegador.',
+    code = 'PUSH_SUBSCRIPTION_CONFLICT'
+  ) {
+    super(message);
+    this.name = 'PushSubscriptionConflictError';
+    this.code = code;
+  }
+}
+
+export interface PushSupabaseErrorLike {
+  code?: string;
+  message?: string;
+}
+
+export interface PushSupabaseQueryLike {
+  select(
+    columns: string,
+    options?: { count?: 'exact' | 'planned' | 'estimated'; head?: boolean }
+  ): PushSupabaseQueryLike &
+    PromiseLike<{
+      data?: { updated_at?: string } | null;
+      count?: number | null;
+      error?: PushSupabaseErrorLike | null;
+    }>;
+  upsert(
+    values: Record<string, unknown>,
+    options?: { onConflict?: string }
+  ): PushSupabaseQueryLike;
+  delete(options?: { count?: 'exact' | 'planned' | 'estimated' }): PushSupabaseQueryLike;
+  eq(
+    column: string,
+    value: string
+  ): PushSupabaseQueryLike &
+    PromiseLike<{
+      data?: { updated_at?: string } | null;
+      count?: number | null;
+      error?: PushSupabaseErrorLike | null;
+    }>;
+  single(): Promise<{
+    data?: { updated_at?: string } | null;
+    error?: PushSupabaseErrorLike | null;
+  }>;
+}
+
+export interface PushSupabaseClientLike {
+  from(table: string): PushSupabaseQueryLike;
+}
+
+export interface PushStoreDeps {
+  filePath?: string;
+  supabaseClient?: PushSupabaseClientLike;
+  useSupabase?: boolean;
+}
+
+async function resolvePersistentClient(
+  deps?: PushStoreDeps
+): Promise<PushSupabaseClientLike | null> {
+  if (deps?.supabaseClient) {
+    return deps.supabaseClient;
+  }
+  const shouldUseSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (!shouldUseSupabase) {
+    return null;
+  }
+  return (await createSupabaseServerClient()) as unknown as PushSupabaseClientLike;
+}
+
+export async function countUserPushSubscriptionsPersistent(
+  userId: string,
+  stakeId: string,
+  deps?: PushStoreDeps
+): Promise<number> {
+  const client = await resolvePersistentClient(deps);
+  if (client) {
+    const { count, error } = await client
+      .from('push_subscriptions')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('stake_id', stakeId);
+    if (error) {
+      throw new Error('Falha ao consultar inscrições push persistidas.');
+    }
+    return count ?? 0;
+  }
+
+  return listPushSubscriptions({ userId }, deps?.filePath).length;
+}
+
+export async function upsertPushSubscriptionPersistent(
+  input: UpsertPushSubscriptionInput,
+  deps?: PushStoreDeps
+): Promise<{ updatedAt: string; storage: 'supabase' | 'local' }> {
+  const client = await resolvePersistentClient(deps);
+  if (client) {
+    if (!input.stakeId) {
+      throw new Error('Estaca obrigatória para persistência de inscrição push.');
+    }
+    const nowIso = new Date().toISOString();
+    const { data, error } = await client
+      .from('push_subscriptions')
+      .upsert(
+        {
+          stake_id: input.stakeId,
+          unit_id: input.unitId ?? null,
+          user_id: input.userId,
+          scope: input.scope,
+          endpoint: input.subscription.endpoint,
+          expiration_time: input.subscription.expirationTime ?? null,
+          p256dh: input.subscription.keys.p256dh,
+          auth_key: input.subscription.keys.auth,
+          user_agent: input.userAgent ?? null,
+          updated_at: nowIso,
+        },
+        { onConflict: 'endpoint' }
+      )
+      .select('updated_at')
+      .single();
+
+    if (error) {
+      if (error.code === '42501' || error.code === '23505') {
+        throw new PushSubscriptionConflictError(undefined, error.code);
+      }
+      throw new Error('Falha ao persistir inscrição push no banco.');
+    }
+
+    return {
+      updatedAt: typeof data?.updated_at === 'string' ? data.updated_at : nowIso,
+      storage: 'supabase',
+    };
+  }
+
+  const saved = upsertPushSubscription(input, deps?.filePath);
+  return {
+    updatedAt: saved.updatedAt,
+    storage: 'local',
+  };
+}
+
+export async function removePushSubscriptionPersistent(
+  endpoint: string,
+  userId: string,
+  stakeId: string,
+  deps?: PushStoreDeps
+): Promise<{ removed: boolean; forbidden?: boolean; storage: 'supabase' | 'local' }> {
+  const cleanEndpoint = endpoint.trim();
+  if (!cleanEndpoint) {
+    return { removed: false, storage: 'local' };
+  }
+
+  const client = await resolvePersistentClient(deps);
+  if (client) {
+    const { count, error } = await client
+      .from('push_subscriptions')
+      .delete({ count: 'exact' })
+      .eq('endpoint', cleanEndpoint)
+      .eq('user_id', userId)
+      .eq('stake_id', stakeId);
+    if (error) {
+      throw new Error('Falha ao remover inscrição push persistida.');
+    }
+    return {
+      removed: (count ?? 0) > 0,
+      storage: 'supabase',
+    };
+  }
+
+  const existing = listPushSubscriptions(undefined, deps?.filePath).find(
+    (s) => s.endpoint === cleanEndpoint
+  );
+  if (existing && existing.userId !== userId) {
+    return {
+      removed: false,
+      forbidden: true,
+      storage: 'local',
+    };
+  }
+
+  const removed = removePushSubscription(cleanEndpoint, deps?.filePath);
+  return {
+    removed,
+    storage: 'local',
+  };
 }
 
 export function isWebPushServerConfigured(): boolean {
