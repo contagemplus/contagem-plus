@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
@@ -8,6 +9,18 @@ import { GET as getPublicMembers } from '@/app/api/conference-forms/[token]/memb
 import { POST as postSuggestOrg } from '@/app/api/conference-forms/[token]/suggest-organization/route';
 import { GET as getUploadedImage } from '@/app/api/conference-forms/image/[filename]/route';
 import { formatSafeErrorLog, redactSensitiveText } from '@/lib/server/safe-logger';
+import { writeServerAuditLog, type AuditLogRow } from '@/lib/server/audit-log';
+import {
+  createOrUpdateConferenceForm,
+  createDefaultConferenceFormFields,
+  isMinorMemberForPublicDirectory,
+  toggleConferenceFormStatus,
+} from '@/lib/services/conference-confirmation-forms';
+import { upsertServerForm, deleteServerForm } from '@/lib/server/conference-forms-store';
+import { createStakeConference, createStakeConferenceSession } from '@/lib/services/stake-conferences';
+import { CONTAGEM_STAKE_ID } from '@/lib/services/stakes';
+import { db } from '@/lib/storage';
+import type { ConferenceConfirmationForm, Member, User } from '@/lib/types';
 
 const ROOT = process.cwd();
 
@@ -227,5 +240,229 @@ describe('03.09 — Auditoria independente, privacidade e LGPD', () => {
         }
       }
     }
+  });
+
+  it('7. isMinorMemberForPublicDirectory e buildUnitDirectorySnapshot excluem menores de 18 anos mantendo adultos', () => {
+    db.resetDemoData();
+    const refDate = new Date(2026, 11, 27, 12, 0, 0);
+    const units = db.getUnitsByStake(CONTAGEM_STAKE_ID);
+    const unit = units[0];
+    assert.ok(unit);
+
+    const adult: Member = {
+      id: 'm_0309_adult',
+      unitId: unit.id,
+      fullName: 'Adulto Sintético 0309',
+      gender: 'M',
+      birthDate: '1990-05-10',
+      birthDay: 10,
+      birthMonth: 5,
+      birthYear: 1990,
+      participatesInAttendance: true,
+      createdAt: refDate.toISOString(),
+      updatedAt: refDate.toISOString(),
+    };
+    const minorByDate: Member = {
+      id: 'm_0309_minor_date',
+      unitId: unit.id,
+      fullName: 'Menor Data Sintético 0309',
+      gender: 'F',
+      birthDate: '2012-03-15',
+      birthDay: 15,
+      birthMonth: 3,
+      birthYear: 2012,
+      participatesInAttendance: true,
+      createdAt: refDate.toISOString(),
+      updatedAt: refDate.toISOString(),
+    };
+    const minorByAgeRange: Member = {
+      id: 'm_0309_minor_range',
+      unitId: unit.id,
+      fullName: 'Menor Faixa Sintético 0309',
+      gender: 'M',
+      ageRange: '12-17',
+      participatesInAttendance: true,
+      createdAt: refDate.toISOString(),
+      updatedAt: refDate.toISOString(),
+    };
+    const minorByOrg: Member = {
+      id: 'm_0309_minor_org',
+      unitId: unit.id,
+      fullName: 'Menor Org Sintético 0309',
+      gender: 'F',
+      attendanceGroup: 'Primária',
+      participatesInAttendance: true,
+      createdAt: refDate.toISOString(),
+      updatedAt: refDate.toISOString(),
+    };
+
+    assert.equal(isMinorMemberForPublicDirectory(adult, refDate), false);
+    assert.equal(isMinorMemberForPublicDirectory(minorByDate, refDate), true);
+    assert.equal(isMinorMemberForPublicDirectory(minorByAgeRange, refDate), true);
+    assert.equal(isMinorMemberForPublicDirectory(minorByOrg, refDate), true);
+
+    db.saveMember(adult);
+    db.saveMember(minorByDate);
+    db.saveMember(minorByAgeRange);
+    db.saveMember(minorByOrg);
+
+    const conf = createStakeConference(CONTAGEM_STAKE_ID, {
+      title: 'Conferência Privacidade 0309',
+      year: 2027,
+      month: 5,
+      semester: 'first',
+    });
+    const session = createStakeConferenceSession(conf.id, {
+      title: 'Sessão Geral 0309',
+      type: 'general_session',
+      date: '2027-05-16',
+      startTime: '10:00',
+    });
+    const leader: User = {
+      id: 'u_0309_stake',
+      username: 'estaca_0309',
+      role: 'estaca',
+      stakeId: CONTAGEM_STAKE_ID,
+    };
+
+    const form = createOrUpdateConferenceForm(
+      {
+        stakeId: CONTAGEM_STAKE_ID,
+        conferenceId: conf.id,
+        title: 'Formulário 0309',
+        sessionIds: [session.id],
+        fields: createDefaultConferenceFormFields([unit.name]),
+      },
+      leader
+    );
+
+    const unitDir = (form.unitDirectorySnapshot || []).find((d) => d.unitId === unit.id);
+    assert.ok(unitDir);
+    const ids = new Set(unitDir.members.map((m) => m.memberId));
+    assert.equal(ids.has(adult.id), true);
+    assert.equal(ids.has(minorByDate.id), false);
+    assert.equal(ids.has(minorByAgeRange.id), false);
+    assert.equal(ids.has(minorByOrg.id), false);
+  });
+
+  it('8. toggleConferenceFormStatus e upsertServerForm expurgam unitDirectorySnapshot em formulários encerrados ou expirados', async () => {
+    db.resetDemoData();
+    const conf = createStakeConference(CONTAGEM_STAKE_ID, {
+      title: 'Conferência Expurgo 0309',
+      year: 2027,
+      month: 6,
+      semester: 'first',
+    });
+    const session = createStakeConferenceSession(conf.id, {
+      title: 'Sessão Única 0309',
+      type: 'general_session',
+      date: '2027-06-20',
+      startTime: '10:00',
+    });
+    const leader: User = {
+      id: 'u_0309_stake_2',
+      username: 'estaca_0309_2',
+      role: 'estaca',
+      stakeId: CONTAGEM_STAKE_ID,
+    };
+
+    const opened = createOrUpdateConferenceForm(
+      {
+        stakeId: CONTAGEM_STAKE_ID,
+        conferenceId: conf.id,
+        title: 'Formulário Expurgo',
+        sessionIds: [session.id],
+        fields: createDefaultConferenceFormFields(['Ala Barreiro']),
+      },
+      leader
+    );
+    assert.ok((opened.unitDirectorySnapshot || []).length > 0);
+
+    const closed = toggleConferenceFormStatus(conf.id, opened.id, leader);
+    assert.equal(closed.status, 'closed');
+    assert.deepEqual(closed.unitDirectorySnapshot, []);
+
+    const expiredForm: ConferenceConfirmationForm = {
+      ...opened,
+      id: 'cform-expired-0309',
+      token: 'tok-expired-0309-synth',
+      status: 'open',
+      sessionsSnapshot: [{ id: 's-old', title: 'Antiga', date: '2020-01-01', startTime: '10:00' }],
+      unitDirectorySnapshot: [
+        {
+          unitId: 'u1',
+          unitName: 'Ala Teste',
+          members: [{ ref: 'mref_1', memberId: 'm1', fullName: 'Pessoa Teste', gender: 'M' }],
+        },
+      ],
+    };
+
+    const prevDataDir = process.env.CONFERENCE_FORMS_DATA_DIR;
+    const isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-0309-'));
+    process.env.CONFERENCE_FORMS_DATA_DIR = isolatedDir;
+    try {
+      const savedExpired = await upsertServerForm(expiredForm, CONTAGEM_STAKE_ID);
+      assert.deepEqual(savedExpired.unitDirectorySnapshot, []);
+    } finally {
+      await deleteServerForm(expiredForm.id, CONTAGEM_STAKE_ID);
+      if (prevDataDir === undefined) {
+        delete process.env.CONFERENCE_FORMS_DATA_DIR;
+      } else {
+        process.env.CONFERENCE_FORMS_DATA_DIR = prevDataDir;
+      }
+      fs.rmSync(isolatedDir, { recursive: true, force: true });
+    }
+  });
+
+  it('9. writeServerAuditLog sanitiza PII/segredos, ignora stakeId não-UUID e está integrado em DELETE /api/conference-forms', async () => {
+    const captured: AuditLogRow[] = [];
+
+    const skipped = await writeServerAuditLog(
+      {
+        stakeId: 'not-a-uuid',
+        action: 'CONFERENCE_FORM_DELETED',
+        entityType: 'conference_confirmation_form',
+      },
+      { insert: async (row) => { captured.push(row); } }
+    );
+    assert.equal(skipped.written, false);
+    if (!skipped.written) {
+      assert.equal(skipped.reason, 'invalid_stake_id');
+    }
+    assert.equal(captured.length, 0);
+
+    const res = await writeServerAuditLog(
+      {
+        stakeId: '11111111-1111-4111-8111-111111111111',
+        actorUserId: '22222222-2222-4222-8222-222222222222',
+        entityId: 'legacy-id-non-uuid',
+        action: 'CONFERENCE_RESPONSE_DELETED',
+        entityType: 'conference_confirmation_response',
+        metadata: {
+          deleted: true,
+          fullName: 'Pessoa Sintética',
+          cpf: '123.456.789-01',
+          email: 'teste@example.test',
+          note: 'contato (31) 99876-5432',
+        },
+      },
+      { insert: async (row) => { captured.push(row); } }
+    );
+    assert.equal(res.written, true);
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].entity_id, null);
+    assert.equal(captured[0].metadata.deleted, true);
+    assert.equal(captured[0].metadata.fullName, '[REDACTED]');
+    assert.equal(captured[0].metadata.cpf, '[REDACTED]');
+    assert.equal(captured[0].metadata.email, '[REDACTED]');
+    assert.equal(captured[0].metadata.note, 'contato [REDACTED_PHONE]');
+
+    const routeSrc = fs.readFileSync(
+      path.join(ROOT, 'app', 'api', 'conference-forms', 'route.ts'),
+      'utf8'
+    );
+    assert.match(routeSrc, /writeServerAuditLog/);
+    assert.match(routeSrc, /CONFERENCE_FORM_DELETED/);
+    assert.match(routeSrc, /CONFERENCE_RESPONSE_DELETED/);
   });
 });

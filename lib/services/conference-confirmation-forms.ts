@@ -806,6 +806,33 @@ function buildSessionsSnapshot(
     }));
 }
 
+/**
+ * Determina se um membro deve ser excluído do snapshot público de autocomplete
+ * (LGPD Art. 14 — proteção reforçada para crianças e adolescentes < 18 anos).
+ */
+export function isMinorMemberForPublicDirectory(
+  member: Member,
+  referenceDate: Date = new Date()
+): boolean {
+  const age = calculateAgeAtDate(member, referenceDate);
+  if (age !== null && age < 18) return true;
+  if (
+    member.ageRange === '0-8' ||
+    member.ageRange === '9-11' ||
+    member.ageRange === '12-17'
+  ) {
+    return true;
+  }
+  if (
+    member.attendanceGroup === 'Primária' ||
+    member.attendanceGroup === 'Moças' ||
+    member.attendanceGroup === 'Quóruns do Sacerdócio Aarônico'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function buildUnitDirectorySnapshot(stakeId: string): ConferenceFormUnitDirectory[] {
   const activeUnits = db
     .getUnitsByStake(stakeId)
@@ -815,6 +842,7 @@ function buildUnitDirectorySnapshot(stakeId: string): ConferenceFormUnitDirector
   return activeUnits.map((unit) => {
     const members = db
       .getMembers(unit.id)
+      .filter((m) => !isMinorMemberForPublicDirectory(m))
       .slice()
       .sort((a, b) => a.fullName.localeCompare(b.fullName, 'pt-BR'))
       .map((m) => ({
@@ -1036,7 +1064,12 @@ export function createOrUpdateConferenceForm(
     : undefined;
 
   const now = new Date().toISOString();
-  const unitDirectorySnapshot = buildUnitDirectorySnapshot(input.stakeId);
+  const sessionsSnapshot = buildSessionsSnapshot(allSessions, validSessionIds);
+  const targetStatus = input.status || existing?.status || 'open';
+  const unitDirectorySnapshot =
+    getEffectiveConferenceFormStatus({ status: targetStatus, sessionsSnapshot }) === 'open'
+      ? buildUnitDirectorySnapshot(input.stakeId)
+      : [];
   const rawMapsUrl = input.locationMapsUrl?.trim();
   const sanitizedMapsUrl = rawMapsUrl ? sanitizePublicHttpUrl(rawMapsUrl) : undefined;
   if (rawMapsUrl && !sanitizedMapsUrl) {
@@ -1072,11 +1105,11 @@ export function createOrUpdateConferenceForm(
       existing?.themeBackgroundTone ||
       DEFAULT_CONFERENCE_BACKGROUND_TONE,
     sessionIds: validSessionIds,
-    sessionsSnapshot: buildSessionsSnapshot(allSessions, validSessionIds),
+    sessionsSnapshot,
     transmissionUnitNames: getConferenceTransmissionUnitNames(input.conferenceId, input.stakeId),
     fields: normalizedFields,
     unitDirectorySnapshot,
-    status: input.status || existing?.status || 'open',
+    status: targetStatus,
     confirmationMessage:
       input.confirmationMessage?.trim() ||
       existing?.confirmationMessage ||
@@ -1112,7 +1145,8 @@ export function toggleConferenceFormStatus(
 
   const updated: ConferenceConfirmationForm = {
     ...existing,
-    unitDirectorySnapshot: buildUnitDirectorySnapshot(existing.stakeId),
+    unitDirectorySnapshot:
+      nextStatus === 'closed' ? [] : buildUnitDirectorySnapshot(existing.stakeId),
     transmissionUnitNames: getConferenceTransmissionUnitNames(conferenceId, existing.stakeId),
     status: nextStatus,
     updatedAt: new Date().toISOString(),
@@ -1332,13 +1366,17 @@ export async function searchPublicFormMembers(
 
   // Fallback local (somente se o formulário estiver no localStorage do mesmo navegador)
   const localForm = db.getConferenceConfirmationFormByToken(token);
-  if (!localForm || localForm.status !== 'open') return [];
+  if (!localForm || getEffectiveConferenceFormStatus(localForm) !== 'open') return [];
   const unit = db
     .getUnitsByStake(localForm.stakeId)
     .find((u) => u.active !== false && normalizeSearchString(u.name) === normUnit);
   if (!unit) return [];
 
-  return searchByNormalizedName(db.getMembers(unit.id), query, 6).map((m) => ({
+  const adultMembers = db
+    .getMembers(unit.id)
+    .filter((m) => !isMinorMemberForPublicDirectory(m));
+
+  return searchByNormalizedName(adultMembers, query, 6).map((m) => ({
     ref: `local_${m.id}`,
     fullName: m.fullName,
   }));

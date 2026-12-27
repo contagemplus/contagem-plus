@@ -10,6 +10,7 @@ import {
 } from '@/lib/server/conference-forms-store';
 import { getClientIp, verifyAdminSessionCookie } from '@/lib/server/conference-forms-security';
 import { logServerError } from '@/lib/server/safe-logger';
+import { writeServerAuditLog } from '@/lib/server/audit-log';
 import type { ConferenceConfirmationForm } from '@/lib/types';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
@@ -192,6 +193,16 @@ export async function DELETE(request: NextRequest) {
           { status: 403, headers: NO_STORE_HEADERS }
         );
       }
+      if (outcome.deleted) {
+        await writeServerAuditLog({
+          stakeId: sessionStakeId || '',
+          actorUserId: auth.payload?.userId,
+          action: 'CONFERENCE_FORM_DELETED',
+          entityType: 'conference_confirmation_form',
+          entityId: formId,
+          metadata: { deleted: true, scope: 'estaca' },
+        });
+      }
       return NextResponse.json({ ok: true, deleted: outcome.deleted }, { headers: NO_STORE_HEADERS });
     }
     if (responseId) {
@@ -201,6 +212,16 @@ export async function DELETE(request: NextRequest) {
           { error: 'Acesso negado para resposta de outra estaca.' },
           { status: 403, headers: NO_STORE_HEADERS }
         );
+      }
+      if (outcome.deleted) {
+        await writeServerAuditLog({
+          stakeId: sessionStakeId || '',
+          actorUserId: auth.payload?.userId,
+          action: 'CONFERENCE_RESPONSE_DELETED',
+          entityType: 'conference_confirmation_response',
+          entityId: responseId,
+          metadata: { deleted: true, scope: 'estaca' },
+        });
       }
       return NextResponse.json({ ok: true, deleted: outcome.deleted }, { headers: NO_STORE_HEADERS });
     }
