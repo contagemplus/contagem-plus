@@ -75,10 +75,16 @@ Durante a primeira tentativa do group-commit, a verificação automática `persi
 
 ---
 
-## 5. Integridade transacional PostgreSQL & Saúde do Staging
+## 5. Integridade transacional PostgreSQL, Persistência Multi-Instância & RTT Real
 
-- **Suíte PGlite (`tests/db/load-integrity-03.08.test.ts`):** 30 gravações completas de `public.save_attendance_session_atomic` + 10 replays idempotentes + conflito OCC `40001` = **30 sessões, 60 registros, 0 duplicatas**, **`p50 = 10,59 ms` | `p95 = 29,95 ms`** (`test:db` **40/40**).
-- **Supabase Staging (`contagem-plus-staging` / `ernnndqpnhwprorqiprs`):** restaurado pelo operador em 2026-12-27 e confirmado **`ACTIVE_HEALTHY`** (`PostgreSQL 17.12.0.012`, `push_subscriptions` com `ENABLE+FORCE RLS` e `4` políticas, `non_synthetic_users=0`, **`14,94 MB / 500 MB`** = `2,99%`). **Não** foi submetido a carga sintética externa nesta etapa.
+- **Persistência multi-instância resolvida (`lib/server/conference-forms-store.ts`):** quando `NEXT_PUBLIC_DATA_BACKEND=supabase` e `SUPABASE_SERVICE_ROLE_KEY` estão configurados, formulários e respostas usam diretamente `public.conference_confirmation_forms` e `public.conference_confirmation_responses` (`ENABLE+FORCE RLS`, `4` políticas cada, projeções explícitas sem `SELECT *`, verificação de `stake_id`, zero migrations novas), e `readUploadedImage` consulta o bucket privado `conference-assets` antes do fallback local. Em modo local/testes/k6 permanece o store otimizado (cache `mtimeMs`/`size`, JSON compacto, group-commit `dirtyVersion`/`flushedVersion` e fallback `EROFS`/`EACCES` para `os.tmpdir()`).
+- **Suíte PGlite (`tests/db/load-integrity-03.08.test.ts`):**
+  - Teste 1: 30 gravações completas de `public.save_attendance_session_atomic` + 10 replays idempotentes + conflito OCC `40001` = **30 sessões, 60 registros, 0 duplicatas**, **`p50 = 10,59 ms` | `p95 = 29,95 ms`**.
+  - Teste 2: `ENABLE+FORCE RLS` em `public.conference_confirmation_forms` e `public.conference_confirmation_responses`, isolamento cross-stake (`presB`), cross-unit (`liderA1`) e `anon` (`42501`), e bloqueio de duplicata por `idempotency_key` (`23505`).
+- **Medição não invasiva de RTT real (zero carga / zero estresse de cota Free-Tier):**
+  - **Vercel Preview (`gru1`, 3 sondas `GET /api/health` via `curl.exe`):** `status=302` (Deployment Protection SSO ativa) — sonda 1 (fria TCP+TLS): `ttfb=568,7 ms`; sonda 2: `ttfb=116,3 ms`; sonda 3: `ttfb=262,7 ms`.
+  - **Supabase Staging (`contagem-plus-staging` / `ernnndqpnhwprorqiprs`, `sa-east-1`):** restaurado e confirmado **`ACTIVE_HEALTHY`** (`select 1 as ok` OK, `PostgreSQL 17.12.0.012`, `conference_confirmation_forms` e `conference_confirmation_responses` com `ENABLE+FORCE RLS` e `4` políticas cada, `non_synthetic_users=0`, **`14,94 MB / 500 MB`** = `2,99%`). **Não** foi submetido a rajada de carga sintética externa.
+- **Working tree limpo:** os 2 arquivos com aviso LF/CRLF (`confirmacoes/page.tsx` e `ConferenceFormBuilderSheet.tsx`) tiveram hash idêntico ao `HEAD` confirmado e foram restaurados (`git status` limpo).
 
 ---
 

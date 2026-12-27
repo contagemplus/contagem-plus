@@ -14,9 +14,11 @@ const IDS = {
   users: {
     presA: '10000000-0000-4000-8000-000000000001',
     liderA1: '10000000-0000-4000-8000-000000000003',
+    presB: '10000000-0000-4000-8000-000000000006',
   },
   stakes: {
     a: '20000000-0000-4000-8000-00000000000a',
+    b: '20000000-0000-4000-8000-00000000000b',
   },
   units: {
     a1: '30000000-0000-4000-8000-0000000000a1',
@@ -24,6 +26,9 @@ const IDS = {
   members: {
     a1_1: '50000000-0000-4000-8000-000000000001',
     a1_2: '50000000-0000-4000-8000-000000000002',
+  },
+  conferences: {
+    a1: '91000000-0000-4000-8000-0000000000a1',
   },
 };
 
@@ -205,5 +210,104 @@ describe('03.08 — Integridade transacional sob carga (PostgreSQL PGlite real)'
     console.log(
       `[03.08-db-load] writes=30 | replays=10 | occ=40001-OK | duplicates=0 | p50=${p50}ms | p95=${p95}ms`
     );
+  });
+
+  it('2. conference_confirmation_forms/responses: FORCE RLS, isolamento cross-stake/unidade/anon e 30 respostas idempotentes', async () => {
+    const rlsCheck = await db.query<{
+      relname: string;
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+      policy_count: string;
+    }>(`
+      select
+        c.relname,
+        c.relrowsecurity,
+        c.relforcerowsecurity,
+        (select count(*)::text from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname) as policy_count
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public'
+        and c.relname in ('conference_confirmation_forms', 'conference_confirmation_responses')
+      order by c.relname;
+    `);
+    assert.equal(rlsCheck.rows.length, 2);
+    for (const row of rlsCheck.rows) {
+      assert.equal(row.relrowsecurity, true);
+      assert.equal(row.relforcerowsecurity, true);
+      assert.equal(Number(row.policy_count), 4);
+    }
+
+    const formId = '92000000-0000-4000-8000-000000000308';
+    const formToken = 'synth-token-0308-multi-instance-check';
+
+    await asAuthenticated(db, IDS.users.presA, async (tx) => {
+      await tx.query(
+        `insert into public.conference_confirmation_forms (
+          id, stake_id, conference_id, token, title, status, public_config, sessions_snapshot, unit_directory_snapshot
+        ) values ($1::uuid, $2::uuid, $3::uuid, $4, 'Formulário Sintético 03.08', 'open', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb)`,
+        [formId, IDS.stakes.a, IDS.conferences.a1, formToken]
+      );
+
+      for (let i = 0; i < 30; i++) {
+        await tx.query(
+          `insert into public.conference_confirmation_responses (
+            stake_id, form_id, conference_id, member_name, unit_name, idempotency_key
+          ) values ($1::uuid, $2::uuid, $3::uuid, $4, 'Ala Sintética', $5::uuid)`,
+          [IDS.stakes.a, formId, IDS.conferences.a1, `Pessoa Sintética ${i}`, crypto.randomUUID()]
+        );
+      }
+    });
+
+    // presB e liderA1 veem 0 linhas; anon é bloqueado com 42501
+    for (const actor of [IDS.users.presB, IDS.users.liderA1]) {
+      const seen = await asAuthenticated(db, actor, async (tx) => {
+        const out = await tx.query(
+          `select id from public.conference_confirmation_responses where form_id = $1::uuid`,
+          [formId]
+        );
+        return out.rows.length;
+      });
+      assert.equal(seen, 0);
+    }
+
+    await assert.rejects(
+      () =>
+        db.transaction(async (tx) => {
+          await tx.exec('set local role anon;');
+          await tx.query(`select id from public.conference_confirmation_forms`);
+        }),
+      (err: unknown) => (err as { code?: string }).code === '42501'
+    );
+
+    const dupKey = crypto.randomUUID();
+    await asAuthenticated(db, IDS.users.presA, async (tx) => {
+      await tx.query(
+        `insert into public.conference_confirmation_responses (
+          stake_id, form_id, conference_id, member_name, unit_name, idempotency_key
+        ) values ($1::uuid, $2::uuid, $3::uuid, 'Única', 'Ala Sintética', $4::uuid)`,
+        [IDS.stakes.a, formId, IDS.conferences.a1, dupKey]
+      );
+    });
+    await assert.rejects(
+      () =>
+        asAuthenticated(db, IDS.users.presA, async (tx) => {
+          await tx.query(
+            `insert into public.conference_confirmation_responses (
+              stake_id, form_id, conference_id, member_name, unit_name, idempotency_key
+            ) values ($1::uuid, $2::uuid, $3::uuid, 'Duplicada', 'Ala Sintética', $4::uuid)`,
+            [IDS.stakes.a, formId, IDS.conferences.a1, dupKey]
+          );
+        }),
+      (err: unknown) => (err as { code?: string }).code === '23505'
+    );
+
+    const countRes = await asAuthenticated(db, IDS.users.presA, async (tx) => {
+      const out = await tx.query<{ total: string }>(
+        `select count(*)::text as total from public.conference_confirmation_responses where form_id = $1::uuid`,
+        [formId]
+      );
+      return Number(out.rows[0].total);
+    });
+    assert.equal(countRes, 31);
   });
 });
