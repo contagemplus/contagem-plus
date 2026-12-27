@@ -156,7 +156,12 @@ export function verifyAdminSessionCookie(
 // Rate Limiter em memória por IP + recurso
 // =========================================================================
 
-const rateLimitStore = new Map<string, number[]>();
+interface RateLimitBucketEntry {
+  timestamps: number[];
+  windowMs: number;
+}
+
+const rateLimitStore = new Map<string, RateLimitBucketEntry>();
 
 export function getClientIp(request: NextRequest): string {
   const forwarded = request.headers.get('x-forwarded-for');
@@ -176,26 +181,27 @@ export function checkRateLimit(
   now: number = Date.now()
 ): { allowed: boolean; retryAfterSec: number } {
   const cutoff = now - windowMs;
-  const existing = rateLimitStore.get(bucketKey) || [];
-  const active = existing.filter((ts) => ts > cutoff);
+  const entry = rateLimitStore.get(bucketKey);
+  const active = entry ? entry.timestamps.filter((ts) => ts > cutoff) : [];
 
   if (active.length >= maxRequests) {
     const oldest = active[0] ?? now;
     const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
-    rateLimitStore.set(bucketKey, active);
+    rateLimitStore.set(bucketKey, { timestamps: active, windowMs });
     return { allowed: false, retryAfterSec };
   }
 
   active.push(now);
-  rateLimitStore.set(bucketKey, active);
+  rateLimitStore.set(bucketKey, { timestamps: active, windowMs });
 
-  if (rateLimitStore.size > 2000) {
-    for (const [k, timestamps] of rateLimitStore.entries()) {
-      const recent = timestamps.filter((ts) => ts > cutoff);
+  if (rateLimitStore.size > 1000) {
+    for (const [k, bucket] of rateLimitStore.entries()) {
+      const bucketCutoff = now - bucket.windowMs;
+      const recent = bucket.timestamps.filter((ts) => ts > bucketCutoff);
       if (recent.length === 0) {
         rateLimitStore.delete(k);
       } else {
-        rateLimitStore.set(k, recent);
+        bucket.timestamps = recent;
       }
     }
   }
@@ -205,6 +211,10 @@ export function checkRateLimit(
 
 export function resetRateLimitsForTests(): void {
   rateLimitStore.clear();
+}
+
+export function getRateLimitBucketCountForTests(): number {
+  return rateLimitStore.size;
 }
 
 // =========================================================================
