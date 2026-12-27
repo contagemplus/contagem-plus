@@ -18,6 +18,8 @@ import type {
   ConferenceFormSessionSnapshot,
 } from '@/lib/types';
 
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
+
 interface SubmissionEntryPayload {
   selectedSessionIds?: string[];
   answers?: Record<string, string | string[]>;
@@ -30,7 +32,7 @@ export async function GET(
 ) {
   const { token } = await context.params;
   if (!token || token.length > 128) {
-    return NextResponse.json({ error: 'Token inválido.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ error: 'Token inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
   }
 
   const ip = getClientIp(request);
@@ -38,7 +40,7 @@ export async function GET(
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Muitas consultas em sequência. Aguarde alguns segundos.' },
-      { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(limit.retryAfterSec) } }
+      { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSec) } }
     );
   }
 
@@ -47,20 +49,20 @@ export async function GET(
     if (!form) {
       return NextResponse.json(
         { error: 'Formulário não encontrado.' },
-        { status: 404 }
+        { status: 404, headers: NO_STORE_HEADERS }
       );
     }
 
     // Projeção pública estrita: não retorna respostas, lista de membros nem IDs internos administrativos
     return NextResponse.json(
       { form: toPublicConferenceForm(form) },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
     logServerError('conference-forms.public-get', err);
     return NextResponse.json(
       { error: 'Não foi possível carregar o formulário.' },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }
@@ -71,7 +73,7 @@ export async function POST(
 ) {
   const { token } = await context.params;
   if (!token || token.length > 128) {
-    return NextResponse.json({ error: 'Token inválido.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ error: 'Token inválido.' }, { status: 400, headers: NO_STORE_HEADERS });
   }
 
   const ip = getClientIp(request);
@@ -84,7 +86,7 @@ export async function POST(
       },
       {
         status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSec) },
+        headers: { ...NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
       }
     );
   }
@@ -94,7 +96,7 @@ export async function POST(
     if (!form) {
       return NextResponse.json(
         { error: 'Formulário não encontrado ou link expirado.' },
-        { status: 404 }
+        { status: 404, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -107,18 +109,21 @@ export async function POST(
     if (!parsedBody.ok) {
       return NextResponse.json(
         { ok: false, error: parsedBody.error },
-        { status: parsedBody.status, headers: { 'Cache-Control': 'no-store' } }
+        { status: parsedBody.status, headers: NO_STORE_HEADERS }
       );
     }
     const body = parsedBody.data;
 
     // Honeypot silencioso contra preenchimentos automatizados
     if (typeof body?.website === 'string' && body.website.trim().length > 0) {
-      return NextResponse.json({
-        ok: true,
-        confirmedSessions: [],
-        confirmedPeople: [],
-      });
+      return NextResponse.json(
+        {
+          ok: true,
+          confirmedSessions: [],
+          confirmedPeople: [],
+        },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     const rawEntries: SubmissionEntryPayload[] = Array.isArray(body?.entries)
@@ -140,7 +145,7 @@ export async function POST(
               ? 'Adicione pelo menos uma pessoa para confirmar presença.'
               : 'É possível enviar no máximo 15 pessoas por vez.',
         },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -163,7 +168,7 @@ export async function POST(
         const prefix = rawEntries.length > 1 ? `Pessoa ${idx + 1}: ` : '';
         return NextResponse.json(
           { ok: false, error: `${prefix}${validation.error}` },
-          { status: 400 }
+          { status: 400, headers: NO_STORE_HEADERS }
         );
       }
 
@@ -212,13 +217,13 @@ export async function POST(
         confirmedSessions,
         confirmedPeople,
       },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
     logServerError('conference-forms.public-submit', err);
     return NextResponse.json(
       { ok: false, error: 'Não foi possível registrar sua confirmação.' },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

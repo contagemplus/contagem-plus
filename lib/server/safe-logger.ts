@@ -22,6 +22,12 @@ export function redactSensitiveText(input: string): string {
   // Mascarar e-mails
   text = text.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '***@***.***');
 
+  // Mascarar CPF brasileiro
+  text = text.replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '[REDACTED_CPF]');
+
+  // Mascarar telefones brasileiros
+  text = text.replace(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-\s]\d{4}\b/g, '[REDACTED_PHONE]');
+
   // Mascarar campos sensíveis em formato chave=valor ou JSON "chave":"valor"
   text = text.replace(
     /("(?:password|passwd|secret|token|authorization|cookie|set-cookie|apikey|api_key|service_role_key)"\s*:\s*)"[^"]*"/gi,
@@ -46,7 +52,11 @@ function sanitizeMetadata(
   if (!metadata) return undefined;
   const clean: Record<string, string | number | boolean | null> = {};
   for (const [key, value] of Object.entries(metadata)) {
-    if (/(password|secret|token|authorization|cookie|email|phone|key)/i.test(key)) {
+    if (
+      /(password|secret|token|authorization|cookie|email|phone|key|cpf|birth|ministration|pastoral|address|full_?name|member_?name)/i.test(
+        key
+      )
+    ) {
       clean[key] = '[REDACTED]';
       continue;
     }

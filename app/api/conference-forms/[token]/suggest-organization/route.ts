@@ -12,13 +12,15 @@ import {
   suggestOrganizationFromBirthDate,
 } from '@/lib/services/conference-confirmation-forms';
 
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
+
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
   if (!token || token.length > 128) {
-    return NextResponse.json({ organization: null }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ organization: null }, { status: 400, headers: NO_STORE_HEADERS });
   }
 
   const ip = getClientIp(request);
@@ -28,7 +30,7 @@ export async function POST(
       { error: 'Muitas requisições em sequência.' },
       {
         status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSec) },
+        headers: { ...NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
       }
     );
   }
@@ -36,12 +38,12 @@ export async function POST(
   try {
     const form = await getServerFormByToken(token);
     if (!form) {
-      return NextResponse.json({ error: 'Formulário não encontrado.' }, { status: 404 });
+      return NextResponse.json({ error: 'Formulário não encontrado.' }, { status: 404, headers: NO_STORE_HEADERS });
     }
     if (getEffectiveConferenceFormStatus(form) !== 'open') {
       return NextResponse.json(
         { error: 'Este formulário está encerrado ou expirado.' },
-        { status: 403 }
+        { status: 403, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -52,7 +54,7 @@ export async function POST(
     if (!parsedBody.ok) {
       return NextResponse.json(
         { organization: null, error: parsedBody.error },
-        { status: parsedBody.status, headers: { 'Cache-Control': 'no-store' } }
+        { status: parsedBody.status, headers: NO_STORE_HEADERS }
       );
     }
     const body = parsedBody.data;
@@ -68,10 +70,10 @@ export async function POST(
 
     return NextResponse.json(
       { organization },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
     logServerError('conference-forms.suggest-organization', err);
-    return NextResponse.json({ organization: null }, { status: 500 });
+    return NextResponse.json({ organization: null }, { status: 500, headers: NO_STORE_HEADERS });
   }
 }

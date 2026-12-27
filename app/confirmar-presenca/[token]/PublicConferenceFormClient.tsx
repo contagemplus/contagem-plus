@@ -1264,6 +1264,13 @@ export function PublicConferenceFormClient({
               </p>
             </Card>
 
+            <div
+              role="note"
+              className="rounded-xl border border-outline-variant/40 bg-surface-container-low/70 px-3.5 py-2.5 text-xs text-on-surface-variant leading-relaxed"
+            >
+              Privacidade: os dados informados serão usados exclusivamente pela liderança da Estaca para organizar a conferência. Aplicativo não oficial. Confirmações de menores de 18 anos devem ser preenchidas pelos pais ou responsáveis legais; para correção ou exclusão, contate a liderança da unidade.
+            </div>
+
             {/* Botões finais: Enviar + Limpar formulário */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-1">
               <PrimaryButton
