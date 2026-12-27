@@ -20,6 +20,7 @@ import {
   normalizeSearchString,
   searchByNormalizedName,
 } from '@/lib/utils/member-search';
+import { getEffectiveConferenceFormStatus } from '@/lib/services/conference-confirmation-forms';
 
 export interface ServerConferenceFormsData {
   forms: ConferenceConfirmationForm[];
@@ -538,6 +539,10 @@ export async function upsertServerForm(
       throw new Error('FORBIDDEN_STAKE_SCOPE');
     }
 
+    if (getEffectiveConferenceFormStatus(merged) !== 'open') {
+      merged.unitDirectorySnapshot = [];
+    }
+
     const payload = mapFormToSupabaseRow(merged);
     const savedRes = await sb
       .from('conference_confirmation_forms')
@@ -568,6 +573,9 @@ export async function upsertServerForm(
             ? form.unitDirectorySnapshot
             : existing.unitDirectorySnapshot,
       };
+      if (getEffectiveConferenceFormStatus(merged) !== 'open') {
+        merged.unitDirectorySnapshot = [];
+      }
       store.forms[idx] = merged;
       await writeServerConferenceFormsStore(store);
       return merged;
@@ -575,9 +583,12 @@ export async function upsertServerForm(
 
     const toInsert: ConferenceConfirmationForm = expectedStakeId
       ? { ...form, stakeId: form.stakeId || expectedStakeId }
-      : form;
+      : { ...form };
     if (expectedStakeId && toInsert.stakeId && toInsert.stakeId !== expectedStakeId) {
       throw new Error('FORBIDDEN_STAKE_SCOPE');
+    }
+    if (getEffectiveConferenceFormStatus(toInsert) !== 'open') {
+      toInsert.unitDirectorySnapshot = [];
     }
 
     store.forms.push(toInsert);
