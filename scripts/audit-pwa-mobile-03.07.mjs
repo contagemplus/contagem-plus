@@ -313,6 +313,9 @@ async function run() {
         '--no-first-run',
         '--no-default-browser-check',
         '--disable-gpu',
+        '--disable-extensions',
+        '--disable-component-extensions-with-background-pages',
+        '--disable-features=msEdgeSidebarV2,EdgeShoppingAssistant,msEdgeAdBlocker',
         'about:blank',
       ],
       { stdio: 'ignore' }

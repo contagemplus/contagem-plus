@@ -26,7 +26,7 @@
 | **P2** | Push / UX Mobile | Telas `/unidade/notificacoes` e `/estaca/notificacoes` não exibiam botão explícito de cancelamento de push nem desabilitavam o botão de permissão quando iOS exigia instalação standalone. | Adicionado `getActivePushSubscriptionStatus()`, botão **"Cancelar push neste dispositivo"** (`min-h-[44px]`), await com feedback em todos os toggles/reset, e bloqueio orientativo no iOS não-standalone (permissão `Notification.requestPermission` mantida 100% por gesto do usuário). |
 | **P2** | Logout / Sessão | `AuthProvider` disparava `ensureConferenceAdminSession` a cada navegação de rota da Estaca (causando `429` em troca rápida de telas), não tratava `/auth` como rota pública e não removia push antes do logout remoto. | Adicionado `'/auth'` a `PUBLIC_ROUTE_PREFIXES`, deduplicação `conferenceSessionSyncedRef` por `user.id`, e limpeza best-effort `syncPushSubscription(..., enabled: false)` antes de `/api/auth/logout` (mantendo `CLEAR_SHELL_CACHE` e preservação do outbox pendente). |
 | **P2** | Acessibilidade / Toque | Botão `"Ver todos"` em `app/(app)/unidade/dashboard/client.tsx` renderizava com altura `24px` (`88×24px`), abaixo do mínimo de `44px`. | Adicionado `min-h-[44px]`. |
-| **P2** | Serverless / Free-Tier | `lib/server/push-subscriptions-store.ts` poderia falhar em filesystem read-only (`EROFS`/`EACCES`) na Vercel Hobby. | Adicionado fallback defensivo para `os.tmpdir()/contagem-plus/push-subscriptions.json` apenas em `EROFS`/`EACCES` para o caminho padrão. |
+| **P2** | Serverless / Free-Tier | `lib/server/push-subscriptions-store.ts` usava armazenamento local em arquivo / `os.tmpdir()` (efêmero em serverless). | Migrado para persistência real em `public.push_subscriptions` (`FORCE RLS`, já existente na migration `0203`) via `createSupabaseServerClient()` nos helpers `*Persistent` em `lib/server/push-subscriptions-store.ts` e na rota `app/api/notifications/push/subscribe/route.ts` (conflito de endpoint cross-user → `409`), mantendo fallback local para dev/testes e `EROFS`/`EACCES`. |
 | **P3** | Metadados / Privacidade | Ausência de bloqueio explícito de indexação por buscadores. | Adicionado `<meta name="robots" content="noindex, nofollow" />` em `app/layout.tsx` e criado `public/robots.txt` (`User-agent: *` / `Disallow: /`). Zero SEO comercial e zero rastreadores. |
 | **P3** | Dependência | Novo alerta alto transitivo em `es-toolkit <1.53.1` (`GHSA-mc5p-3gj7-h877`) via `recharts@3.10.1`. | Executado `npm audit fix` (atualizado apenas `es-toolkit 1.52.0 → 1.54.0`); `npm audit --omit=dev --audit-level=high`: **0 vulnerabilidades**. |
 
@@ -59,7 +59,7 @@ Executada com `node scripts/audit-pwa-mobile-03.07.mjs` sobre build de produçã
 | Erros de console (`console.error`) | **0** (era 2 antes da deduplicação de `ensureConferenceAdminSession`) |
 | Exceções de runtime (`pageerror`) | **0** |
 | Requisições a rastreadores externos | **0** |
-| Alvos de toque `< 44px` no código do app | **0** (`"Ver todos"` corrigido para `min-h-[44px]`; único alerta externo residual no log veio do overlay nativo do Edge em `360×800 /esqueci-senha` — `"Block for free"`, fora do DOM do aplicativo) |
+| Alvos de toque `< 44px` no código do app | **0** (`"Ver todos"` corrigido para `min-h-[44px]`; flags `--disable-extensions` e `--disable-features=msEdgeSidebarV2,EdgeShoppingAssistant,msEdgeAdBlocker` eliminam o overlay externo do Edge — `touchTargetWarnings: []`) |
 
 ---
 
@@ -85,6 +85,7 @@ Executada com `node scripts/audit-pwa-mobile-03.07.mjs` sobre build de produçã
 | Cenário | Status | Observação |
 | :--- | :--- | :--- |
 | Layout responsivo `320/360/390/430px`, overflow, foco, metadados, SW, offline, `CLEAR_SHELL_CACHE` | **Validado (automação Chromium/Edge CDP)** | Reproduzível via `node scripts/audit-pwa-mobile-03.07.mjs`. |
-| Instalação real "Adicionar à Tela de Início" no **iOS Safari** + Web Push real com chaves VAPID | **Pendente (manual em aparelho físico iOS)** | Código preparado (`requiresPwaInstallForPush`, guia passo a passo, botão desabilitado fora do modo standalone). |
-| Instalação real PWA no **Android Chrome** + Web Push real em segundo plano / `pushsubscriptionchange` | **Pendente (manual em aparelho físico Android)** | Fluxo corrigido e testado via suíte automatizada; entrega real depende de chaves VAPID (`NEXT_PUBLIC_VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`) em HTTPS. |
+| Instalação real "Adicionar à Tela de Início" no **iOS Safari** + Web Push real com chaves VAPID | **Pendente (manual em aparelho físico iOS)** | Código preparado (`requiresPwaInstallForPush`, guia passo a passo, botão desabilitado fora do modo standalone). Roteiro em [guia-validacao-fisica-android-ios-03.07.md](./guia-validacao-fisica-android-ios-03.07.md). |
+| Instalação real PWA no **Android Chrome** + Web Push real em segundo plano / `pushsubscriptionchange` | **Pendente (manual em aparelho físico Android)** | Fluxo corrigido e testado via suíte automatizada + utilitário local `scripts/generate-vapid-keys.mjs` (zero dependências). |
+| Reativação do Supabase Staging | **Nota operacional** | `contagem-plus-staging` (`ernnndqpnhwprorqiprs`) estava `INACTIVE` em 2026-12-27 (pausa automática de 7 dias do Supabase Free). Restaurar no painel Supabase antes de testes integrados no Preview / `03.08`. |
 | Teclado virtual físico, gestos de voltar do SO e Safe Area / Dynamic Island reais | **Pendente (manual em aparelhos físicos)** | CSS usa `dvh`, `env(safe-area-inset-top)` e `interactive-widget=resizes-visual`. |

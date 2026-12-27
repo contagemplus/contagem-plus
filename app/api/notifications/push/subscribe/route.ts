@@ -4,10 +4,11 @@ import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
 import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import { assertServerUnitAccess, resolveServerSession } from '@/lib/server/auth-guard';
 import {
+  PushSubscriptionConflictError,
+  countUserPushSubscriptionsPersistent,
   isWebPushServerConfigured,
-  listPushSubscriptions,
-  removePushSubscription,
-  upsertPushSubscription,
+  removePushSubscriptionPersistent,
+  upsertPushSubscriptionPersistent,
 } from '@/lib/server/push-subscriptions-store';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
@@ -81,17 +82,25 @@ export async function GET(request?: NextRequest) {
   if (request) {
     const resolved = await resolveServerSession(request);
     if (resolved.ok) {
-      const ownCount = listPushSubscriptions().filter(
-        (sub) => sub.userId === resolved.session.userId
-      ).length;
-      return NextResponse.json(
-        {
-          configured: isWebPushServerConfigured(),
-          publicKey,
-          subscriptionsCount: ownCount,
-        },
-        { headers: NO_STORE_HEADERS }
-      );
+      try {
+        const ownCount = await countUserPushSubscriptionsPersistent(
+          resolved.session.userId,
+          resolved.session.stakeId
+        );
+        return NextResponse.json(
+          {
+            configured: isWebPushServerConfigured(),
+            publicKey,
+            subscriptionsCount: ownCount,
+          },
+          { headers: NO_STORE_HEADERS }
+        );
+      } catch {
+        return NextResponse.json(
+          { error: 'Não foi possível consultar inscrições push agora.' },
+          { status: 500, headers: NO_STORE_HEADERS }
+        );
+      }
     }
   }
 
@@ -220,30 +229,43 @@ export async function POST(request: NextRequest) {
   }
 
   const rawUa = request.headers.get('user-agent') || '';
-  const saved = upsertPushSubscription({
-    subscription: {
-      endpoint: sub.endpoint.trim(),
-      expirationTime: typeof sub.expirationTime === 'number' ? sub.expirationTime : null,
-      keys: {
-        p256dh: keys.p256dh.trim(),
-        auth: keys.auth.trim(),
+  try {
+    const saved = await upsertPushSubscriptionPersistent({
+      subscription: {
+        endpoint: sub.endpoint.trim(),
+        expirationTime: typeof sub.expirationTime === 'number' ? sub.expirationTime : null,
+        keys: {
+          p256dh: keys.p256dh.trim(),
+          auth: keys.auth.trim(),
+        },
       },
-    },
-    scope,
-    userId: resolved.session.userId,
-    unitId: unitId ?? resolved.session.unitId ?? undefined,
-    stakeId: resolved.session.stakeId,
-    userAgent: rawUa ? rawUa.slice(0, MAX_UA_LENGTH) : undefined,
-  });
+      scope,
+      userId: resolved.session.userId,
+      unitId: unitId ?? resolved.session.unitId ?? undefined,
+      stakeId: resolved.session.stakeId,
+      userAgent: rawUa ? rawUa.slice(0, MAX_UA_LENGTH) : undefined,
+    });
 
-  return NextResponse.json(
-    {
-      ok: true,
-      configured: isWebPushServerConfigured(),
-      updatedAt: saved.updatedAt,
-    },
-    { headers: NO_STORE_HEADERS }
-  );
+    return NextResponse.json(
+      {
+        ok: true,
+        configured: isWebPushServerConfigured(),
+        updatedAt: saved.updatedAt,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (error) {
+    if (error instanceof PushSubscriptionConflictError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 409, headers: NO_STORE_HEADERS }
+      );
+    }
+    return NextResponse.json(
+      { error: 'Não foi possível registrar a inscrição push agora.' },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
 }
 
 export async function DELETE(request: NextRequest) {
@@ -294,14 +316,27 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  const existing = listPushSubscriptions().find((s) => s.endpoint === endpoint);
-  if (existing && existing.userId !== resolved.session.userId) {
+  try {
+    const result = await removePushSubscriptionPersistent(
+      endpoint,
+      resolved.session.userId,
+      resolved.session.stakeId
+    );
+    if (result.forbidden) {
+      return NextResponse.json(
+        { error: 'Não é permitido remover inscrição push de outro usuário.' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
     return NextResponse.json(
-      { error: 'Não é permitido remover inscrição push de outro usuário.' },
-      { status: 403, headers: NO_STORE_HEADERS }
+      { ok: true, removed: result.removed },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: 'Não foi possível remover a inscrição push agora.' },
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
-
-  const removed = removePushSubscription(endpoint);
-  return NextResponse.json({ ok: true, removed }, { headers: NO_STORE_HEADERS });
 }

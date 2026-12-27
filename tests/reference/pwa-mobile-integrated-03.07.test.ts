@@ -12,6 +12,14 @@ import {
   createLocalSessionToken,
 } from '@/lib/server/auth-guard';
 import {
+  PushSubscriptionConflictError,
+  countUserPushSubscriptionsPersistent,
+  removePushSubscriptionPersistent,
+  upsertPushSubscriptionPersistent,
+  type PushSupabaseClientLike,
+  type PushSupabaseQueryLike,
+} from '@/lib/server/push-subscriptions-store';
+import {
   OfflineSyncEngine,
   enqueueOutboxItem,
   listOutboxItems,
@@ -311,5 +319,167 @@ describe('03.07 — PWA, design e validação mobile após integração', () => 
       assert.equal(layout.toLowerCase().includes(token), false, `layout.tsx não deve conter ${token}`);
       assert.equal(pkg.toLowerCase().includes(token), false, `package.json não deve conter ${token}`);
     }
+  });
+
+  it('7. push-subscriptions-store persiste via Supabase RLS, mapeia conflito 42501/23505 e remove por usuário/estaca', async () => {
+    const captured: { table?: string; upsertValues?: Record<string, unknown>; eqs: Array<[string, string]> } = {
+      eqs: [],
+    };
+    let nextUpsertResult: { data?: { updated_at?: string } | null; error?: { code?: string } | null } = {
+      data: { updated_at: '2026-12-27T19:00:00.000Z' },
+      error: null,
+    };
+    const nextCount = 2;
+    let nextDeleteCount = 1;
+
+    type FakeQueryResult = {
+      data?: { updated_at?: string } | null;
+      count?: number | null;
+      error?: { code?: string; message?: string } | null;
+    };
+
+    const makeFakeClient = (): PushSupabaseClientLike => ({
+      from(table: string): PushSupabaseQueryLike {
+        captured.table = table;
+        const filters: Array<[string, string]> = [];
+        let mode: 'select' | 'upsert' | 'delete' = 'select';
+        const query: PushSupabaseQueryLike & PromiseLike<FakeQueryResult> = {
+          select() {
+            if (mode !== 'upsert') mode = 'select';
+            return query;
+          },
+          upsert(values) {
+            mode = 'upsert';
+            captured.upsertValues = values;
+            return query;
+          },
+          delete() {
+            mode = 'delete';
+            return query;
+          },
+          eq(column, value) {
+            filters.push([column, value]);
+            captured.eqs.push([column, value]);
+            return query;
+          },
+          async single() {
+            return nextUpsertResult;
+          },
+          then<TResult1 = FakeQueryResult, TResult2 = never>(
+            onfulfilled?: ((value: FakeQueryResult) => TResult1 | PromiseLike<TResult1>) | null,
+            onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
+          ) {
+            const payload: FakeQueryResult =
+              mode === 'delete'
+                ? { count: nextDeleteCount, error: null }
+                : { count: nextCount, error: null };
+            return Promise.resolve(payload).then(onfulfilled, onrejected);
+          },
+        };
+        return query;
+      },
+    });
+
+    const client = makeFakeClient();
+    const count = await countUserPushSubscriptionsPersistent('usr-1', 'stake-1', { supabaseClient: client });
+    assert.equal(count, 2);
+    assert.equal(captured.table, 'push_subscriptions');
+
+    const saved = await upsertPushSubscriptionPersistent(
+      {
+        subscription: {
+          endpoint: 'https://fcm.googleapis.com/fcm/send/0307-persist-synth',
+          keys: { p256dh: 'synth_p256dh', auth: 'synth_auth' },
+        },
+        scope: 'unidade',
+        userId: 'usr-1',
+        unitId: 'unit-1',
+        stakeId: 'stake-1',
+      },
+      { supabaseClient: client }
+    );
+    assert.equal(saved.storage, 'supabase');
+    assert.equal(saved.updatedAt, '2026-12-27T19:00:00.000Z');
+    assert.equal(captured.upsertValues?.user_id, 'usr-1');
+    assert.equal(captured.upsertValues?.stake_id, 'stake-1');
+    assert.equal(captured.upsertValues?.auth_key, 'synth_auth');
+
+    for (const code of ['42501', '23505']) {
+      nextUpsertResult = { data: null, error: { code } };
+      await assert.rejects(
+        () =>
+          upsertPushSubscriptionPersistent(
+            {
+              subscription: {
+                endpoint: 'https://fcm.googleapis.com/fcm/send/0307-conflict-synth',
+                keys: { p256dh: 'synth_p256dh', auth: 'synth_auth' },
+              },
+              scope: 'unidade',
+              userId: 'usr-2',
+              stakeId: 'stake-1',
+            },
+            { supabaseClient: client }
+          ),
+        PushSubscriptionConflictError
+      );
+    }
+
+    captured.eqs = [];
+    const removed = await removePushSubscriptionPersistent(
+      'https://fcm.googleapis.com/fcm/send/0307-persist-synth',
+      'usr-1',
+      'stake-1',
+      { supabaseClient: client }
+    );
+    assert.equal(removed.removed, true);
+    assert.equal(removed.storage, 'supabase');
+    assert.deepEqual(captured.eqs, [
+      ['endpoint', 'https://fcm.googleapis.com/fcm/send/0307-persist-synth'],
+      ['user_id', 'usr-1'],
+      ['stake_id', 'stake-1'],
+    ]);
+
+    nextDeleteCount = 0;
+    const removedNone = await removePushSubscriptionPersistent(
+      'https://fcm.googleapis.com/fcm/send/0307-missing-synth',
+      'usr-1',
+      'stake-1',
+      { supabaseClient: client }
+    );
+    assert.equal(removedNone.removed, false);
+
+    const routeSrc = fs.readFileSync(
+      path.join(ROOT, 'app', 'api', 'notifications', 'push', 'subscribe', 'route.ts'),
+      'utf8'
+    );
+    assert.match(routeSrc, /upsertPushSubscriptionPersistent/);
+    assert.match(routeSrc, /removePushSubscriptionPersistent/);
+    assert.match(routeSrc, /countUserPushSubscriptionsPersistent/);
+    assert.match(routeSrc, /status:\s*409/);
+  });
+
+  it('8. scripts/generate-vapid-keys.mjs gera pares P-256 base64url válidos sem dependências externas', async () => {
+    const mod = (await import('../../scripts/generate-vapid-keys.mjs')) as {
+      generateVapidKeyPair: () => { publicKey: string; privateKey: string };
+    };
+    const decodeBase64Url = (val: string) => {
+      const padded = val + '='.repeat((4 - (val.length % 4)) % 4);
+      return Buffer.from(padded.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    };
+
+    const a = mod.generateVapidKeyPair();
+    const b = mod.generateVapidKeyPair();
+
+    assert.equal(/[+/=]/.test(a.publicKey), false, 'publicKey deve ser base64url sem padding');
+    assert.equal(/[+/=]/.test(a.privateKey), false, 'privateKey deve ser base64url sem padding');
+
+    const pubBuf = decodeBase64Url(a.publicKey);
+    const privBuf = decodeBase64Url(a.privateKey);
+    assert.equal(pubBuf.length, 65, 'publicKey P-256 descomprimida deve ter 65 bytes');
+    assert.equal(pubBuf[0], 0x04, 'publicKey P-256 descomprimida deve iniciar com 0x04');
+    assert.equal(privBuf.length, 32, 'privateKey P-256 deve ter 32 bytes');
+
+    assert.notEqual(a.publicKey, b.publicKey);
+    assert.notEqual(a.privateKey, b.privateKey);
   });
 });

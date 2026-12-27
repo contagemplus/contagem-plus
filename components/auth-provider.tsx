@@ -35,6 +35,7 @@ interface AuthContextType {
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const AUTH_CHECK_TIMEOUT_MS = 8000;
+const CF_SESSION_SYNCED_KEY = 'contagem_cf_session_synced_user';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -44,13 +45,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const conferenceSessionSyncedRef = useRef<string | null>(null);
 
+  const clearConferenceSessionSyncFlag = useCallback(() => {
+    conferenceSessionSyncedRef.current = null;
+    try {
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem(CF_SESSION_SYNCED_KEY);
+      }
+    } catch {
+      // Ignora erro de sessionStorage em ambientes restritos
+    }
+  }, []);
+
   const syncConferenceSessionOnce = useCallback((candidate: User) => {
     if (candidate.role !== 'estaca') return;
     if (conferenceSessionSyncedRef.current === candidate.id) return;
+    try {
+      if (
+        typeof window !== 'undefined' &&
+        sessionStorage.getItem(CF_SESSION_SYNCED_KEY) === candidate.id
+      ) {
+        conferenceSessionSyncedRef.current = candidate.id;
+        return;
+      }
+    } catch {
+      // Prossegue com memoização apenas em memória se sessionStorage estiver indisponível
+    }
     conferenceSessionSyncedRef.current = candidate.id;
-    void import('@/lib/services/conference-confirmation-forms').then((m) =>
-      m.ensureConferenceAdminSession(candidate)
-    );
+    void import('@/lib/services/conference-confirmation-forms')
+      .then((m) => m.ensureConferenceAdminSession(candidate))
+      .then((ok) => {
+        if (ok) {
+          try {
+            if (typeof window !== 'undefined') {
+              sessionStorage.setItem(CF_SESSION_SYNCED_KEY, candidate.id);
+            }
+          } catch {
+            // Ignora falha de escrita em sessionStorage
+          }
+        } else {
+          conferenceSessionSyncedRef.current = null;
+        }
+      })
+      .catch(() => {
+        conferenceSessionSyncedRef.current = null;
+      });
   }, []);
 
   const retrySession = useCallback(() => {
@@ -129,7 +167,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           if (res.status === 401 || res.status === 403) {
             if (!cancelled) {
-              conferenceSessionSyncedRef.current = null;
+              clearConferenceSessionSyncFlag();
               setSessionError(null);
               localStorage.removeItem('auth_user');
               sessionStorage.removeItem('auth_user');
@@ -149,7 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(storedUser);
           const account = parsed?.username ? db.getUserAccountByUsername(parsed.username) : undefined;
           if (account && account.status === 'inactive') {
-            conferenceSessionSyncedRef.current = null;
+            clearConferenceSessionSyncFlag();
             localStorage.removeItem('auth_user');
             sessionStorage.removeItem('auth_user');
             if (!cancelled) setUser(null);
@@ -224,7 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    conferenceSessionSyncedRef.current = null;
+    clearConferenceSessionSyncFlag();
     setUser(null);
     setMemoryStakeUser(null);
     if (typeof window !== 'undefined') {
@@ -277,7 +315,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           syncConferenceSessionOnce(sessionUser);
         }
       } else {
-        conferenceSessionSyncedRef.current = null;
+        clearConferenceSessionSyncFlag();
         localStorage.removeItem('auth_user');
         sessionStorage.removeItem('auth_user');
         void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
