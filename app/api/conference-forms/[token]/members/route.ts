@@ -8,13 +8,15 @@ import {
 } from '@/lib/server/conference-forms-store';
 import { getEffectiveConferenceFormStatus } from '@/lib/services/conference-confirmation-forms';
 
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
   if (!token || token.length > 128) {
-    return NextResponse.json({ members: [] }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ members: [] }, { status: 400, headers: NO_STORE_HEADERS });
   }
 
   const ip = getClientIp(request);
@@ -24,7 +26,7 @@ export async function GET(
       { error: 'Muitas consultas em sequência. Aguarde alguns segundos.' },
       {
         status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSec) },
+        headers: { ...NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
       }
     );
   }
@@ -32,12 +34,12 @@ export async function GET(
   try {
     const form = await getServerFormByToken(token);
     if (!form) {
-      return NextResponse.json({ error: 'Formulário não encontrado.' }, { status: 404 });
+      return NextResponse.json({ error: 'Formulário não encontrado.' }, { status: 404, headers: NO_STORE_HEADERS });
     }
     if (getEffectiveConferenceFormStatus(form) !== 'open') {
       return NextResponse.json(
         { error: 'Este formulário está encerrado ou expirado.' },
-        { status: 403 }
+        { status: 403, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -47,17 +49,17 @@ export async function GET(
     if (!unit.trim() || q.trim().length < 3) {
       return NextResponse.json(
         { members: [] },
-        { headers: { 'Cache-Control': 'no-store' } }
+        { headers: NO_STORE_HEADERS }
       );
     }
 
     const members = searchServerFormDirectory(form, unit, q, 6);
     return NextResponse.json(
       { members },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
     logServerError('conference-forms.public-members-search', err);
-    return NextResponse.json({ members: [] }, { status: 500 });
+    return NextResponse.json({ members: [] }, { status: 500, headers: NO_STORE_HEADERS });
   }
 }

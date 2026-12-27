@@ -12,7 +12,7 @@ export default function AppError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error(error);
+    console.error('[Contagem+] Erro de renderização', error?.digest || 'sem-digest');
   }, [error]);
 
   return (

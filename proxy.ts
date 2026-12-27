@@ -2,6 +2,9 @@ import { createServerClient } from '@supabase/ssr';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabasePublicConfig, isSupabaseBackendEnabled } from '@/lib/supabase/config';
 
+const PRIVATE_NO_STORE = 'private, no-store';
+const NO_INDEX_HEADER = 'noindex, nofollow, noarchive';
+
 const PUBLIC_API_PREFIXES = [
   '/api/auth/login',
   '/api/auth/logout',
@@ -76,14 +79,22 @@ export async function proxy(request: NextRequest) {
 
   if (!user && isProtectedAppRoute(pathname)) {
     const loginUrl = new URL('/login', request.url);
-    return NextResponse.redirect(loginUrl);
+    const redirectRes = NextResponse.redirect(loginUrl);
+    redirectRes.headers.set('Cache-Control', PRIVATE_NO_STORE);
+    redirectRes.headers.set('X-Robots-Tag', NO_INDEX_HEADER);
+    return redirectRes;
   }
 
   if (!user && pathname.startsWith('/api/') && !isPublicApiRoute(request, pathname)) {
     return NextResponse.json(
       { error: 'Autenticação necessária.' },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      { status: 401, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': NO_INDEX_HEADER } }
     );
+  }
+
+  if (isProtectedAppRoute(pathname)) {
+    response.headers.set('Cache-Control', PRIVATE_NO_STORE);
+    response.headers.set('X-Robots-Tag', NO_INDEX_HEADER);
   }
 
   return response;

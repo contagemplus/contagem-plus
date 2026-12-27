@@ -90,6 +90,18 @@ const nextConfig: NextConfig = {
             key: 'Content-Security-Policy',
             value: CONTENT_SECURITY_POLICY,
           },
+          {
+            key: 'X-Robots-Tag',
+            value: 'noindex, nofollow, noarchive',
+          },
+          ...(!IS_DEV
+            ? [
+                {
+                  key: 'Strict-Transport-Security',
+                  value: 'max-age=31536000; includeSubDomains',
+                },
+              ]
+            : []),
         ],
       },
       {
