@@ -37,6 +37,11 @@ const CONTENT_SECURITY_POLICY = [
   "object-src 'none'",
 ].join('; ');
 
+const EXTRA_DEV_ORIGINS = (process.env.NEXT_DEV_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   compress: true,
@@ -53,12 +58,9 @@ const nextConfig: NextConfig = {
     position: 'top-right',
   },
   allowedDevOrigins: [
-    '192.168.15.11',
-    '192.168.35.180',
-    '192.168.35.183',
-    '192.168.35.223',
     'localhost',
     '127.0.0.1',
+    ...EXTRA_DEV_ORIGINS,
   ],
   output: 'standalone',
   async headers() {
