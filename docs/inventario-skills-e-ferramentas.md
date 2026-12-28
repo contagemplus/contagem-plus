@@ -129,3 +129,21 @@ Mecanismo nativo utilizado: diretório de descoberta do workspace `.agents/skill
 - **GitHub:** plugin oficial `antigravity-plugins-official/plugin/github` (`gh`) autorizado e conectado em `22/12/2026` via OAuth2 (conta `contagemplus`), sem tokens em chat, código ou repositório.
 - **Supabase e Vercel:** permanecem **desativados e não autenticados** até autorização explícita por serviço, identidade e projeto (começando em modo somente leitura em ambiente de testes/staging).
 - **Produção (`04.01`–`04.05`):** conectores de produção nunca são ativados nem acessíveis à IA; credenciais e dados reais ficam exclusivamente sob custódia do operador autorizado fora do workspace.
+
+---
+
+## 7. Revisão da Etapa 03.11 (`2026-12-27`) — Estado Real Verificado
+
+Esta seção atualiza o inventário conforme a auditoria real executada em [`auditoria-agentes-ia-03.11.md`](./auditoria-agentes-ia-03.11.md):
+
+- **Workspace `.agents/`:** **`65` skills** em `.agents/skills/` (nenhum padrão malicioso ou de exfiltração encontrado) e **`3` regras permanentes** em `.agents/rules/` (`design-system-md3.md`, `governanca-e-execucao-contagem-plus.md`, `layout-containers.md`).
+- **Scanners/ferramentas locais fora do Git (`%LOCALAPPDATA%\contagem-tools\`):**
+  - `Gitleaks 8.30.1` (SHA-256 verificado)
+  - `Opengrep 2.1.0` (SHA-256 verificado)
+  - `OWASP ZAP 2.17.1` + `OpenJDK JRE 21.0.13.1+2` (SHA-256 verificado)
+  - `Grafana k6 v2.4.0` (instalado em `03.08`, SHA-256 verificado)
+- **Integrações oficiais efetivamente conectadas (somente Free-Tier `$0`, zero produção):**
+  1. **GitHub (`gh` CLI via plugin oficial):** OAuth2 conectado como `contagemplus`; acesso efetivo a `1` repositório (`contagemplus/contagem-plus`, `PUBLIC`); escopos `repo, read:org, gist, workflow`.
+  2. **Supabase MCP (`supabase_mcp`):** conectado à org `idhgrqzewaonvdyjewrw`; acesso efetivo a **`1` único projeto** (`contagem-plus-staging`, `ernnndqpnhwprorqiprs`, `sa-east-1`, `non_synthetic_users = 0`); **zero** projetos de produção.
+  3. **Vercel MCP (`vercel-plugin_vercel`):** conectado à equipe Hobby `team_6fWdb6Ok0kPrsIdyQ2OvEYlg` (`Contagem Plus`); acesso efetivo a **`1` único projeto** (`contagem-plus`, `prj_wWeLcGvH2T1oALTuT3UpftNtNZeW`, Preview protegido por `ssoProtection`, produção bloqueada **15× `CANCELED`**).
+- **Revogação/isolamento pré-`04.01`:** obrigatório antes de qualquer criação ou importação de produção conforme Seção 7 de [`auditoria-agentes-ia-03.11.md`](./auditoria-agentes-ia-03.11.md).

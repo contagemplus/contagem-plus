@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
@@ -76,6 +77,10 @@ describe('03.07 — PWA, design e validação mobile após integração', () => 
   });
 
   it('2. POST /api/notifications/push/subscribe aceita renovação sem scope derivando role da sessão e bloqueia forjados', async () => {
+    const prevDataDir = process.env.CONFERENCE_FORMS_DATA_DIR;
+    const isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-0307-'));
+    process.env.CONFERENCE_FORMS_DATA_DIR = isolatedDir;
+
     const unitCookie = createLocalSessionToken({
       userId: 'usr-unit-0307',
       username: 'lider_0307',
@@ -177,6 +182,12 @@ describe('03.07 — PWA, design e validação mobile após integração', () => 
           }
         )
       );
+      if (prevDataDir === undefined) {
+        delete process.env.CONFERENCE_FORMS_DATA_DIR;
+      } else {
+        process.env.CONFERENCE_FORMS_DATA_DIR = prevDataDir;
+      }
+      fs.rmSync(isolatedDir, { recursive: true, force: true });
     }
   });
 
