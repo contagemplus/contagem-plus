@@ -9,6 +9,7 @@ import {
   SACRAMENTAL_WELCOME_TEMPLATES_KEY,
 } from '../storage/keys';
 import { CORRUPTED_ATAS_BACKUP_KEY } from '../storage/validation';
+import { emitStorageMutation, setMutationBusSuspended } from '../storage/mutation-bus';
 
 const STORAGE_KEY = SACRAMENTAL_MINUTES_KEY;
 const DEMO_SEED_FLAG_PREFIX = SACRAMENTAL_DEMO_SEED_PREFIX;
@@ -190,6 +191,7 @@ export const SacramentalMinutesService = {
       cachedMinutesRaw = serialized;
       cachedMinutesList = atas;
       emitSacramentalMinutesUpdated();
+      emitStorageMutation({ type: 'save_sacramental_minute', record: { ...savedRecord } });
     } catch (e) {
       if (!(e instanceof Error) || !e.message.startsWith('CONCURRENCY_CONFLICT')) {
         dispatchStorageError(e, 'Falha ao salvar ata sacramental no armazenamento local.');
@@ -210,10 +212,42 @@ export const SacramentalMinutesService = {
       cachedMinutesRaw = serialized;
       cachedMinutesList = filtered;
       emitSacramentalMinutesUpdated();
+      emitStorageMutation({ type: 'delete_sacramental_minute', id });
     } catch (e) {
       dispatchStorageError(e, 'Falha ao excluir ata sacramental do armazenamento local.');
       console.error(e);
       throw e;
+    }
+  },
+
+  replaceWithRemoteMinutes: (minutes: SacramentalMeetingRecord[]) => {
+    if (typeof window === 'undefined') return;
+    setMutationBusSuspended(true);
+    try {
+      const serialized = JSON.stringify(minutes);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      cachedMinutesRaw = serialized;
+      cachedMinutesList = minutes;
+      emitSacramentalMinutesUpdated();
+    } catch {
+      // Ignora erro de quota ao cachear atas remotas
+    } finally {
+      setMutationBusSuspended(false);
+    }
+  },
+
+  clearRemoteMinutes: () => {
+    if (typeof window === 'undefined') return;
+    setMutationBusSuspended(true);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      cachedMinutesRaw = null;
+      cachedMinutesList = [];
+      emitSacramentalMinutesUpdated();
+    } catch {
+      // Ignora erro ao limpar atas remotas no logout
+    } finally {
+      setMutationBusSuspended(false);
     }
   },
 
@@ -696,10 +730,35 @@ export const WelcomeMemberTemplatesService = {
       }
       allTemplates[templates.unitId] = templates;
       localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(allTemplates));
+      emitStorageMutation({ type: 'save_welcome_templates', templates: { ...templates } });
     } catch (e) {
       dispatchStorageError(e, 'Falha ao salvar modelos de boas-vindas no armazenamento local.');
       console.error(e);
       throw e;
+    }
+  },
+
+  replaceWithRemoteTemplates: (templatesByUnit: Record<string, import('../types').WelcomeMemberTemplates>) => {
+    if (typeof window === 'undefined') return;
+    setMutationBusSuspended(true);
+    try {
+      localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(templatesByUnit));
+    } catch {
+      // Ignora erro de quota ao cachear templates remotos
+    } finally {
+      setMutationBusSuspended(false);
+    }
+  },
+
+  clearRemoteTemplates: () => {
+    if (typeof window === 'undefined') return;
+    setMutationBusSuspended(true);
+    try {
+      localStorage.removeItem(TEMPLATES_STORAGE_KEY);
+    } catch {
+      // Ignora erro ao limpar templates remotos no logout
+    } finally {
+      setMutationBusSuspended(false);
     }
   }
 };

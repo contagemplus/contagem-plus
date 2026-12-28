@@ -61,6 +61,7 @@ import { DB_KEY, readStorageItem, removeStorageItem, writeStorageItem } from './
 import { migrateDbData } from './storage/migrations';
 import { hydrateUnitProfileLeadership, prepareUnitProfileForSave } from './storage/profile-sync';
 import { CORRUPTED_DB_BACKUP_KEY, validateDbDataSnapshot } from './storage/validation';
+import { emitStorageMutation, setMutationBusSuspended } from './storage/mutation-bus';
 
 export { DB_KEY };
 
@@ -235,41 +236,51 @@ class LocalStorageDB {
   }
 
   public replaceWithRemoteSnapshot(snapshot: DbData): void {
-    const taggedSnapshot: DbData = {
-      ...snapshot,
-      _remoteBackend: 'supabase',
-      _version: (snapshot._version ?? 0) + 1,
-    };
-    this.invalidateIndexes();
-    this.memoryData = taggedSnapshot;
-    this.isBrowserCached = true;
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(DB_KEY, JSON.stringify(taggedSnapshot));
-      } catch (e) {
-        console.error('Falha ao cachear snapshot remoto no localStorage:', e);
-        if (typeof window.dispatchEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('contagem_storage_error', {
-            detail: { error: e, message: 'Não foi possível salvar cache local da sessão (armazenamento cheio).' },
-          }));
+    setMutationBusSuspended(true);
+    try {
+      const taggedSnapshot: DbData = {
+        ...snapshot,
+        _remoteBackend: 'supabase',
+        _version: (snapshot._version ?? 0) + 1,
+      };
+      this.invalidateIndexes();
+      this.memoryData = taggedSnapshot;
+      this.isBrowserCached = true;
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(DB_KEY, JSON.stringify(taggedSnapshot));
+        } catch (e) {
+          console.error('Falha ao cachear snapshot remoto no localStorage:', e);
+          if (typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('contagem_storage_error', {
+              detail: { error: e, message: 'Não foi possível salvar cache local da sessão (armazenamento cheio).' },
+            }));
+          }
         }
       }
+      this.notifyListeners();
+    } finally {
+      setMutationBusSuspended(false);
     }
-    this.notifyListeners();
   }
 
   public clearRemoteSnapshot(): void {
-    this.invalidateIndexes();
-    this.memoryData = null;
-    this.isBrowserCached = false;
-    if (typeof window !== 'undefined') {
-      try {
-        removeStorageItem(DB_KEY);
-      } catch {
-        // Ignora erro ao remover cache local durante logout
+    setMutationBusSuspended(true);
+    try {
+      this.invalidateIndexes();
+      this.memoryData = null;
+      this.isBrowserCached = false;
+      if (typeof window !== 'undefined') {
+        try {
+          removeStorageItem(DB_KEY);
+        } catch {
+          // Ignora erro ao remover cache local durante logout
+        }
       }
+      this.notifyListeners();
+    } finally {
+      setMutationBusSuspended(false);
     }
-    this.notifyListeners();
   }
 
   private notifyListeners(): void {
@@ -534,6 +545,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakes[index] = { ...stake };
     else d.stakes.push({ ...stake });
     this.data = d;
+    emitStorageMutation({ type: 'save_stake', stake: { ...stake } });
   }
 
   // Stake Organizations (SUMO)
@@ -553,6 +565,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakeOrganizations[index] = { ...org };
     else d.stakeOrganizations.push({ ...org });
     this.data = d;
+    emitStorageMutation({ type: 'save_stake_organization', org: { ...org } });
   }
 
   // Stake Callings (SUMO)
@@ -572,6 +585,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakeCallings[index] = { ...calling };
     else d.stakeCallings.push({ ...calling });
     this.data = d;
+    emitStorageMutation({ type: 'save_stake_calling', calling: { ...calling } });
   }
 
   // Stake Assignments (SUMO)
@@ -591,6 +605,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakeAssignments[index] = { ...assignment };
     else d.stakeAssignments.push({ ...assignment });
     this.data = d;
+    emitStorageMutation({ type: 'save_stake_assignment', assignment: { ...assignment } });
   }
 
   
@@ -630,6 +645,7 @@ class LocalStorageDB {
     if (index >= 0) d.missionaryCoordinationMeetings[index] = { ...item };
     else d.missionaryCoordinationMeetings.push({ ...item });
     this.data = d;
+    emitStorageMutation({ type: 'save_missionary_meeting', item: { ...item } });
   }
 
   deleteMissionaryCoordinationMeeting(id: string): void {
@@ -637,6 +653,7 @@ class LocalStorageDB {
     if (!d.missionaryCoordinationMeetings) return;
     d.missionaryCoordinationMeetings = d.missionaryCoordinationMeetings.filter(m => m.id !== id);
     this.data = d;
+    emitStorageMutation({ type: 'delete_missionary_meeting', id });
   }
 
   // Missionary Actions (Designações Perpétuas da Coordenação Missionária)
@@ -658,6 +675,7 @@ class LocalStorageDB {
     if (index >= 0) d.missionaryActions[index] = { ...item };
     else d.missionaryActions.push({ ...item });
     this.data = d;
+    emitStorageMutation({ type: 'save_missionary_action', item: { ...item } });
   }
 
   deleteMissionaryAction(id: string): void {
@@ -665,6 +683,7 @@ class LocalStorageDB {
     if (!d.missionaryActions) return;
     d.missionaryActions = d.missionaryActions.filter(a => a.id !== id);
     this.data = d;
+    emitStorageMutation({ type: 'delete_missionary_action', id });
   }
 
   getMissionaryCoordinationStatuses(stakeId?: string, year?: number, month?: number): MissionaryCoordinationStatus[] {
@@ -690,6 +709,7 @@ class LocalStorageDB {
     if (index >= 0) d.missionaryCoordinationStatuses[index] = { ...item };
     else d.missionaryCoordinationStatuses.push({ ...item });
     this.data = d;
+    emitStorageMutation({ type: 'save_missionary_status', item: { ...item } });
   }
 
 // Stake Council Meetings (SUMO)
@@ -709,6 +729,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakeCouncilMeetings[index] = { ...meeting };
     else d.stakeCouncilMeetings.push({ ...meeting });
     this.data = d;
+    emitStorageMutation({ type: 'save_stake_council_meeting', meeting: { ...meeting } });
   }
 
   deleteStakeCouncilMeeting(id: string): void {
@@ -716,6 +737,7 @@ class LocalStorageDB {
     if (!d.stakeCouncilMeetings) return;
     d.stakeCouncilMeetings = d.stakeCouncilMeetings.filter(m => m.id !== id);
     this.data = d;
+    emitStorageMutation({ type: 'delete_stake_council_meeting', id });
   }
 
   getStakeCouncilRegularSchedule(stakeId: string): StakeCouncilRegularSchedule | undefined {
@@ -729,6 +751,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakeCouncilSchedules[index] = { ...schedule };
     else d.stakeCouncilSchedules.push({ ...schedule });
     this.data = d;
+    emitStorageMutation({ type: 'save_stake_council_schedule', schedule: { ...schedule } });
   }
 
 
@@ -749,6 +772,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakeSpeakingPrograms[index] = { ...program };
     else d.stakeSpeakingPrograms.push({ ...program });
     this.data = d;
+    emitStorageMutation({ type: 'save_stake_speaking_program', program: { ...program } });
   }
 
   getStakeSpeakingAssignments(programId?: string): StakeSpeakingAssignment[] {
@@ -763,6 +787,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakeSpeakingAssignments[index] = { ...assignment };
     else d.stakeSpeakingAssignments.push({ ...assignment });
     this.data = d;
+    emitStorageMutation({ type: 'save_stake_speaking_assignment', assignment: { ...assignment } });
   }
 
   deleteStakeSpeakingAssignmentsForProgram(programId: string): void {
@@ -770,6 +795,7 @@ class LocalStorageDB {
     if (!d.stakeSpeakingAssignments) return;
     d.stakeSpeakingAssignments = d.stakeSpeakingAssignments.filter(item => item.programId !== programId);
     this.data = d;
+    emitStorageMutation({ type: 'delete_stake_speaking_assignments_for_program', programId });
   }
 
   // Unit Profiles
@@ -801,6 +827,7 @@ class LocalStorageDB {
       d.unitProfiles.push(cleanProfile);
     }
     this.data = d;
+    emitStorageMutation({ type: 'save_unit_profile', profile: { ...cleanProfile } });
 
     // Sincronização bidirecional com a lista de chamados, telefone dos membros e contas vinculadas
     if (cleanProfile.leadership) {
@@ -851,6 +878,9 @@ class LocalStorageDB {
         latestData.unitCallings = latestData.unitCallings.filter(c => c.unitId !== cleanProfile.unitId);
         latestData.unitCallings.push(...updatedCallings);
         this.data = latestData;
+        for (const c of updatedCallings) {
+          emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'unit' });
+        }
       }
     }
   }
@@ -889,6 +919,7 @@ class LocalStorageDB {
       d.units.push(unit);
     }
     this.data = d;
+    emitStorageMutation({ type: 'save_unit', unit: { ...unit } });
   }
 
   /** Persiste Unit e UnitProfile juntos; valida tudo antes de escrever no armazenamento. */
@@ -909,6 +940,8 @@ class LocalStorageDB {
     if (profileIndex >= 0) d.unitProfiles[profileIndex] = cleanProfile;
     else d.unitProfiles.push(cleanProfile);
     this.data = d;
+    emitStorageMutation({ type: 'save_unit', unit: { ...unit } });
+    emitStorageMutation({ type: 'save_unit_profile', profile: { ...cleanProfile } });
   }
 
   // Unit Callings (Chamados da Unidade)
@@ -1000,6 +1033,7 @@ class LocalStorageDB {
 
     // Sincroniza chamados com o perfil da liderança da unidade
     for (const c of normalizedCallings) {
+      emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'unit' });
       this.syncCallingWithProfile(c);
     }
   }
@@ -1022,6 +1056,7 @@ class LocalStorageDB {
       d.unitCallings.push(updatedCalling);
     }
     this.data = d;
+    emitStorageMutation({ type: 'save_unit_calling', calling: { ...updatedCalling }, scope: 'unit' });
     this.syncCallingWithProfile(updatedCalling);
   }
 
@@ -1032,6 +1067,7 @@ class LocalStorageDB {
     if (index >= 0) {
       const removed = d.unitCallings.splice(index, 1)[0];
       this.data = d;
+      emitStorageMutation({ type: 'delete_unit_calling', id });
       if (removed) {
         this.syncCallingWithProfile({ ...removed, memberId: undefined, memberName: undefined });
       }
@@ -1072,6 +1108,9 @@ class LocalStorageDB {
     d.stakeLeadershipCallings = d.stakeLeadershipCallings.filter(c => c.unitId && c.unitId !== stakeId);
     d.stakeLeadershipCallings.push(...normalized);
     this.data = d;
+    for (const c of normalized) {
+      emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'stake' });
+    }
   }
 
   saveStakeLeadershipCalling(calling: UnitCalling): void {
@@ -1092,6 +1131,7 @@ class LocalStorageDB {
       d.stakeLeadershipCallings.push(updated);
     }
     this.data = d;
+    emitStorageMutation({ type: 'save_unit_calling', calling: { ...updated }, scope: 'stake' });
   }
 
   deleteStakeLeadershipCalling(id: string): void {
@@ -1101,6 +1141,7 @@ class LocalStorageDB {
     if (index >= 0) {
       d.stakeLeadershipCallings.splice(index, 1);
       this.data = d;
+      emitStorageMutation({ type: 'delete_unit_calling', id });
     }
   }
 
@@ -1192,6 +1233,7 @@ class LocalStorageDB {
       d.groups.push({ ...group });
     }
     this.data = d;
+    emitStorageMutation({ type: 'save_group', group: { ...group } });
   }
 
   createOrReactivateGroup(
@@ -1409,6 +1451,9 @@ class LocalStorageDB {
     validateMemberGroupAssignment(d.groups, sanitized, existingMember);
 
     // Se houve mudança de unidade (transferência individual ou direta do membro)
+    const modifiedFamiliesOnTransfer: UnitFamily[] = [];
+    const deletedFamilyIdsOnTransfer: Array<{ id: string; unitId: string }> = [];
+    const modifiedCallingsOnTransfer: UnitCalling[] = [];
     if (existingMember && existingMember.unitId !== sanitized.unitId && !options?.skipFamilyCleanup) {
       const fromUnitId = existingMember.unitId;
       const now = new Date().toISOString();
@@ -1428,6 +1473,11 @@ class LocalStorageDB {
               }
             }
             fam.updatedAt = now;
+            if (fam.members.length === 0) {
+              deletedFamilyIdsOnTransfer.push({ id: fam.id, unitId: fam.unitId });
+            } else {
+              modifiedFamiliesOnTransfer.push({ ...fam, members: fam.members.map(m => ({ ...m })) });
+            }
           }
         }
         // Remove famílias que ficaram com 0 integrantes após transferência individual
@@ -1441,6 +1491,7 @@ class LocalStorageDB {
             c.memberId = undefined;
             c.memberName = undefined;
             c.dateAssigned = undefined;
+            modifiedCallingsOnTransfer.push({ ...c });
           }
         }
       }
@@ -1490,6 +1541,21 @@ class LocalStorageDB {
     }
 
     this.data = d;
+    emitStorageMutation({
+      type: 'save_member',
+      member: { ...sanitized },
+      isNew: !existingMember,
+      previousUnitId: existingMember?.unitId,
+    });
+    for (const fam of modifiedFamiliesOnTransfer) {
+      emitStorageMutation({ type: 'save_family', family: fam });
+    }
+    for (const removed of deletedFamilyIdsOnTransfer) {
+      emitStorageMutation({ type: 'delete_family', id: removed.id, unitId: removed.unitId });
+    }
+    for (const calling of modifiedCallingsOnTransfer) {
+      emitStorageMutation({ type: 'save_unit_calling', calling, scope: 'unit' });
+    }
   }
 
   saveMemberForUnit(member: Member, unitId: string): void {
@@ -1555,6 +1621,8 @@ class LocalStorageDB {
     });
 
     // Desvincula membros desta família de qualquer outra família (em qualquer unidade)
+    const modifiedOtherFamilies: UnitFamily[] = [];
+    const deletedOtherFamilies: Array<{ id: string; unitId: string }> = [];
     const newMemberIds = new Set(cleanFamily.members.map(m => m.memberId));
     for (const otherFam of d.families) {
       if (otherFam.id !== cleanFamily.id) {
@@ -1570,6 +1638,11 @@ class LocalStorageDB {
             }
           }
           otherFam.updatedAt = now;
+          if (otherFam.members.length === 0) {
+            deletedOtherFamilies.push({ id: otherFam.id, unitId: otherFam.unitId });
+          } else {
+            modifiedOtherFamilies.push({ ...otherFam, members: otherFam.members.map(m => ({ ...m })) });
+          }
         }
       }
     }
@@ -1596,13 +1669,29 @@ class LocalStorageDB {
     }
 
     this.persist();
+    for (const fam of modifiedOtherFamilies) {
+      emitStorageMutation({ type: 'save_family', family: fam });
+    }
+    for (const removed of deletedOtherFamilies) {
+      emitStorageMutation({ type: 'delete_family', id: removed.id, unitId: removed.unitId });
+    }
+    if (cleanFamily.members.length > 0) {
+      emitStorageMutation({
+        type: 'save_family',
+        family: { ...cleanFamily, members: cleanFamily.members.map(m => ({ ...m })) },
+      });
+    } else {
+      emitStorageMutation({ type: 'delete_family', id: cleanFamily.id, unitId: cleanFamily.unitId });
+    }
   }
 
   deleteFamily(id: string): void {
     const d = this.data;
     if (!d.families) return;
+    const removed = d.families.find(f => f.id === id);
     d.families = d.families.filter(f => f.id !== id);
     this.persist();
+    emitStorageMutation({ type: 'delete_family', id, unitId: removed?.unitId });
   }
 
   // Reorganizações de Unidade
@@ -1747,17 +1836,20 @@ class LocalStorageDB {
       : -1;
 
     let targetSessionId = session.id;
+    let savedSession: AttendanceSession;
 
     if (existingIndex >= 0) {
       // Existing session for this unit + date -> update in place
       targetSessionId = dState.sessions[existingIndex].id;
-      dState.sessions[existingIndex] = {
+      savedSession = {
         ...session,
         id: targetSessionId,
         createdAt: dState.sessions[existingIndex].createdAt || session.createdAt,
         updatedAt: new Date().toISOString()
       };
+      dState.sessions[existingIndex] = savedSession;
     } else {
+      savedSession = session;
       const sIndex = dState.sessions.findIndex(s => s.id === session.id);
       if (sIndex >= 0) {
         dState.sessions[sIndex] = session;
@@ -1778,6 +1870,11 @@ class LocalStorageDB {
     dState.records.push(...mappedRecords);
 
     this.data = dState;
+    emitStorageMutation({
+      type: 'save_session',
+      session: { ...savedSession },
+      records: mappedRecords.map(r => ({ ...r })),
+    });
   }
 
   saveSessionForUnit(
@@ -1806,9 +1903,17 @@ class LocalStorageDB {
 
   deleteSession(id: string): void {
     const dState = this.data;
+    const removed = dState.sessions.find(s => s.id === id);
     dState.sessions = dState.sessions.filter(s => s.id !== id);
     dState.records = dState.records.filter(r => r.sessionId !== id);
     this.data = dState;
+    emitStorageMutation({
+      type: 'delete_session',
+      id,
+      unitId: removed?.unitId,
+      sessionDate: removed?.sessionDate,
+      groupId: removed?.groupId,
+    });
   }
 
   deleteSessionForUnit(id: string, unitId: string): void {
@@ -1911,6 +2016,7 @@ class LocalStorageDB {
     if (index >= 0) this.data.stakeConferences[index] = conference;
     else this.data.stakeConferences.push(conference);
     this.persist();
+    emitStorageMutation({ type: 'save_stake_conference', conference: { ...conference } });
   }
 
 
@@ -1936,6 +2042,7 @@ class LocalStorageDB {
     if (index >= 0) this.data.stakeConferenceSessions[index] = session;
     else this.data.stakeConferenceSessions.push(session);
     this.persist();
+    emitStorageMutation({ type: 'save_stake_conference_session', session: { ...session } });
   }
 
   getStakeConferenceSessionSpeakers(sessionId?: string): StakeConferenceSessionSpeaker[] {
@@ -1961,6 +2068,7 @@ class LocalStorageDB {
     if (index >= 0) this.data.conferenceAssignments[index] = assignment;
     else this.data.conferenceAssignments.push(assignment);
     this.persist();
+    emitStorageMutation({ type: 'save_conference_assignment', assignment: { ...assignment } });
   }
 
   getConferenceAttendances(conferenceId: string): ConferenceAttendance[] {
@@ -1973,6 +2081,7 @@ class LocalStorageDB {
     if (index >= 0) this.data.conferenceAttendances[index] = attendance;
     else this.data.conferenceAttendances.push(attendance);
     this.persist();
+    emitStorageMutation({ type: 'save_conference_attendance', attendance: { ...attendance } });
   }
 
 
@@ -1993,6 +2102,7 @@ class LocalStorageDB {
     this.data.conferenceConfirmationForms = (this.data.conferenceConfirmationForms || []).filter(f => f.conferenceId !== id);
     this.data.conferenceConfirmationResponses = (this.data.conferenceConfirmationResponses || []).filter(r => r.conferenceId !== id);
     this.persist();
+    emitStorageMutation({ type: 'delete_stake_conference', id });
   }
 
   // Formulários de Confirmação de Presença em Conferência
@@ -2056,11 +2166,13 @@ class LocalStorageDB {
     this.data.stakeConferenceSessions = (this.data.stakeConferenceSessions || []).filter(s => s.id !== sessionId);
     this.data.stakeConferenceSessionSpeakers = (this.data.stakeConferenceSessionSpeakers || []).filter(s => s.sessionId !== sessionId);
     this.persist();
+    emitStorageMutation({ type: 'delete_stake_conference_session', sessionId });
   }
 
   deleteConferenceAssignment(assignmentId: string): void {
     this.data.conferenceAssignments = (this.data.conferenceAssignments || []).filter(a => a.id !== assignmentId);
     this.persist();
+    emitStorageMutation({ type: 'delete_conference_assignment', assignmentId });
   }
 
   deleteStakeConferenceTransmission(id: string): void {
@@ -2192,6 +2304,7 @@ class LocalStorageDB {
     if (index >= 0) d.stakeSumoProfiles[index] = profile;
     else d.stakeSumoProfiles.push(profile);
     this.persist();
+    emitStorageMutation({ type: 'save_stake_sumo_profile', profile: { ...profile } });
   }
 
   // Permissões e Liberações de Frequência Retroativa
@@ -2337,23 +2450,27 @@ class LocalStorageDB {
   saveUnitConference(conference: UnitConference): void {
     const d = this.data;
     if (!d.unitConferences) d.unitConferences = [];
+    const now = new Date().toISOString();
+    const saved: UnitConference = {
+      ...conference,
+      createdAt: conference.createdAt || now,
+      updatedAt: now,
+    };
     const index = d.unitConferences.findIndex(c => c.id === conference.id);
     if (index >= 0) {
-      d.unitConferences[index] = { ...conference, updatedAt: new Date().toISOString() };
+      d.unitConferences[index] = saved;
     } else {
-      d.unitConferences.push({
-        ...conference,
-        createdAt: conference.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
+      d.unitConferences.push(saved);
     }
     this.persist();
+    emitStorageMutation({ type: 'save_unit_conference', conference: { ...saved } });
   }
 
   deleteUnitConference(id: string): void {
     if (!this.data.unitConferences) return;
     this.data.unitConferences = this.data.unitConferences.filter(c => c.id !== id);
     this.persist();
+    emitStorageMutation({ type: 'delete_unit_conference', id });
   }
 
   // --- Configurações de Indicadores e Sistema da Estaca ---
@@ -2375,6 +2492,7 @@ class LocalStorageDB {
       d.stakeIndicatorSettings.push(updated);
     }
     this.persist();
+    emitStorageMutation({ type: 'save_stake_indicator_settings', settings: { ...updated } });
   }
 
 }
