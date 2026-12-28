@@ -286,6 +286,7 @@ async function checkHttpEndpoints() {
 async function run() {
   const browserPath = findBrowserPath();
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-audit-0307-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-audit-0307-data-'));
 
   const nextBin = path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next');
   const server = spawn(
@@ -293,7 +294,12 @@ async function run() {
     [nextBin, 'start', '-H', '127.0.0.1', '-p', String(APP_PORT)],
     {
       stdio: 'ignore',
-      env: { ...process.env, NODE_ENV: 'production' },
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        CONFERENCE_FORMS_DATA_DIR: dataDir,
+        PUSH_SUBSCRIPTIONS_DATA_DIR: dataDir,
+      },
     }
   );
 
@@ -588,6 +594,7 @@ async function run() {
     killProcessTree(server);
     try {
       fs.rmSync(userDataDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
     } catch {
       // ignore
     }
