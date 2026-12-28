@@ -39,6 +39,16 @@ export interface UpsertPushSubscriptionInput {
 const DEFAULT_STORE_PATH = path.join(process.cwd(), '.data', 'push-subscriptions.json');
 const FALLBACK_TMP_STORE_PATH = path.join(os.tmpdir(), 'contagem-plus', 'push-subscriptions.json');
 
+export function getDefaultPushStorePath(): string {
+  const customDir =
+    process.env.PUSH_SUBSCRIPTIONS_DATA_DIR?.trim() ||
+    process.env.CONFERENCE_FORMS_DATA_DIR?.trim();
+  if (customDir) {
+    return path.join(customDir, 'push-subscriptions.json');
+  }
+  return DEFAULT_STORE_PATH;
+}
+
 function isReadOnlyFsError(error: unknown): boolean {
   if (!error || typeof error !== 'object' || !('code' in error)) return false;
   const code = (error as { code?: unknown }).code;
@@ -279,7 +289,7 @@ export function isWebPushServerConfigured(): boolean {
 
 export function listPushSubscriptions(
   filter?: { scope?: 'unidade' | 'estaca'; userId?: string; unitId?: string; stakeId?: string },
-  filePath: string = DEFAULT_STORE_PATH
+  filePath: string = getDefaultPushStorePath()
 ): StoredPushSubscription[] {
   const items = readAllSubscriptions(filePath);
   if (!filter) return items;
@@ -295,7 +305,7 @@ export function listPushSubscriptions(
 
 export function upsertPushSubscription(
   input: UpsertPushSubscriptionInput,
-  filePath: string = DEFAULT_STORE_PATH
+  filePath: string = getDefaultPushStorePath()
 ): StoredPushSubscription {
   const items = readAllSubscriptions(filePath);
   const nowIso = new Date().toISOString();
@@ -330,7 +340,7 @@ export function upsertPushSubscription(
 
 export function removePushSubscription(
   endpoint: string,
-  filePath: string = DEFAULT_STORE_PATH
+  filePath: string = getDefaultPushStorePath()
 ): boolean {
   const cleanEndpoint = endpoint.trim();
   if (!cleanEndpoint) return false;

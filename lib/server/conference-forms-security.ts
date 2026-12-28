@@ -6,9 +6,16 @@ import type { NextRequest } from 'next/server';
 
 export const ADMIN_COOKIE_NAME = 'cf_admin_session';
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const SECRET_FILE = path.join(DATA_DIR, '.session-secret');
 const SAFE_IMAGE_FILENAME_REGEX = /^img_[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/;
+
+function getSecretDataDir(): string {
+  const customDir = process.env.CONFERENCE_FORMS_DATA_DIR?.trim();
+  return customDir || path.join(process.cwd(), '.data');
+}
+
+function getSecretFilePath(): string {
+  return path.join(getSecretDataDir(), '.session-secret');
+}
 
 const AUTHORIZED_STAKE_ROLES = new Set<string>(['estaca']);
 
@@ -29,16 +36,17 @@ function getSessionSecretSync(): string {
   if (cachedSecret) return cachedSecret;
 
   try {
-    if (fs.existsSync(SECRET_FILE)) {
-      const existing = fs.readFileSync(SECRET_FILE, 'utf-8').trim();
+    const secretFile = getSecretFilePath();
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf-8').trim();
       if (existing.length >= 32) {
         cachedSecret = existing;
         return existing;
       }
     }
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(getSecretDataDir(), { recursive: true });
     const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(SECRET_FILE, generated, { encoding: 'utf-8', mode: 0o600 });
+    fs.writeFileSync(secretFile, generated, { encoding: 'utf-8', mode: 0o600 });
     cachedSecret = generated;
     return generated;
   } catch {
@@ -55,7 +63,7 @@ export async function getSessionSecret(): Promise<string> {
   if (cachedSecret) return cachedSecret;
 
   try {
-    const existing = await fsp.readFile(SECRET_FILE, 'utf-8');
+    const existing = await fsp.readFile(getSecretFilePath(), 'utf-8');
     const trimmed = existing.trim();
     if (trimmed.length >= 32) {
       cachedSecret = trimmed;
@@ -64,9 +72,9 @@ export async function getSessionSecret(): Promise<string> {
   } catch {}
 
   try {
-    await fsp.mkdir(DATA_DIR, { recursive: true });
+    await fsp.mkdir(getSecretDataDir(), { recursive: true });
     const generated = crypto.randomBytes(32).toString('hex');
-    await fsp.writeFile(SECRET_FILE, generated, { encoding: 'utf-8', mode: 0o600 });
+    await fsp.writeFile(getSecretFilePath(), generated, { encoding: 'utf-8', mode: 0o600 });
     cachedSecret = generated;
     return generated;
   } catch {
