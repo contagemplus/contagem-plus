@@ -116,19 +116,19 @@ describe('03.12 (Hardening) — Correção de pendências e riscos residuais', (
     assert.equal(codes.has('FORBIDDEN_BACKUP_JSON'), true);
   });
 
-  it('4. evaluatePre0401Gates passa nos gates automatizados e bloqueia strictProd com placeholders LGPD', async () => {
-    const standard = await evaluatePre0401Gates({ rootDir: ROOT, strictProd: false });
-    assert.equal(standard.automatedGatesOk, true);
-    assert.ok(standard.checks.lgpdTemplates.count > 0);
-    assert.equal(standard.readyForProdStrict, false);
-    assert.ok(standard.pendingManualActions.length >= 4);
+  it('4. evaluatePre0401Gates aprova strictProd com kit LGPD preenchido e bloqueia se placeholders retornarem', async () => {
+    const strictReal = await evaluatePre0401Gates({ rootDir: ROOT, strictProd: true });
+    assert.equal(strictReal.automatedGatesOk, true);
+    assert.equal(strictReal.checks.lgpdTemplates.exists, true);
+    assert.equal(strictReal.checks.lgpdTemplates.count, 0);
+    assert.equal(strictReal.readyForProdStrict, true);
 
-    const strictClean = await evaluatePre0401Gates({
+    const strictBlocked = await evaluatePre0401Gates({
       rootDir: ROOT,
       strictProd: true,
-      lgpdPlaceholderCount: 0,
+      lgpdPlaceholderCount: 3,
     });
-    assert.equal(strictClean.readyForProdStrict, true);
+    assert.equal(strictBlocked.readyForProdStrict, false);
 
     const ciSrc = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
     assert.match(ciSrc, /node scripts\/verify-public-repo-safety\.mjs/);
