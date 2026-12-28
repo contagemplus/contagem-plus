@@ -29,7 +29,7 @@
 | **`03.07` — PWA e validação mobile** | [`docs/pwa-design-mobile-03.07.md`](./pwa-design-mobile-03.07.md) + `scripts/audit-pwa-mobile-03.07.mjs` | ✅ Executado (emulado) | `28/28` combinações (`320/360/390/430px`), `0` overflow, `0` console/runtime errors, `touchTargetWarnings: []`, SW `v4`, `/auth/` bloqueado, `CLEAR_SHELL_CACHE` OK, fallback `/offline.html` real. **Aparelhos físicos Android/iOS pendentes.** |
 | **`03.08` — Carga com k6** | [`docs/teste-de-carga-k6-03.08.md`](./teste-de-carga-k6-03.08.md) + `tests/db/load-integrity-03.08.test.ts` | ✅ Executado (local) | `10`, `30` e `100 VUs` = `PASS` (`100 VUs`: `writeP95 1.684 ms`, `227,84 req/s`, `1.214/1.214` writes íntegros, `429` + `Retry-After` OK). Persistência Supabase multi-instância em `conference_confirmation_*`. `1.000 VUs` = `N/A`. |
 | **`03.09` — Privacidade e LGPD** | [`docs/auditoria-privacidade-lgpd-03.09.md`](./auditoria-privacidade-lgpd-03.09.md) + [`docs/governanca-lgpd-templates-03.09.md`](./governanca-lgpd-templates-03.09.md) | ✅ Técnico / ⏳ Jurídico | `X-Robots-Tag`, `HSTS`, `no-store`, redação CPF/telefone/notas em logs, `< 18` excluídos do autocomplete público, expurgo `D+1`, `audit-log.ts`. **Validação jurídica pelo controlador pendente.** |
-| **`03.10` — Scanners e matriz 7 perfis** | [`docs/auditoria-seguranca-integrada-03.10.md`](./auditoria-seguranca-integrada-03.10.md) + `scripts/run-zap-baseline-03.10.mjs` + `tests/db/security-matrix-03.10.test.ts` | ✅ Executado | `Gitleaks 8.30.1` (`0`), `Opengrep 2.1.0` (`0`), `npm audit` (`0`), **OWASP ZAP `2.17.1` passivo** (`23/23` rotas, `High: 0`, `Low: 0`, `Medium: 34` trade-offs `#10055`/`#90003`), matriz 7 perfis `5/5`. **Scan ativo (`ascan`) bloqueado.** |
+| **`03.10` — Scanners e matriz 7 perfis** | [`docs/auditoria-seguranca-integrada-03.10.md`](./auditoria-seguranca-integrada-03.10.md) + `scripts/run-zap-baseline-03.10.mjs` + `tests/db/security-matrix-03.10.test.ts` | ✅ Executado | `Gitleaks 8.30.1` (`0`), `Opengrep 2.1.0` (`0`), `npm audit` (`0`), **OWASP ZAP `2.17.1` passivo** (`23/23` rotas, `High: 0`, `Low: 0`, **`Medium: 18` — `#90003` zerado após self-host de ícones**), matriz 7 perfis `5/5`. **Scan ativo (`ascan`) bloqueado.** |
 | **`03.11` — Agentes, skills e MCPs** | [`docs/auditoria-agentes-ia-03.11.md`](./auditoria-agentes-ia-03.11.md) + `scripts/verify-ai-workspace-hygiene-03.11.mjs` | ✅ Executado | `65` skills e `3` regras auditadas, `.data/` residual ausente, isolamento total em `os.tmpdir()`, gate de higiene `ok: true`, runbook de revogação pré-`04.01` pronto. |
 | **CI GitHub Actions + Ruleset** | `.github/workflows/ci.yml` + Ruleset `Protecao main` (ID `30219497`) | ✅ Live-verified | `5/5` runs recentes em `success` (HEAD `5724778`, run `52200861529`; PR #17 run `52200468775`), `enforcement: active`, `bypass_actors_count: 0`, `permissions: contents: read`, SHA-256 fixado. |
 
@@ -88,7 +88,7 @@ No actionable interface `HIGH` findings. *(Observação de dívida funcional for
 
 - **Triagem determinística (`triage.cjs` gravada em `$env:TEMP`, removida ao final):** `788` arquivos totais (`647` escaneáveis, `32` domínios de entrada / `8` blocos de topo, estratégia `large-codebase`). Diff pós-`03.09` (`aaef6ba..5724778`, `14` arquivos) auditado sem regressões em runtime, isolamento ou segurança.
 - **Reversa (`_reversa_sdd/`):** criado [`_reversa_sdd/addenda/03.01-03.12-pos-deploy-e-prontidao.md`](../_reversa_sdd/addenda/03.01-03.12-pos-deploy-e-prontidao.md) e atualizado [`_reversa_sdd/gaps.md`](../_reversa_sdd/gaps.md).
-- **Achado honesto sobre `MANUAL_REVIEW` histórico de `01.03` (`/estaca/dados` para Sumo Conselheiro restrito):** verificado em `app/(app)/estaca/dados/client.tsx:221-228` — `unitOptions` e `effectiveSelectedUnitId` filtram para `responsibleUnitIds`, porém quando `selectedUnitId === "all"`, `getStakeAnalytics(...)` ainda não repassa `allowedUnitIds` (campo já previsto em `StakeAnalyticsFilters` em `lib/analytics/stake-metrics.ts:67`). **Não é bloqueador de segurança de servidor** (no PostgreSQL real o `FORCE RLS` já restringe as linhas apenas às unidades delegadas), mas fica registrado como melhoria recomendada de UI antes de liberar Sumo Conselheiros restritos em produção.
+- **Resolução do `MANUAL_REVIEW` histórico de `01.03` (`/estaca/dados` para Sumo Conselheiro restrito):** **RESOLVIDO no hardening `03.12`!** `app/(app)/estaca/dados/client.tsx` agora repassa `allowedUnitIds: hasFullUnitAccess ? undefined : responsibleUnitIds` para `getStakeAnalytics(...)`, reutiliza `analytics` já escopado nas exportações PDF/Excel e rotula `<option value="all">` como `"Minhas unidades delegadas (${analytics.activeUnitsCount})"` (validado por `tests/reference/readiness-hardening-03.12.test.ts`).
 
 ---
 
@@ -110,7 +110,7 @@ Verificação ao vivo **somente leitura** realizada em **`2026-12-27`**:
 
 ---
 
-## 7. Evidências Finais de Execução (`03.12`)
+## 7. Evidências Finais de Execução (`03.12` — Pós-Hardening)
 
 *(Bateria executada localmente em `feat/03.12-final-readiness-review`, `NODE_ENV=production` no build/ZAP/E2E, dados 100% sintéticos — valores reais medidos em `2026-12-27`.)*
 
@@ -118,18 +118,20 @@ Verificação ao vivo **somente leitura** realizada em **`2026-12-27`**:
 | --- | :---: | --- |
 | `npx.cmd tsc --noEmit` | Executado | **`0` erros** |
 | `npm.cmd run lint` | Executado | **`0` erros, `0` warnings** |
-| `npm.cmd run test:reference` | Executado | **`136/136`** (`24` suítes, incl. `sunday-simulation-03.12.test.ts` `6/6`) |
-| `npm.cmd run test:logic` | Executado | **`748/748`** (`120` suítes, `61,49 s`) |
-| `npm.cmd run test:db` | Executado | **`48/48`** (`10` suítes em PostgreSQL real PGlite, incl. `sunday-readiness-03.12.test.ts` `2/2`) |
+| `npm.cmd run test:reference` | Executado | **`141/141`** (`25` suítes: `136` + `readiness-hardening-03.12.test.ts` `5/5`) |
+| `npm.cmd run test:logic` | Executado | **`748/748`** (`120` suítes) |
+| `npm.cmd run test:db` | Executado | **`48/48`** (`10` suítes em PostgreSQL real PGlite) |
 | `npm.cmd run build` | Executado | **`80/80` páginas** (`ƒ Proxy (Middleware)`) |
 | `npm.cmd run test:e2e:local` | Executado | **`4/4` cenários E2E reais** sem erros de console, exceções ou `5xx` (isolado em `os.tmpdir()`) |
 | `node scripts/simulate-sunday-e2e-03.12.mjs` | Executado | **`ok: true`** (`390x844@2x`, `draftPersisted: true`, `membrosOverflow: 0`, `dadosCheck: { hasNaN: false, svgsWithSize: 1, hasExportBtn: true, overflow: 0 }`, `betaLeaked: false`, `stakeRedirectOrBlocked: true`, `swAndOutbox: { outboxPersisted: true, active: true, clearedOk: true }`, `beforeUnloadGuardTriggered: 1`, `0` console/runtime/5xx) |
-| `node scripts/audit-pwa-mobile-03.07.mjs` | Executado | **`28/28`**, `overflowRoutes: 0`, `0` console/runtime/trackers, `touchTargetWarnings: []`, `criticalFailures: []`, `staticCount: 11`, `clearShellCacheOk: true` (isolado em `os.tmpdir()`) |
+| `node scripts/audit-pwa-mobile-03.07.mjs` | Executado | **`28/28`**, `overflowRoutes: 0`, `0` console/runtime/trackers, `touchTargetWarnings: []`, `criticalFailures: []`, **`staticCount: 12`** (incl. `.woff2` self-hosted), `clearShellCacheOk: true` (isolado em `os.tmpdir()`) |
 | `npm.cmd audit --omit=dev --audit-level=high` / `--json` | Executado | **`0` vulnerabilidades** (`info/low/moderate/high/critical = 0`) |
 | `opengrep scan ...` (`6` regras `ERROR`) | Executado | **`706` arquivos, `6` regras, `0` achados** (`exit 0`) |
-| `gitleaks dir` / `gitleaks git` | Executado | **`dir`: `0` vazamentos** (`20,57 MB`) · **`git`: `0` vazamentos** (`69` commits pré-commit `03.12` / `21,43 MB`; revalidado pós-commit) |
-| `node scripts/run-zap-baseline-03.10.mjs` (passivo `127.0.0.1`) | Executado | **`23/23` rotas**, `drained: true, remaining: 0`, **`High: 0`**, **`Low: 0`**, `Medium: 34` (trade-offs `#10055`/`#90003`), `Info: 7` |
-| `node scripts/verify-ai-workspace-hygiene-03.11.mjs` | Executado | **`ok: true`, `violations: []`** (reexecutado após `test:e2e:local` e `audit-pwa-mobile-03.07.mjs`) |
+| `gitleaks dir` / `gitleaks git` | Executado | **`dir`: `0` vazamentos** · **`git`: `0` vazamentos** (revalidado pós-commit `checkpoint-03.12-hardened`) |
+| `node scripts/run-zap-baseline-03.10.mjs` (passivo `127.0.0.1`) | Executado | **`23/23` rotas**, `drained: true, remaining: 0`, **`High: 0`**, **`Low: 0`**, **`Medium: 18`** (`34 → 18`, `#90003` **`16 → 0`**; restando apenas trade-off documentado `#10055`), `Info: 7` |
+| `node scripts/verify-public-repo-safety.mjs` | Executado | **`ok: true`**, `1751` arquivos rastreados, `0` violações (integrado em `.github/workflows/ci.yml`) |
+| `node scripts/verify-pre-0401-gates.mjs` | Executado | **`automatedGatesOk: true`**, `readyForProdStrict: false` (`14` marcadores `[PREENCHER...]` aguardando controlador) |
+| `node scripts/verify-ai-workspace-hygiene-03.11.mjs` | Executado | **`ok: true`, `violations: []`** (reexecutado após todos os E2E) |
 
 ---
 
@@ -170,7 +172,8 @@ Verificação ao vivo **somente leitura** realizada em **`2026-12-27`**:
 
 - **Checkpoints Git locais desta etapa:**
   - Pré-revisão: `checkpoint-03.12-pre-review` (`5724778`)
-  - Pós-revisão: `checkpoint-03.12-readiness-final` (branch `feat/03.12-final-readiness-review`)
+  - Pós-revisão: `checkpoint-03.12-readiness-final` (`184047e`) e `checkpoint-03.12-hardened` (branch `feat/03.12-final-readiness-review`)
+- **Runbook consolidado de manutenção contínua (`$0`):** [`docs/runbook-operacao-manutencao-free-tier.md`](./runbook-operacao-manutencao-free-tier.md) + portão automatizado [`scripts/verify-pre-0401-gates.mjs`](../scripts/verify-pre-0401-gates.mjs) (`--strict-prod` após preenchimento LGPD) + guardião de repo público [`scripts/verify-public-repo-safety.mjs`](../scripts/verify-public-repo-safety.mjs).
 - **Procedimentos de rollback:**
   1. **Código local:** `git checkout main` ou `git reset --hard checkpoint-03.12-pre-review` (em branch descartável).
   2. **Deploy Vercel (produção futura):** manter `commandForIgnoringBuildStep` enquanto produção não estiver aprovada; após aprovação, rollback instantâneo para deployment anterior no painel Vercel.

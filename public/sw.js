@@ -14,6 +14,7 @@ const PRECACHE_ASSETS = [
   '/icon-maskable-192.png',
   '/icon-maskable-512.png',
   '/apple-touch-icon.png',
+  '/fonts/material-symbols-outlined.woff2',
 ];
 
 const FORBIDDEN_CACHE_PREFIXES = [
@@ -51,6 +52,7 @@ function hasSensitiveQueryParam(url) {
 function isImmutableStaticAsset(pathname) {
   if (typeof pathname !== 'string') return false;
   if (pathname.startsWith('/_next/static/')) return true;
+  if (pathname.startsWith('/fonts/')) return true;
   if (pathname.startsWith('/icon-')) return true;
   if (pathname.startsWith('/favicon.')) return true;
   return (

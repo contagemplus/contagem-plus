@@ -224,6 +224,7 @@ export default function EstacaDadosClient() {
         quarter,
         month,
         selectedUnitId: effectiveSelectedUnitId,
+        allowedUnitIds: hasFullUnitAccess ? undefined : responsibleUnitIds,
         retentionFilter,
       });
       return { analytics: result, analyticsError: null };
@@ -244,6 +245,8 @@ export default function EstacaDadosClient() {
     quarter,
     month,
     effectiveSelectedUnitId,
+    hasFullUnitAccess,
+    responsibleUnitIds,
     retentionFilter,
     dbTick,
     retrySeed,
@@ -442,17 +445,7 @@ export default function EstacaDadosClient() {
         import("@/lib/export/reports/stake-report"),
       ]);
 
-      const exportAnalytics = hasFullUnitAccess
-        ? analytics
-        : getStakeAnalytics(stake.id, {
-            year,
-            periodType,
-            quarter,
-            month,
-            selectedUnitId: effectiveSelectedUnitId,
-            retentionFilter,
-            allowedUnitIds: responsibleUnitIds,
-          });
+      const exportAnalytics = analytics;
 
       const reportData = getStakeReportData(stake.name, exportPeriodLabel, exportAnalytics, {
         mode,
@@ -488,17 +481,7 @@ export default function EstacaDadosClient() {
         import("@/lib/export/reports/stake-report"),
       ]);
 
-      const exportAnalytics = hasFullUnitAccess
-        ? analytics
-        : getStakeAnalytics(stake.id, {
-            year,
-            periodType,
-            quarter,
-            month,
-            selectedUnitId: effectiveSelectedUnitId,
-            retentionFilter,
-            allowedUnitIds: responsibleUnitIds,
-          });
+      const exportAnalytics = analytics;
 
       const reportData = getStakeReportData(stake.name, exportPeriodLabel, exportAnalytics, {
         mode: "analytical",
@@ -665,7 +648,7 @@ export default function EstacaDadosClient() {
             <option value="all">
               {hasFullUnitAccess
                 ? `Todas as unidades (${analytics.activeUnitsCount})`
-                : `Visão geral da Estaca (${analytics.activeUnitsCount} unidades)`}
+                : `Minhas unidades delegadas (${analytics.activeUnitsCount})`}
             </option>
             {unitOptions.map((u) => (
               <option key={u.id} value={u.id}>
