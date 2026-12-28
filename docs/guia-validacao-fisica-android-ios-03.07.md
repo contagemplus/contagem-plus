@@ -78,4 +78,4 @@ node scripts/generate-vapid-keys.mjs
 | Dispositivo / SO | Navegador | Instalação PWA | Offline / SW | Push (gesto / privacidade / cancel) | Observações |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | _iPhone (modelo / iOS)_ | Safari | `[ ]` | `[ ]` | `[ ]` | |
-| _Android (modelo / versão)_ | Chrome | `[ ]` | `[ ]` | `[ ]` | |
+| Samsung Galaxy A56 / Android 17 | Chrome (PWA instalado) | `[x]` | `[x]` | N/A (sem VAPID no Preview; telas e ausência de prompt automático validados) | Validado em 2026-12-28 no Preview (`de552b3`) com conta sintética: login, Estaca/Unidade, troca de unidade, offline e logout aprovados; campos Transmissão e Cont. manual ajustados lado a lado no mobile. |
