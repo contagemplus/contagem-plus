@@ -16,6 +16,7 @@ import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
 import { LoginHeroPanel } from '@/components/auth/LoginHeroPanel';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 import { hydrateLocalStoreFromSupabase } from '@/lib/supabase/client-hydrator';
+import { initSupabaseRemoteSyncBridge } from '@/lib/supabase/remote-sync-bridge';
 import { User } from '@/lib/types';
 
 type InvalidField = 'username' | 'password' | 'confidentiality' | null;
@@ -100,6 +101,13 @@ export default function Login() {
               role: candidate.role,
               stakeId: candidate.stakeId,
               unitId: candidate.unitId ?? null,
+            }).then((res) => {
+              if (res.ok && candidate?.stakeId) {
+                initSupabaseRemoteSyncBridge({
+                  userId: candidate.id,
+                  stakeId: candidate.stakeId,
+                });
+              }
             });
           }
         }
@@ -238,6 +246,12 @@ export default function Login() {
           const otherStorage = rememberMe ? sessionStorage : localStorage;
           otherStorage.removeItem('auth_user');
           targetStorage.setItem('auth_user', JSON.stringify(sessionUser));
+        }
+        if (sessionUser.stakeId) {
+          initSupabaseRemoteSyncBridge({
+            userId: sessionUser.id,
+            stakeId: sessionUser.stakeId,
+          });
         }
         setSessionUser?.(sessionUser);
         if (sessionUser.role === 'estaca') {

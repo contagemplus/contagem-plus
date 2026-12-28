@@ -13,6 +13,16 @@ import {
   hydrateLocalStoreFromSupabase,
   resetSupabaseHydrationCache,
 } from '@/lib/supabase/client-hydrator';
+import {
+  getRemoteMutationQueueSummary,
+  initSupabaseRemoteSyncBridge,
+  stopSupabaseRemoteSyncBridge,
+} from '@/lib/supabase/remote-sync-bridge';
+import {
+  SacramentalMinutesService,
+  WelcomeMemberTemplatesService,
+} from '@/lib/services/sacramental-minutes';
+import { getSyncSummary } from '@/lib/sync/outbox-store';
 
 const PUBLIC_ROUTE_PREFIXES = [
   '/auth',
@@ -212,6 +222,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }
 
               setSessionError(null);
+              initSupabaseRemoteSyncBridge({
+                userId: data.session.userId,
+                stakeId: data.session.stakeId,
+              });
               setUser(effectiveUser);
               syncConferenceSessionOnce(effectiveUser);
               return;
@@ -282,6 +296,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Revalida quando o usuário solicita retry manual ou sai de rota pública para protegida sem sessão
   }, [sessionAttempt, pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Atualiza dados remotos ao retornar o app ao primeiro plano (se sem pendências locais)
+  useEffect(() => {
+    if (!isSupabaseBackendEnabled() || !user?.id || !user?.stakeId) return;
+    let lastRefreshAt = Date.now();
+    const COOLDOWN_MS = 30_000;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (Date.now() - lastRefreshAt < COOLDOWN_MS) return;
+
+      const outboxSummary = getSyncSummary(user.id);
+      const remoteSummary = getRemoteMutationQueueSummary(user.id);
+      if (outboxSummary.pendingCount > 0 || remoteSummary.total > 0) return;
+
+      lastRefreshAt = Date.now();
+      void hydrateLocalStoreFromSupabase(
+        {
+          userId: user.id,
+          username: user.username,
+          role: user.role,
+          stakeId: user.stakeId!,
+          unitId: user.unitId ?? null,
+        },
+        { force: true }
+      );
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [user?.id, user?.stakeId, user?.username, user?.role, user?.unitId]);
+
   const login = (username: string) => {
     try {
       const foundUser = db.getUser(username);
@@ -309,18 +357,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== 'undefined' && currentUserId) {
       try {
         const cleanup = evaluateSafeLogoutCleanup(currentUserId);
-        preservedPendingCount = cleanup.preservedPendingCount;
+        const remoteSummary = getRemoteMutationQueueSummary(currentUserId);
+        preservedPendingCount = cleanup.preservedPendingCount + remoteSummary.total;
       } catch {
         // Nunca bloquear logout em caso de erro de leitura do storage
       }
     }
 
     clearConferenceSessionSyncFlag();
+    stopSupabaseRemoteSyncBridge();
     resetSupabaseHydrationCache();
     setUser(null);
     setMemoryStakeUser(null);
     if (isSupabaseBackendEnabled()) {
       db.clearRemoteSnapshot();
+      SacramentalMinutesService.clearRemoteMinutes();
+      WelcomeMemberTemplatesService.clearRemoteTemplates();
     }
     if (typeof window !== 'undefined') {
       localStorage.removeItem('auth_user');

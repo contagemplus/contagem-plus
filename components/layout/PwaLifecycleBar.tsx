@@ -5,6 +5,10 @@ import { MaterialSymbol } from '@/components/design-system';
 import { useSafeAuth } from '@/components/auth-provider';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 import {
+  flushRemoteMutationQueue,
+  getRemoteMutationQueueSummary,
+} from '@/lib/supabase/remote-sync-bridge';
+import {
   OfflineSyncEngine,
   SYNC_UPDATED_EVENT,
   createRepositorySyncTransport,
@@ -68,7 +72,14 @@ export function PwaLifecycleBar() {
       return;
     }
     try {
-      setSyncSummary(getSyncSummary(userId));
+      const base = getSyncSummary(userId);
+      const remote = getRemoteMutationQueueSummary(userId);
+      setSyncSummary({
+        ...base,
+        pendingCount: base.pendingCount + remote.pendingCount,
+        failedCount: base.failedCount + remote.failedCount,
+        total: base.total + remote.total,
+      });
     } catch {
       setSyncSummary(EMPTY_SYNC_SUMMARY);
     }
@@ -96,10 +107,16 @@ export function PwaLifecycleBar() {
         userId,
         transport: createRepositorySyncTransport(repos),
       });
-      const result = await engine.flush({ includeAuthRequired: true, includeFailed: true });
-      if (result.failed > 0) {
+      const [result, remoteResult] = await Promise.all([
+        engine.flush({ includeAuthRequired: true, includeFailed: true }),
+        flushRemoteMutationQueue(userId, { client, includeFailed: true }),
+      ]);
+      const totalFailed = result.failed + remoteResult.failed;
+      const totalRetried = result.retriedLater + remoteResult.retriedLater;
+      const totalSynced = result.synced + remoteResult.synced;
+      if (totalFailed > 0) {
         showTransientNotice(
-          `Falha ao sincronizar ${result.failed} alteração(ões). Verifique sua conexão e tente novamente.`,
+          `Falha ao sincronizar ${totalFailed} alteração(ões). Verifique sua conexão e tente novamente.`,
           'error'
         );
       } else if (result.conflicts > 0) {
@@ -112,14 +129,14 @@ export function PwaLifecycleBar() {
           'Sua sessão expirou. Entre novamente para concluir a sincronização.',
           'warning'
         );
-      } else if (result.retriedLater > 0) {
+      } else if (totalRetried > 0) {
         showTransientNotice(
           'Sem resposta do servidor. Suas alterações continuam salvas para nova tentativa.',
           'warning'
         );
-      } else if (result.synced > 0) {
+      } else if (totalSynced > 0) {
         showTransientNotice(
-          `${result.synced} alteração(ões) sincronizada(s) com sucesso.`,
+          `${totalSynced} alteração(ões) sincronizada(s) com sucesso.`,
           'success'
         );
       }
@@ -147,7 +164,8 @@ export function PwaLifecycleBar() {
       setIsOffline(false);
       if (userId && isSupabaseBackendEnabled()) {
         const current = getSyncSummary(userId);
-        if (current.pendingCount > 0) {
+        const remote = getRemoteMutationQueueSummary(userId);
+        if (current.pendingCount + remote.pendingCount > 0) {
           void handleSyncNow();
           return;
         }
