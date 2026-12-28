@@ -5,7 +5,8 @@ import { migrateLegacyUnitsToContagem } from '../services/stakes';
 export function migrateDbData<T>(parsedInput: T): { data: T; migrated: boolean } {
   const parsed = parsedInput as Record<string, any>;
   let migrated = false;
-  const needsSeededCollections = !parsed.unitProfiles || !Array.isArray(parsed.groups);
+  const isRemoteSupabase = parsed._remoteBackend === 'supabase';
+  const needsSeededCollections = !isRemoteSupabase && (!parsed.unitProfiles || !Array.isArray(parsed.groups));
   const demoData = needsSeededCollections ? seedDemoData() : undefined;
 
   if (!parsed.unitProfiles) {
@@ -86,9 +87,14 @@ export function migrateDbData<T>(parsedInput: T): { data: T; migrated: boolean }
   }
 
   if (!Array.isArray(parsed.users) || parsed.users.length === 0) {
-    parsed.users = demoData?.users ?? seedDemoData().users;
-    migrated = true;
-  } else {
+    if (isRemoteSupabase) {
+      parsed.users = [];
+      migrated = true;
+    } else {
+      parsed.users = demoData?.users ?? seedDemoData().users;
+      migrated = true;
+    }
+  } else if (!isRemoteSupabase) {
     const hasBarreiro = (parsed.users as User[]).some((u) => u.username === 'barreiro');
     const hasEstaca = (parsed.users as User[]).some((u) => u.username === 'estaca');
     if (!hasBarreiro || !hasEstaca) {
@@ -102,7 +108,7 @@ export function migrateDbData<T>(parsedInput: T): { data: T; migrated: boolean }
     }
   }
 
-  if (migrateLegacyUnitsToContagem(parsed as any)) {
+  if (!isRemoteSupabase && migrateLegacyUnitsToContagem(parsed as any)) {
     migrated = true;
   }
 
