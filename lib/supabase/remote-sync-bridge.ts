@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { db } from '@/lib/storage';
 import {
   registerStorageMutationHandler,
   type StorageMutationEvent,
@@ -97,6 +98,7 @@ interface BridgeContext {
 
 let activeContext: BridgeContext | null = null;
 let flushPromise: Promise<RemoteFlushResult> | null = null;
+const lastConfirmedSessionVersionByScope = new Map<string, number>();
 
 function resolveStorage(explicit?: StorageLike): StorageLike | null {
   if (explicit) return explicit;
@@ -233,7 +235,8 @@ function classifyError(error: unknown): { transient: boolean; userMessage: strin
   if (code === '40001' || status === 409 || msg.includes('occ_conflict')) {
     return {
       transient: false,
-      userMessage: 'Conflito de versão detectado. Atualize a página antes de editar novamente.',
+      userMessage:
+        'Já existe uma frequência salva ou atualizada para este domingo por outro usuário. Atualize a página para ver os dados mais recentes antes de editar.',
     };
   }
 
@@ -558,19 +561,12 @@ async function applyMutationToSupabase(
       const unitId = toSupabaseUuid(s.unitId);
       const groupId = optionalUuid(s.groupId);
       const sessionDate = normalizeIsoDate(s.sessionDate) || s.sessionDate;
+      const scopeKey = `${resolvedStakeId}:${unitId}:${sessionDate}:${groupId || ''}`;
+      const expectedVersion =
+        (typeof s._version === 'number' && s._version >= 1 ? s._version : undefined) ??
+        lastConfirmedSessionVersionByScope.get(scopeKey) ??
+        null;
 
-      let existingQuery = client
-        .from('attendance_sessions')
-        .select('id, version')
-        .eq('stake_id', resolvedStakeId)
-        .eq('unit_id', unitId)
-        .eq('session_date', sessionDate);
-      existingQuery = groupId ? existingQuery.eq('group_id', groupId) : existingQuery.is('group_id', null);
-
-      const { data: existingSession, error: lookupErr } = await existingQuery.maybeSingle();
-      ensureNoError(lookupErr);
-
-      const expectedVersion = existingSession?.version ?? null;
       const pRecords = event.records.map((r) => ({
         member_id: toSupabaseUuid(r.memberId),
         present: Boolean(r.present),
@@ -600,10 +596,19 @@ async function applyMutationToSupabase(
       );
       ensureNoError(rpcErr);
 
+      const returnedVersion =
+        rpcResult && typeof rpcResult === 'object' && 'version' in rpcResult
+          ? Number((rpcResult as { version?: number }).version)
+          : NaN;
+      if (Number.isFinite(returnedVersion) && returnedVersion >= 1) {
+        lastConfirmedSessionVersionByScope.set(scopeKey, returnedVersion);
+        db.updateSessionRemoteVersion(s.unitId, s.sessionDate, s.groupId, returnedVersion);
+      }
+
       const sessionId =
         rpcResult && typeof rpcResult === 'object' && 'session_id' in rpcResult
           ? String((rpcResult as { session_id: string }).session_id)
-          : existingSession?.id;
+          : null;
 
       if (sessionId) {
         const metadataPatch: Record<string, unknown> = {
@@ -1315,6 +1320,7 @@ export function initSupabaseRemoteSyncBridge(
 
 export function stopSupabaseRemoteSyncBridge(): void {
   activeContext = null;
+  lastConfirmedSessionVersionByScope.clear();
   registerStorageMutationHandler(null);
 }
 

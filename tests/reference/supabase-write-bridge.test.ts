@@ -216,7 +216,6 @@ describe('Supabase write-through + fila offline FIFO (ponte UI → Supabase)', (
     const storage = createMemoryStorage();
     const client = createFakeSupabaseClient({
       existingByTable: {
-        attendance_sessions: { id: '60000000-0000-4000-8000-0000000000a1', version: 2 },
         sacramental_minutes: { id: '70000000-0000-4000-8000-0000000000a1', version: 3 },
       },
       onCall: (call) => calls.push(call),
@@ -234,6 +233,7 @@ describe('Supabase write-through + fila offline FIFO (ponte UI → Supabase)', (
         numericCount: 10,
         onlineCount: 3,
         status: 'completed',
+        _version: 2,
         createdAt: NOW,
         updatedAt: NOW,
       },
@@ -323,6 +323,11 @@ describe('Supabase write-through + fila offline FIFO (ponte UI → Supabase)', (
     );
     assert.ok(sessionRpc);
     assert.equal((sessionRpc.payload as Record<string, unknown>).p_expected_version, 2);
+    assert.equal(
+      calls.some((c) => c.kind === 'select' && c.target === 'attendance_sessions'),
+      false,
+      'save_session não deve fazer SELECT prévio em attendance_sessions'
+    );
 
     const minuteRpc = calls.find(
       (c) => c.kind === 'rpc' && c.target === 'save_sacramental_minute_atomic'
@@ -435,5 +440,107 @@ describe('Supabase write-through + fila offline FIFO (ponte UI → Supabase)', (
     const rawQueue = storage.dump()[`${REMOTE_MUTATION_QUEUE_PREFIX}${USER_ID}`] || '';
     assert.equal(rawQueue.includes('row-level security'), false);
     assert.equal(rawQueue.includes('Você não possui permissão'), true);
+  });
+
+  it('7. salvamentos consecutivos no mesmo cliente avançam p_expected_version automaticamente (null -> 1)', async () => {
+    const calls: RecordedCall[] = [];
+    const storage = createMemoryStorage();
+    let rpcCount = 0;
+    const client = {
+      from: () => ({
+        update: () => ({
+          eq: async () => ({ data: null, error: null }),
+        }),
+      }),
+      rpc: async (fnName: string, args: unknown) => {
+        rpcCount += 1;
+        calls.push({ kind: 'rpc', target: fnName, payload: args });
+        return {
+          data: {
+            session_id: '60000000-0000-4000-8000-0000000000bb',
+            version: rpcCount,
+          },
+          error: null,
+        };
+      },
+    } as unknown as SupabaseClient;
+
+    initSupabaseRemoteSyncBridge({ userId: USER_ID, stakeId: STAKE_ID }, { client, storage });
+
+    emitStorageMutation({
+      type: 'save_session',
+      session: {
+        id: '60000000-0000-4000-8000-0000000000bb',
+        unitId: UNIT_ID,
+        sessionDate: '2026-12-20',
+        visitorsCount: 1,
+        status: 'completed',
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      records: [],
+    });
+
+    emitStorageMutation({
+      type: 'save_session',
+      session: {
+        id: '60000000-0000-4000-8000-0000000000bb',
+        unitId: UNIT_ID,
+        sessionDate: '2026-12-20',
+        visitorsCount: 3,
+        status: 'completed',
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      records: [],
+    });
+
+    await waitForRemoteSyncIdleForTest();
+
+    const sessionRpcs = calls.filter(
+      (c) => c.kind === 'rpc' && c.target === 'save_attendance_session_atomic'
+    );
+    assert.equal(sessionRpcs.length, 2);
+    assert.equal((sessionRpcs[0].payload as Record<string, unknown>).p_expected_version, null);
+    assert.equal((sessionRpcs[1].payload as Record<string, unknown>).p_expected_version, 1);
+    assert.equal(getRemoteMutationQueueSummary(USER_ID, storage).total, 0);
+  });
+
+  it('8. conflito OCC entre dispositivos (40001 OCC_CONFLICT) marca item como failed com aviso claro em português', async () => {
+    const storage = createMemoryStorage();
+    const conflictClient = createFakeSupabaseClient({
+      errorByTarget: {
+        save_attendance_session_atomic: { code: '40001', message: 'OCC_CONFLICT' },
+      },
+    });
+
+    initSupabaseRemoteSyncBridge({ userId: USER_ID, stakeId: STAKE_ID }, { client: conflictClient, storage });
+
+    emitStorageMutation({
+      type: 'save_session',
+      session: {
+        id: '60000000-0000-4000-8000-0000000000cc',
+        unitId: UNIT_ID,
+        sessionDate: '2026-12-27',
+        visitorsCount: 4,
+        status: 'completed',
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      records: [],
+    });
+
+    await waitForRemoteSyncIdleForTest();
+
+    const summary = getRemoteMutationQueueSummary(USER_ID, storage);
+    assert.equal(summary.failedCount, 1);
+    assert.equal(summary.pendingCount, 0);
+    const rawQueue = storage.dump()[`${REMOTE_MUTATION_QUEUE_PREFIX}${USER_ID}`] || '';
+    assert.equal(
+      rawQueue.includes(
+        'Já existe uma frequência salva ou atualizada para este domingo por outro usuário. Atualize a página para ver os dados mais recentes antes de editar.'
+      ),
+      true
+    );
   });
 });
