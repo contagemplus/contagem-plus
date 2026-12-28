@@ -370,6 +370,7 @@ async function run() {
   assert.ok(fs.existsSync(nextBin), 'Binário Next.js não encontrado em node_modules.');
 
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-e2e-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-e2e-data-'));
   let serverProc = null;
   let browserProc = null;
   let client = null;
@@ -379,6 +380,12 @@ async function run() {
     serverProc = spawn(process.execPath, [nextBin, 'start', '-H', '127.0.0.1', '-p', String(APP_PORT)], {
       cwd: process.cwd(),
       stdio: 'ignore',
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        CONFERENCE_FORMS_DATA_DIR: dataDir,
+        PUSH_SUBSCRIPTIONS_DATA_DIR: dataDir,
+      },
     });
 
     await waitForHttpReady(`${BASE_URL}/login`, 35000);
@@ -533,6 +540,7 @@ async function run() {
     killProcessTree(serverProc);
     try {
       fs.rmSync(profileDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
     } catch {
       // Ignorar bloqueio transitório de remoção no Windows
     }

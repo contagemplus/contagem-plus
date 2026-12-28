@@ -1,61 +1,48 @@
 # Lacunas e Decisões — Contagem+
 
-> Atualizado no fechamento da Fase `01-LocalStorage` (etapa `01.14`, referência pós-commit `885460c` | `2026-12-21`)
+> Atualizado na revisão final da Fase `03-Pos-deploy` (etapa `03.12`, referência `main` em `5724778`, branch `feat/03.12-final-readiness-review` | `2026-12-27`)
 > Nível de documentação: `completo`
 
 ---
 
 ## 1. Decisões de Produto Validadas pelo Stakeholder (8/8)
 
-Todas as `8` perguntas de validação em [`_reversa_sdd/questions.md`](_reversa_sdd/questions.md) foram respondidas. Situação atual após a Fase `01`:
+Todas as `8` perguntas de validação em [`_reversa_sdd/questions.md`](_reversa_sdd/questions.md) foram respondidas. Situação atual após a Fase `03` (`03.12`):
 
-1. **Autosave na chamada dominical (`frequencia-visitantes-e-rascunhos`)** — **Concluído localmente (`01.11`, `99c1b71`)** via `lib/storage/attendance-draft.ts` (`contagem_plus_attendance_draft_v1:*`, TTL 24h, auto-save 200ms, flush em `pagehide`/`beforeunload`, restauração pós-recarga e limpeza em save/descarte). Sincronização remota pendente da Fase `02`.
-2. **Expiração de `RetroactivePermission` (`frequencia-visitantes-e-rascunhos`)** — **Concluído localmente (`01.03` + hardening CSPRNG `01.12`)**: expiração automática após **48 horas** e invalidação imediata ao marcar `'used'`; token migrado para 128 bits via `crypto.getRandomValues`. Reforço server-side permanece alvo de `02.04`.
-3. **Consolidação de atas sacramentais no backup único e proteção em edição simultânea (`atas-sacramentais` / `persistencia-e-servicos`)** — **Concluído localmente (`01.10`, `c390572`)**: `contagem_atas_sacramentais` e `contagem_welcome_templates` integrados ao backup unificado `schemaVersion = 2` (`lib/services/local-backup.ts`) + controle de concorrência otimista (`_version`, `expectedVersion`, `expectedUpdatedAt`) e listener `storage` em `lib/services/sacramental-minutes.ts`. Persistência relacional e lock transacional server-side permanecem alvo de `02.03`/`02.05`/`02.07`.
-4. **Permanência de sessão na tela de login (`auth-e-acesso`)** — **Pendente (Fase `02.04`)**: criar opção explícita no login para permanecer conectado ou não no dispositivo, junto da migração para Supabase Auth.
-5. **Autocomplete público de conferências (`conferencias-e-formularios-publicos`)** — **Mantido conforme decisão**: `GET /api/conference-forms/[token]/members` habilitado com projeção mínima `{ ref, fullName }`, rate limit e `Cache-Control: no-store`.
-6. **Web Push com aplicativo fechado (`notificacoes-e-pwa`)** — **Pendente (Fase `02.x`/`03.x`)**: disparo agendado server-side (cron/Edge Function) e correção do vínculo `scope`/`userId` em `public/sw.js`.
-7. **Arquivamento de saída externa e fonte única de chamados (`membros-familias-e-chamados`)** — **Pendente (Fase `02.03`)**: arquivar saída externa preservando `AttendanceRecord` sem exclusão física e adotar `UnitCalling` como única fonte de verdade derivando `UnitProfile.leadership`.
-8. **Retenção histórica e RLS de notas missionárias (`coordenacao-missionaria`)** — **Pendente (Fase `02.03`)**: manter `coordinationNotes` e `friendInfo.notes` no histórico sem expurgo automático, com isolamento rigoroso por `unit_id` e perfis autorizados via RLS.
+1. **Autosave na chamada dominical (`frequencia-visitantes-e-rascunhos`)** — **Concluído (`01.11`, `99c1b71`; revalidado `03.12`)** via `lib/storage/attendance-draft.ts` (`contagem_plus_attendance_draft_v1:*`, TTL 24h, auto-save, restauração pós-recarga e limpeza em save/descarte) + sincronização offline idempotente (`02.06`–`02.07`, `lib/sync/*`).
+2. **Expiração de `RetroactivePermission` (`frequencia-visitantes-e-rascunhos`)** — **Concluído (`01.03`, `01.12`, `03.04`)**: expiração após **48 horas**, token CSPRNG 128 bits e trigger server-side endurecido `private.enforce_retroactive_consume_fields()` cobrindo 11 colunas imutáveis + janela `used_at`.
+3. **Consolidação de atas sacramentais no backup único e proteção em edição simultânea (`atas-sacramentais` / `persistencia-e-servicos`)** — **Concluído (`01.10`, `02.05`, `02.07`)**: backup unificado `schemaVersion = 2`, OCC local (`_version`) e RPC transacional `save_sacramental_minute_atomic` (`FOR UPDATE`, OCC `40001`, idempotência).
+4. **Permanência de sessão na tela de login (`auth-e-acesso`)** — **Concluído (`02.04`, `f84922a`)**: opção `rememberMe` em `app/login/page.tsx` integrada ao Supabase Auth (`@supabase/ssr`), `proxy.ts`, `/auth/callback` (PKCE/OTP anti-*Open Redirect*) e política gratuita de senha (`lib/security/password-policy.ts`).
+5. **Autocomplete público de conferências (`conferencias-e-formularios-publicos`)** — **Concluído e endurecido (`03.03`, `03.08`, `03.09`)**: projeção mínima `{ ref, fullName }`, `Cache-Control: no-store`, `X-Robots-Tag`, exclusão de menores `< 18` (`isMinorMemberForPublicDirectory`), expurgo `unitDirectorySnapshot = []` ao encerrar/expirar (`D+1`) e persistência multi-instância em `public.conference_confirmation_forms`/`responses`.
+6. **Web Push com aplicativo fechado (`notificacoes-e-pwa`)** — **Parcial / `N/A` parcial Free-Tier (`03.07`)**: persistência real em `public.push_subscriptions` (`FORCE RLS`, `409` cross-user), correção de `public/sw.js` (`/auth/` bloqueado, `pushsubscriptionchange` seguro, sanitização de payload) e `nativeBody` genérico **concluídos**. Disparo agendado em servidor permanece manual/dependente de chaves VAPID e sem cron pago (`$0` Free-Tier).
+7. **Arquivamento de saída externa e fonte única de chamados (`membros-familias-e-chamados`)** — **Concluído (`02.03`, `02.05`, `02.07`)**: `archived_at` preservando `attendance_records` sem exclusão física e schema relacional com `unit_callings` + RPC `create_member_with_history` / `execute_unit_reorganization_atomic`.
+8. **Retenção histórica e RLS de notas missionárias (`coordenacao-missionaria`)** — **Concluído (`02.03`, `03.09`, `03.10`)**: `coordination_notes` e `ministration_notes` protegidos por `FORCE RLS` por `unit_id`/`stake_id`, zero presença em exportações PDF/Excel, fora do outbox offline sensível e redigidos em `safe-logger.ts`. Definição jurídica dos prazos formais de retenção permanece com o controlador (`03.09`).
 
 ---
 
-## 2. Decisões Pendentes de Validação Humana (0/8)
+## 2. Decisões Pendentes de Validação Humana (0/8 de produto)
 
 Nenhuma decisão de produto/negócio pendente em [`_reversa_sdd/questions.md`](_reversa_sdd/questions.md).
 
 ---
 
-## 3. Dívidas Arquiteturais e de Segurança Confirmadas (Bloqueadores para Produção Pública)
+## 3. Dívidas Arquiteturais de `01.14` — Status Pós-`03.12`
 
-As entregas `01.10`–`01.12` reduziram riscos locais (quarentena de JSON corrompido, OCC em atas, backup unificado `schemaVersion = 2` omitindo contas/tokens, Service Worker `v4` offline-safe, CSPRNG em tokens, CSP/headers HTTP, `poweredByHeader: false`, anti-SSRF/CSRF/rate-limit em `push/subscribe`, `npm audit` de `49 → 5` com **`0` críticas** e `0` segredos reais no Git).
+1. **Ausência de banco relacional e limite de `~5MB` no `LocalStorage`** — **RESOLVIDO (`02.03`, `02.05`, `02.07`)**: `45/45` tabelas com `ENABLE + FORCE RLS`, `7` migrations, dual-backend `lib/repositories/*` e importador transacional `scripts/migrate-local-to-supabase.ts` (`dryRun` + rollback real).
+2. **Autenticação client-side sem validação real em servidor** — **RESOLVIDO (`02.04`, `03.02`)**: Supabase Auth (`@supabase/ssr`), `proxy.ts`, RBAC server-side, MFA TOTP `aal2` para `estaca`/`geral` e política forte gratuita (`password-policy.ts`).
+3. **Emissão client-trusted de `cf_admin_session` em `/api/conference-forms/session`** — **RESOLVIDO (`02.04`, `03.02`)**: validação por sessão server-side e bloqueio de IDOR/CSRF cross-stake.
+4. **Endpoint `/api/notifications/push/subscribe` sem autenticação server-side** — **RESOLVIDO (`03.02`, `03.07`)**: autenticação obrigatória, bloqueio de `stakeId`/`scope`/`unitId` forjados, `409` cross-user e persistência em `public.push_subscriptions`.
+5. **Persistência server-side em `.data/` e rate limiter em memória** — **RESOLVIDO (`03.02`, `03.04`, `03.08`, `03.11`)**: `public.rate_limit_buckets` + RPC 1-RTT `consume_rate_limit_bucket`, persistência Supabase multi-instância em `conference_confirmation_forms`/`responses` + Storage privado `conference-assets`, limpeza de `.data/` residual e isolamento total de testes em `os.tmpdir()`.
+6. **Fragmentação residual de chaves locais fora de `DbData`** — **RESOLVIDO (`02.05`)**: `sacramental_minutes`, `welcome_member_templates`, `stake_guide_overrides`, `missionary_coordination_*` incluídos no importador/reconciliação de `18` entidades.
+7. **Trade-offs de CSP e dependências transitivas residuais (`01.12`)** — **ATUALIZADO (`03.07`, `03.10`, `03.12` hardening)**: **`npm audit` = `0` vulnerabilidades** (`dev` + `prod`), **`Material Symbols Outlined` 100% self-hosted (`wOF2`) eliminando `ZAP #90003` (`16 → 0`) e removendo Google Fonts da CSP**. Trade-off consciente mantido e documentado em `docs/runbook-operacao-manutencao-free-tier.md`: `ZAP #10055` (`CSP script-src 'unsafe-inline'` — `unsafe-eval` removido em prod) para preservar `○ Static` (`80` páginas) e a cota `4 CPU-h/mês` da Vercel Hobby.
 
-Contudo, **limitações inerentes ao `LocalStorage` não substituem controles efetivos de autorização**. Os itens abaixo permanecem **bloqueadores de publicação em produção pública** até a conclusão da Fase `02`:
+---
 
-1. **Ausência de banco relacional e limite de `~5MB` no `LocalStorage`**
-   - Ainda não há cliente `@supabase/supabase-js`, schema SQL ou migrations; risco de `QuotaExceededError` e ITP de ~7 dias no Safari iOS fora da Tela de Início.
-   - **Etapa alvo:** `02.03` (Esquema e RLS) e `02.05` (Persistência e migração de dados).
+## 4. Pendências e Bloqueadores Reais Pré-Fase `04` (`03.12`)
 
-2. **Autenticação client-side sem validação real em servidor**
-   - `auth_user` em `LocalStorage` e `hashPassword` determinístico em `lib/services/account-management.ts` não oferecem segurança criptográfica de produção.
-   - **Etapa alvo:** `02.04` (Autenticação e autorização).
-
-3. **Emissão client-trusted de `cf_admin_session` em `/api/conference-forms/session`**
-   - Confia em `{ userId, role }` enviados pelo cliente por inexistência de tabela server-side de usuários/sessões.
-   - **Etapa alvo:** `02.04` (validar via sessão JWT Supabase Auth).
-
-4. **Endpoint `/api/notifications/push/subscribe` sem autenticação server-side**
-   - Embora endurecido em `01.12` (anti-SSRF, `sec-fetch-site`, rate limit, limites e `no-store`), `POST`/`DELETE` ainda não validam sessão autenticada do `userId` informado e `GET` retorna `subscriptionsCount`.
-   - **Etapa alvo:** `02.04` / `02.05`.
-
-5. **Persistência server-side em `.data/` e rate limiter em memória**
-   - `.data/conference-forms.json`, `.data/uploads/`, `.data/.session-secret` e `.data/push-subscriptions.json`, além do `Map` em memória de `checkRateLimit`, são incompatíveis com múltiplas instâncias e deploys efêmeros em Vercel Serverless.
-   - **Etapa alvo:** `02.05` e `02.08` (Vercel Preview e hardening).
-
-6. **Fragmentação residual de chaves locais fora de `DbData`**
-   - `contagem_atas_sacramentais` e `contagem_welcome_templates` já entram no backup unificado (`01.10`), mas escalas (`contagem_speaking_schedule_*`), overrides de guias/mordomias e preferências de notificação ainda vivem em chaves paralelas até a migração relacional.
-   - **Etapa alvo:** `02.03` / `02.05`.
-
-7. **Trade-offs de CSP e dependências transitivas residuais (`01.12`)**
-   - CSP usa `'unsafe-inline'` (exigido pelo script inline do SW e hidratação Next.js local) e `Material Symbols Outlined` via Google Fonts impede SRI fixo (`#90003`); `5` vulnerabilidades transitivas residuais (`exceljs@4.4.0` e `@tailwindcss/typography`, `0` críticas).
-   - **Etapa alvo:** `02.08` / `03.07` / `03.10`.
+1. **Validação jurídica LGPD (`03.09`) — BLOQUEIO PARA `04.01` / `04.02`:** preenchimento dos campos `[PREENCHER...]` e aprovação de [`docs/governanca-lgpd-templates-03.09.md`](../docs/governanca-lgpd-templates-03.09.md) pelo controlador (Art. 7º/11º/14/18/33/41/48).
+2. **Revogação / isolamento de conectores pré-`04.01` (`03.11`, Seção 8) — BLOQUEIO PARA `04.01`:** desconectar `supabase_mcp` e `vercel-plugin_vercel` (ou criar Produção em conta/organização separada nunca conectada ao MCP) e restringir escopos de escrita do OAuth GitHub `contagemplus`.
+3. **Testes manuais em aparelhos físicos Android/iOS (`03.07`) — PENDENTE ANTES DO PILOTO `04.04`:** seguir [`docs/guia-validacao-fisica-android-ios-03.07.md`](../docs/guia-validacao-fisica-android-ios-03.07.md).
+4. **`MANUAL_REVIEW` `01.03` (`/estaca/dados` para Sumo Conselheiro restrito) — RESOLVIDO (`03.12` hardening):** `app/(app)/estaca/dados/client.tsx` agora repassa `allowedUnitIds: hasFullUnitAccess ? undefined : responsibleUnitIds` em `getStakeAnalytics(...)`, reutiliza `analytics` escopado nas exportações PDF/Excel e rotula `"Minhas unidades delegadas"` (`tests/reference/readiness-hardening-03.12.test.ts` `5/5`).
+5. **Scan ativo (`ascan`) do OWASP ZAP (`03.10`) — OPCIONAL / BLOQUEADO:** exige autorização específica e escopo restrito.
+6. **`Leaked Password Protection` (HIBP Supabase Auth) — `N/A` Free-Tier:** compensado gratuitamente por `lib/security/password-policy.ts`, MFA TOTP (`aal2`), rate limiting distribuído e `FORCE RLS`.

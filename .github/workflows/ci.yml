@@ -85,6 +85,9 @@ jobs:
       - name: Varrer historico Git (redigido)
         run: ./gitleaks git . --config .gitleaks.toml --redact --no-banner --exit-code 1
 
+      - name: Guardiao anti-vazamento de repo publico
+        run: node scripts/verify-public-repo-safety.mjs
+
   security-opengrep:
     name: Analise estatica (Opengrep)
     runs-on: ubuntu-latest
