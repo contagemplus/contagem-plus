@@ -210,6 +210,7 @@ export interface AttendanceSession {
   justificationReason?: string;
   callListCountAtMeeting?: number;
   rosterSnapshot?: string[];
+  _version?: number;
   createdAt: string;
   updatedAt: string;
 }

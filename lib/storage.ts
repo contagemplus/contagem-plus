@@ -1844,6 +1844,7 @@ class LocalStorageDB {
       savedSession = {
         ...session,
         id: targetSessionId,
+        _version: session._version ?? dState.sessions[existingIndex]._version,
         createdAt: dState.sessions[existingIndex].createdAt || session.createdAt,
         updatedAt: new Date().toISOString()
       };
@@ -1899,6 +1900,25 @@ class LocalStorageDB {
       throw new Error('A frequência contém uma pessoa vinculada a outra unidade.');
     }
     this.saveSession(session, records);
+  }
+
+  public updateSessionRemoteVersion(
+    unitId: string,
+    sessionDate: string,
+    groupId: string | undefined,
+    serverVersion: number
+  ): void {
+    if (!Number.isFinite(serverVersion) || serverVersion < 1) return;
+    setMutationBusSuspended(true);
+    try {
+      const d = this.data;
+      const target = findSessionByDateInMeetingScope(d.sessions, unitId, sessionDate, groupId);
+      if (!target) return;
+      target._version = serverVersion;
+      this.persistSilently(d);
+    } finally {
+      setMutationBusSuspended(false);
+    }
   }
 
   deleteSession(id: string): void {
