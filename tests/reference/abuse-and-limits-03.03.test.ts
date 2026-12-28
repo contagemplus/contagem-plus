@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
 import {
   ADMIN_COOKIE_NAME,
@@ -80,6 +81,25 @@ function makeAdminCookie(): string {
 }
 
 describe('03.03 — Uploads, limites proporcionais e prevenção de abuso (Free-Tier)', () => {
+  let isolatedDir = '';
+  const prevDataDir = process.env.CONFERENCE_FORMS_DATA_DIR;
+
+  before(() => {
+    isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-0303-'));
+    process.env.CONFERENCE_FORMS_DATA_DIR = isolatedDir;
+  });
+
+  after(() => {
+    if (prevDataDir === undefined) {
+      delete process.env.CONFERENCE_FORMS_DATA_DIR;
+    } else {
+      process.env.CONFERENCE_FORMS_DATA_DIR = prevDataDir;
+    }
+    if (isolatedDir) {
+      fs.rmSync(isolatedDir, { recursive: true, force: true });
+    }
+  });
+
   beforeEach(() => {
     resetRateLimitsForTests();
   });

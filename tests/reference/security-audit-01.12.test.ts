@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
 import {
   LOCAL_SESSION_COOKIE_NAME,
@@ -16,6 +17,25 @@ import {
 const ROOT = process.cwd();
 
 describe('01.12 — Auditoria automatizada de segurança local e hardening', () => {
+  let isolatedDir = '';
+  const prevDataDir = process.env.CONFERENCE_FORMS_DATA_DIR;
+
+  before(() => {
+    isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-0112-'));
+    process.env.CONFERENCE_FORMS_DATA_DIR = isolatedDir;
+  });
+
+  after(() => {
+    if (prevDataDir === undefined) {
+      delete process.env.CONFERENCE_FORMS_DATA_DIR;
+    } else {
+      process.env.CONFERENCE_FORMS_DATA_DIR = prevDataDir;
+    }
+    if (isolatedDir) {
+      fs.rmSync(isolatedDir, { recursive: true, force: true });
+    }
+  });
+
   it('1. next.config.ts desativa X-Powered-By, remove picsum.photos e define cabeçalhos de segurança', () => {
     const cfg = fs.readFileSync(path.join(ROOT, 'next.config.ts'), 'utf8');
     assert.match(cfg, /poweredByHeader:\s*false/);

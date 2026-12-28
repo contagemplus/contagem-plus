@@ -174,4 +174,51 @@ describe('03.11 — Segurança dos agentes, skills e provedores de IA', () => {
     assert.match(report, /não declara conformidade jurídica nem segurança absoluta/i);
     assert.match(report, /03\.12/);
   });
+
+  it('6. verify-ai-workspace-hygiene-03.11.mjs aprova o workspace atual e detecta .env.local/.data em fixture sintética', async () => {
+    const mod = (await import('../../scripts/verify-ai-workspace-hygiene-03.11.mjs')) as {
+      auditWorkspaceHygiene: (
+        rootDir?: string,
+        options?: { checkGit?: boolean }
+      ) => { ok: boolean; violations: Array<{ code: string; path?: string }> };
+    };
+
+    const current = mod.auditWorkspaceHygiene(ROOT, { checkGit: true });
+    assert.equal(current.ok, true, `Violações inesperadas: ${JSON.stringify(current.violations)}`);
+    assert.equal(current.violations.length, 0);
+
+    const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-hygiene-0311-'));
+    try {
+      fs.mkdirSync(path.join(fakeRoot, '.data'), { recursive: true });
+      fs.writeFileSync(path.join(fakeRoot, '.env.local'), 'FAKE_ONLY=1\n', 'utf8');
+      fs.writeFileSync(path.join(fakeRoot, '.data', '.session-secret'), 'synthetic\n', 'utf8');
+
+      const fakeResult = mod.auditWorkspaceHygiene(fakeRoot, { checkGit: false });
+      assert.equal(fakeResult.ok, false);
+      assert.ok(fakeResult.violations.some((v) => v.path === '.data'));
+      assert.ok(fakeResult.violations.some((v) => v.path === '.env.local'));
+      assert.ok(fakeResult.violations.some((v) => v.code === 'MISSING_RULE'));
+    } finally {
+      fs.rmSync(fakeRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('7. todas as suítes que exercitam stores/cookies locais isolam CONFERENCE_FORMS_DATA_DIR em diretório temporário', () => {
+    const suites = [
+      'tests/reference/security-audit-01.12.test.ts',
+      'tests/reference/auth-authorization-02.04.test.ts',
+      'tests/reference/security-audit-03.02.test.ts',
+      'tests/reference/abuse-and-limits-03.03.test.ts',
+      'tests/reference/api-performance-03.04.test.ts',
+      'tests/reference/pwa-mobile-integrated-03.07.test.ts',
+      'tests/reference/load-k6-03.08.test.ts',
+      'tests/reference/privacy-lgpd-03.09.test.ts',
+      'tests/db/security-matrix-03.10.test.ts',
+    ];
+
+    for (const rel of suites) {
+      const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      assert.match(src, /CONFERENCE_FORMS_DATA_DIR/, `${rel} deve isolar CONFERENCE_FORMS_DATA_DIR`);
+    }
+  });
 });
