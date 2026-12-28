@@ -44,16 +44,11 @@ describe('Hardening estrutural de configuração (GitHub, Supabase e Vercel)', (
     assert.match(nextConfig, /NEXT_DEV_ALLOWED_ORIGINS/);
   });
 
-  it('5. .github/dependabot.yml e SECURITY.md existem com cobertura gratuita de npm/Actions e reporte privado', () => {
+  it('5. SECURITY.md existe com reporte privado e .github/dependabot.yml está desativado para evitar PRs/builds automáticos', () => {
     const dependabotPath = path.join(ROOT, '.github/dependabot.yml');
     const securityPath = path.join(ROOT, 'SECURITY.md');
-    assert.equal(fs.existsSync(dependabotPath), true);
+    assert.equal(fs.existsSync(dependabotPath), false);
     assert.equal(fs.existsSync(securityPath), true);
-
-    const dependabot = fs.readFileSync(dependabotPath, 'utf8');
-    assert.match(dependabot, /package-ecosystem:\s*"npm"/);
-    assert.match(dependabot, /package-ecosystem:\s*"github-actions"/);
-    assert.match(dependabot, /interval:\s*"weekly"/);
 
     const securityMd = fs.readFileSync(securityPath, 'utf8');
     assert.match(securityMd, /GitHub Security Advisories/);
