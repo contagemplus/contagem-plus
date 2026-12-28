@@ -1451,8 +1451,8 @@ export default function FrequenciaForm() {
 
             <div className="hidden lg:block h-6 w-px bg-outline-variant/30" aria-hidden="true" />
 
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs sm:text-sm sm:max-w-lg sm:mx-auto sm:w-full md:contents">
-              <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 gap-3 w-full text-xs sm:text-sm sm:max-w-lg sm:mx-auto md:contents">
+              <div className="flex flex-col gap-1 min-w-0 md:flex-row md:items-center md:gap-2">
                 <label htmlFor="input-online-count" className="font-medium text-on-surface-variant whitespace-nowrap">
                   Transmissão
                 </label>
@@ -1462,7 +1462,7 @@ export default function FrequenciaForm() {
                   min={0}
                   step={1}
                   inputMode="numeric"
-                  className="w-16 min-h-[44px] bg-surface-container-low border border-outline-variant/40 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-center px-1.5 font-semibold text-base sm:text-sm tabular-nums transition-colors"
+                  className="w-full md:w-16 min-h-[44px] bg-surface-container-low border border-outline-variant/40 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-center px-1.5 font-semibold text-base sm:text-sm tabular-nums transition-colors"
                   value={onlineCount === 0 ? "" : onlineCount}
                   placeholder="0"
                   onKeyDown={(e) => {
@@ -1478,38 +1478,40 @@ export default function FrequenciaForm() {
                 />
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-col gap-1 min-w-0 md:flex-row md:items-center md:gap-1.5">
                 <label htmlFor="input-manual-count" className="font-medium text-on-surface-variant whitespace-nowrap">
                   Cont. manual
                 </label>
-                <input
-                  id="input-manual-count"
-                  type="number"
-                  min={0}
-                  step={1}
-                  inputMode="numeric"
-                  className="w-16 min-h-[44px] bg-surface-container-low border border-outline-variant/40 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-center px-1.5 font-semibold text-base sm:text-sm tabular-nums transition-colors"
-                  value={numericCount === 0 ? "" : numericCount}
-                  placeholder="0"
-                  onKeyDown={(e) => {
-                    if (['-', '+', 'e', 'E', '.', ','].includes(e.key)) {
-                      e.preventDefault();
-                    }
-                  }}
-                  onChange={(e) => {
-                    const parsed = Math.max(0, parseInt(e.target.value.replace(/\D/g, ''), 10) || 0);
-                    setNumericCount(parsed);
-                    setIsDirty(true);
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setActivePopover("info")}
-                  aria-label="Mais informações sobre contagem"
-                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-primary hover:bg-primary-container/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full -mr-1.5 cursor-pointer"
-                >
-                  <MaterialSymbol name="info" size={20} />
-                </button>
+                <div className="flex items-center gap-1 md:contents">
+                  <input
+                    id="input-manual-count"
+                    type="number"
+                    min={0}
+                    step={1}
+                    inputMode="numeric"
+                    className="flex-1 min-w-0 md:flex-none md:w-16 min-h-[44px] bg-surface-container-low border border-outline-variant/40 rounded-lg text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-center px-1.5 font-semibold text-base sm:text-sm tabular-nums transition-colors"
+                    value={numericCount === 0 ? "" : numericCount}
+                    placeholder="0"
+                    onKeyDown={(e) => {
+                      if (['-', '+', 'e', 'E', '.', ','].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={(e) => {
+                      const parsed = Math.max(0, parseInt(e.target.value.replace(/\D/g, ''), 10) || 0);
+                      setNumericCount(parsed);
+                      setIsDirty(true);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setActivePopover("info")}
+                    aria-label="Mais informações sobre contagem"
+                    className="shrink-0 min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-primary hover:bg-primary-container/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full -mr-1.5 cursor-pointer"
+                  >
+                    <MaterialSymbol name="info" size={20} />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
