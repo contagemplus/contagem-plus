@@ -7,8 +7,126 @@ import {
   removeStorageItem,
   writeStorageItem,
 } from '../storage/keys';
+import { browserSessionStorageDriver } from '../storage/persistence-driver';
+import { isSupabaseBackendEnabled } from '../supabase/config';
 import { User, Unit } from '../types';
 import { CONTAGEM_STAKE_ID } from './stakes';
+
+function readAuthOrSessionItem(key: string): string | null {
+  try {
+    const localVal = readStorageItem(key);
+    if (localVal) return localVal;
+  } catch {
+    // Fallback para sessionStorage
+  }
+  try {
+    return browserSessionStorageDriver.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function removeAuthOrSessionItem(key: string): void {
+  try {
+    removeStorageItem(key);
+  } catch {
+    // Ignora falha ao limpar localStorage
+  }
+  try {
+    browserSessionStorageDriver.removeItem(key);
+  } catch {
+    // Ignora falha ao limpar sessionStorage
+  }
+}
+
+export interface SupabaseSessionUserInput {
+  userId: string;
+  username: string;
+  role: 'estaca' | 'unidade';
+  stakeId: string;
+  unitId?: string | null;
+  accessMode?: 'geral' | 'restrito';
+  delegatedUnitIds?: string[];
+}
+
+export function resolveEffectiveSupabaseUser(
+  serverSession: SupabaseSessionUserInput,
+  options?: {
+    storedStakeRaw?: string | null;
+    storedAuthRaw?: string | null;
+    availableUnits?: Unit[];
+  }
+): { effectiveUser: User; visitingStakeUser: User | null } {
+  const verifiedUser: User = {
+    id: serverSession.userId,
+    username: serverSession.username,
+    role: serverSession.role,
+    stakeId: serverSession.stakeId,
+    unitId: serverSession.unitId || undefined,
+  };
+
+  if (serverSession.role !== 'estaca') {
+    return { effectiveUser: verifiedUser, visitingStakeUser: null };
+  }
+
+  const storedStakeRaw = options?.storedStakeRaw;
+  const storedAuthRaw = options?.storedAuthRaw;
+  if (!storedStakeRaw || !storedAuthRaw) {
+    return { effectiveUser: verifiedUser, visitingStakeUser: null };
+  }
+
+  let storedStake: Partial<User> | null = null;
+  let storedAuth: Partial<User> | null = null;
+  try {
+    storedStake = JSON.parse(storedStakeRaw) as Partial<User>;
+    storedAuth = JSON.parse(storedAuthRaw) as Partial<User>;
+  } catch {
+    return { effectiveUser: verifiedUser, visitingStakeUser: null };
+  }
+
+  if (
+    !storedStake ||
+    storedStake.id !== serverSession.userId ||
+    storedStake.role !== 'estaca' ||
+    storedStake.stakeId !== serverSession.stakeId
+  ) {
+    return { effectiveUser: verifiedUser, visitingStakeUser: null };
+  }
+
+  if (!storedAuth || storedAuth.role !== 'unidade' || typeof storedAuth.unitId !== 'string') {
+    return { effectiveUser: verifiedUser, visitingStakeUser: null };
+  }
+
+  const targetUnitId = storedAuth.unitId;
+  const availableUnits = options?.availableUnits ?? [];
+  const visitedUnit = availableUnits.find(
+    (u) =>
+      u.id === targetUnitId &&
+      u.stakeId === serverSession.stakeId &&
+      u.active !== false
+  );
+  if (!visitedUnit) {
+    return { effectiveUser: verifiedUser, visitingStakeUser: null };
+  }
+
+  if (
+    serverSession.accessMode !== 'geral' &&
+    !(serverSession.delegatedUnitIds || []).includes(targetUnitId)
+  ) {
+    return { effectiveUser: verifiedUser, visitingStakeUser: null };
+  }
+
+  return {
+    effectiveUser: {
+      id: serverSession.userId,
+      username: serverSession.username,
+      role: 'unidade',
+      stakeId: serverSession.stakeId,
+      unitId: targetUnitId,
+    },
+    visitingStakeUser: verifiedUser,
+  };
+}
 
 export interface UserAccessSwitchInfo {
   canSwitch: boolean;
@@ -56,7 +174,7 @@ export function setMemoryStakeUser(user: User | null): void {
 export function getStoredStakeUser(): User | null {
   if (memoryStakeUser) return memoryStakeUser;
   try {
-    const item = readStorageItem(STAKE_USER_KEY);
+    const item = readAuthOrSessionItem(STAKE_USER_KEY);
     if (item) return JSON.parse(item);
   } catch {
     // Ignora erro de parse
@@ -126,7 +244,11 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
   );
 
   // Todas as unidades ativas da Estaca
-  const allUnits = db.getUnits().filter(u => u.active !== false);
+  const allUnits = db
+    .getUnits()
+    .filter(u => u.active !== false && (!evalUser.stakeId || u.stakeId === evalUser.stakeId));
+  const stakeLabel =
+    (evalUser.stakeId ? db.getStake(evalUser.stakeId)?.name : undefined) || 'Estaca Contagem';
 
   if (isPresidency) {
     // Presidência da Estaca: cuida de todas as unidades
@@ -138,7 +260,7 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
         isHighCouncil: false,
         isVisitingUnit: true,
         responsibleUnits: allUnits,
-        buttonLabel: 'Estaca Contagem',
+        buttonLabel: stakeLabel,
         targetHref: '/estaca/inicio',
         isDirectSwitch: true,
         directActionType: 'to_stake',
@@ -214,7 +336,7 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
         };
       }
 
-      // Se estiver na Unidade -> botão mostra "Estaca Contagem" e troca diretamente para a Estaca
+      // Se estiver na Unidade -> botão mostra nome da Estaca e troca diretamente para a Estaca
       return {
         canSwitch: true,
         isPresidency: false,
@@ -223,7 +345,7 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
         responsibleUnits,
         singleUnitName: singleUnit.name,
         singleUnitId: singleUnit.id,
-        buttonLabel: 'Estaca Contagem',
+        buttonLabel: stakeLabel,
         targetHref: `/estaca/inicio`,
         isDirectSwitch: true,
         directActionType: 'to_stake',
@@ -237,7 +359,7 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
       isHighCouncil: true,
       isVisitingUnit,
       responsibleUnits,
-      buttonLabel: user.role === 'unidade' ? 'Estaca Contagem' : 'Trocar para outra unidade',
+      buttonLabel: user.role === 'unidade' ? stakeLabel : 'Trocar para outra unidade',
       targetHref: '/login?selecao=1',
       isDirectSwitch: user.role === 'unidade',
       directActionType: user.role === 'unidade' ? 'to_stake' : undefined,
@@ -252,7 +374,7 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
       isHighCouncil: false,
       isVisitingUnit: true,
       responsibleUnits: allUnits,
-      buttonLabel: 'Estaca Contagem',
+      buttonLabel: stakeLabel,
       targetHref: '/estaca/inicio',
       isDirectSwitch: true,
       directActionType: 'to_stake',
@@ -287,25 +409,39 @@ export function switchActiveUnit(unitId: string, options?: AccessSwitchOptions):
     const unit = db.getUnit(unitId);
     if (!unit) return;
 
-    const currentRaw = readStorageItem(AUTH_USER_KEY);
+    const currentRaw = readAuthOrSessionItem(AUTH_USER_KEY);
+    let currentUser: User | null = null;
     if (currentRaw) {
-      const currentUser: User = JSON.parse(currentRaw);
+      currentUser = JSON.parse(currentRaw) as User;
       // Se era estaca, salva para permitir retorno posterior
       if (currentUser.role === 'estaca') {
         writeStorageItem(STAKE_USER_KEY, JSON.stringify(currentUser));
       }
     }
 
-    const newUnitUser: User = {
-      id: `usr_${unit.id}`,
-      username: unit.id,
-      role: 'unidade',
-      unitId: unit.id,
-      stakeId: CONTAGEM_STAKE_ID,
-    };
+    const supabaseMode = isSupabaseBackendEnabled();
+    const resolvedStakeId = unit.stakeId || currentUser?.stakeId || CONTAGEM_STAKE_ID;
+    const newUnitUser: User =
+      supabaseMode && currentUser
+        ? {
+            id: currentUser.id,
+            username: currentUser.username,
+            role: 'unidade',
+            unitId: unit.id,
+            stakeId: resolvedStakeId,
+          }
+        : {
+            id: `usr_${unit.id}`,
+            username: unit.id,
+            role: 'unidade',
+            unitId: unit.id,
+            stakeId: resolvedStakeId,
+          };
 
     writeStorageItem(AUTH_USER_KEY, JSON.stringify(newUnitUser));
-    writeStorageItem(LAST_LOGIN_UNIT_KEY, unit.id);
+    if (!supabaseMode) {
+      writeStorageItem(LAST_LOGIN_UNIT_KEY, unit.id);
+    }
     if (options?.onSessionUser && options?.navigate) {
       options.onSessionUser(newUnitUser);
       options.navigate('/unidade/dashboard');
@@ -327,7 +463,7 @@ export function switchActiveToStake(options?: AccessSwitchOptions): void {
   if (typeof window === 'undefined') return;
 
   try {
-    const storedStake = readStorageItem(STAKE_USER_KEY);
+    const storedStake = readAuthOrSessionItem(STAKE_USER_KEY);
     let targetStakeUser: User;
     if (storedStake) {
       targetStakeUser = JSON.parse(storedStake);
@@ -340,7 +476,8 @@ export function switchActiveToStake(options?: AccessSwitchOptions): void {
       };
     }
 
-    removeStorageItem(STAKE_USER_KEY);
+    removeAuthOrSessionItem(STAKE_USER_KEY);
+    setMemoryStakeUser(null);
     writeStorageItem(AUTH_USER_KEY, JSON.stringify(targetStakeUser));
     if (options?.onSessionUser && options?.navigate) {
       options.onSessionUser(targetStakeUser);

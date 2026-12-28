@@ -105,6 +105,7 @@ export interface DbData {
   conferenceConfirmationForms?: ConferenceConfirmationForm[];
   conferenceConfirmationResponses?: ConferenceConfirmationResponse[];
   _version?: number;
+  _remoteBackend?: 'supabase';
 }
 
 interface DbIndexes {
@@ -230,6 +231,44 @@ class LocalStorageDB {
   }
 
   notify(): void {
+    this.notifyListeners();
+  }
+
+  public replaceWithRemoteSnapshot(snapshot: DbData): void {
+    const taggedSnapshot: DbData = {
+      ...snapshot,
+      _remoteBackend: 'supabase',
+      _version: (snapshot._version ?? 0) + 1,
+    };
+    this.invalidateIndexes();
+    this.memoryData = taggedSnapshot;
+    this.isBrowserCached = true;
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(DB_KEY, JSON.stringify(taggedSnapshot));
+      } catch (e) {
+        console.error('Falha ao cachear snapshot remoto no localStorage:', e);
+        if (typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('contagem_storage_error', {
+            detail: { error: e, message: 'Não foi possível salvar cache local da sessão (armazenamento cheio).' },
+          }));
+        }
+      }
+    }
+    this.notifyListeners();
+  }
+
+  public clearRemoteSnapshot(): void {
+    this.invalidateIndexes();
+    this.memoryData = null;
+    this.isBrowserCached = false;
+    if (typeof window !== 'undefined') {
+      try {
+        removeStorageItem(DB_KEY);
+      } catch {
+        // Ignora erro ao remover cache local durante logout
+      }
+    }
     this.notifyListeners();
   }
 
