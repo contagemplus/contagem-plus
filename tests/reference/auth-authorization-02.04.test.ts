@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
 import {
   LOCAL_SESSION_COOKIE_NAME,
@@ -145,6 +146,25 @@ function makeSignedLocalCookie(userId = 'usr-local-01', role: 'estaca' | 'unidad
 }
 
 describe('02.04 — Autenticação e autorização server-side', () => {
+  let isolatedDir = '';
+  const prevDataDir = process.env.CONFERENCE_FORMS_DATA_DIR;
+
+  before(() => {
+    isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contagem-0204-'));
+    process.env.CONFERENCE_FORMS_DATA_DIR = isolatedDir;
+  });
+
+  after(() => {
+    if (prevDataDir === undefined) {
+      delete process.env.CONFERENCE_FORMS_DATA_DIR;
+    } else {
+      process.env.CONFERENCE_FORMS_DATA_DIR = prevDataDir;
+    }
+    if (isolatedDir) {
+      fs.rmSync(isolatedDir, { recursive: true, force: true });
+    }
+  });
+
   beforeEach(() => {
     resetRateLimitsForTests();
   });

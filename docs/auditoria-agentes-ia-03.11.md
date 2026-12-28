@@ -44,16 +44,16 @@ Comprovado em **`2026-12-27`** via consultas somente leitura:
 
 > **Princípio crítico:** `.gitignore` **impede versionamento no Git**, mas **NÃO impede leitura por agentes de IA** nem por scripts locais.
 
-- **Achado verificado em `.data/` (não rastreada no Git):** encontrados `3` arquivos locais residuais gerados por testes/execuções anteriores (nenhum conteúdo foi lido):
+- **Achado verificado e resolvido em `.data/` (não rastreada no Git):** haviam `3` arquivos residuais sintéticos de execuções anteriores (nenhum conteúdo foi lido):
   - `.data/.session-secret` (`64` bytes, `22/12/2026`)
   - `.data/conference-forms.json` (`36` bytes, `22/12/2026`)
-  - `.data/push-subscriptions.json` (`392` bytes, `27/12/2026` — gravado por `tests/reference/pwa-mobile-integrated-03.07.test.ts`!)
-  *(Nota: os 4 arquivos originais pré-`00.02` já haviam sido movidos para `%LOCALAPPDATA%\contagem-plus-backup-fora-do-workspace\data-backup-2026-12-15\.data`.)*
-- **Correção técnica aplicada nesta etapa:**
-  1. `lib/server/push-subscriptions-store.ts`: adicionado `getDefaultPushStorePath()` respeitando `PUSH_SUBSCRIPTIONS_DATA_DIR` / `CONFERENCE_FORMS_DATA_DIR`.
-  2. `lib/server/conference-forms-security.ts`: `getSecretDataDir()` e `getSecretFilePath()` agora respeitam `CONFERENCE_FORMS_DATA_DIR` em vez de fixar `process.cwd()/.data`.
-  3. `tests/reference/pwa-mobile-integrated-03.07.test.ts`: teste `2` isolado em `os.tmpdir()` com limpeza no `finally`.
-- **Ação manual recomendada ao usuário (não executada automaticamente — política anti-ação destrutiva):** após confirmar que `.data/` contém apenas resíduos sintéticos de teste, remover manualmente a pasta local com `Remove-Item -Recurse -Force .\.data` (e `.next\standalone\.data` se recriada).
+  - `.data/push-subscriptions.json` (`392` bytes, `27/12/2026`)
+  *(Os 4 arquivos originais pré-`00.02` continuam isolados em `%LOCALAPPDATA%\contagem-plus-backup-fora-do-workspace\data-backup-2026-12-15\.data`.)*
+- **Correções aplicadas (`PR #16` + `PR #17`):**
+  1. `lib/server/push-subscriptions-store.ts`: `getDefaultPushStorePath()` respeita `PUSH_SUBSCRIPTIONS_DATA_DIR` / `CONFERENCE_FORMS_DATA_DIR`.
+  2. `lib/server/conference-forms-security.ts`: `getSecretDataDir()` e `getSecretFilePath()` respeitam `CONFERENCE_FORMS_DATA_DIR`.
+  3. **Todos os testes que acionam stores/cookies locais isolados em `os.tmpdir()`:** `01.12`, `02.04`, `03.02`, `03.03`, `03.04`, `03.07`, `03.08`, `03.09` e `03.10`.
+  4. **Pasta residual `.data/` removida** (com autorização do usuário) e novo gate somente leitura [`scripts/verify-ai-workspace-hygiene-03.11.mjs`](../scripts/verify-ai-workspace-hygiene-03.11.mjs) confirma `ok: true` e `0` recriações após toda a suíte e build.
 
 ---
 
@@ -88,3 +88,18 @@ Comprovado em **`2026-12-27`** via consultas somente leitura:
   4. **Workspace:** remover manualmente os resíduos sintéticos em `.data/` (Seção 4).
   5. **Governança legal (`03.09`):** validar DPA/termos dos provedores e preencher `docs/governanca-lgpd-templates-03.09.md`.
 - **Próxima etapa liberada:** **`03.12 — Revisão final e liberação controlada`** (produção e dados reais permanecem **bloqueados** até autorização explícita em `04.01+`).
+
+---
+
+## 8. Runbook Operacional de Revogação e Isolamento Pré-`04.01`
+
+Execute estes passos **manualmente** antes de criar o projeto de Produção ou importar dados reais:
+
+1. **Antigravity — Plugins Manager:** desconectar `supabase_mcp` e `vercel-plugin_vercel` (ou mantê-los apontando exclusivamente para contas/projetos de Staging/Preview sem produção).
+2. **GitHub Settings → Applications → Authorized OAuth Apps:** revogar ou restringir o acesso de escrita (`repo`, `workflow`) do conector `gh` (`contagemplus`) após concluir os PRs de implantação.
+3. **Supabase Dashboard:** criar o projeto de **Produção em conta/organização separada**, nunca vinculada ao `supabase_mcp`.
+4. **Verificação automática de higiene local (a qualquer momento):**
+   ```powershell
+   node scripts/verify-ai-workspace-hygiene-03.11.mjs
+   ```
+   Esperado: `"ok": true` e `"violations": []`.
