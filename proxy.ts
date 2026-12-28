@@ -33,6 +33,9 @@ function isPublicApiRoute(request: NextRequest, pathname: string): boolean {
   if (PUBLIC_API_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix))) {
     return true;
   }
+  if (pathname === '/api/health' && request.method === 'GET') {
+    return true;
+  }
   if (pathname === '/api/notifications/push/subscribe' && request.method === 'GET') {
     return true;
   }
