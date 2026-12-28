@@ -163,6 +163,7 @@ interface AttendanceSessionRowRaw {
   notes: string | null;
   call_list_count_at_meeting: number | null;
   roster_snapshot: string[] | null;
+  version?: number;
   created_at: string;
   updated_at: string;
 }
@@ -516,7 +517,7 @@ const UNIT_PROFILE_COLUMNS =
 const MEMBER_COLUMNS =
   'id, stake_id, unit_id, assigned_group_id, full_name, gender, birth_date, birth_day, birth_month, birth_year, age_range, address, adult_organization_manual, attendance_group, phone, contact_availability, participates_in_attendance, is_friend_of_church, baptism_date, member_status, friend_info, ministration_notes, has_aaronic_priesthood, aaronic_priesthood_date, covenant_progress, created_at, updated_at';
 const ATTENDANCE_SESSION_COLUMNS =
-  'id, stake_id, unit_id, group_id, session_date, visitors_count, identified_visitor_ids, numeric_count, online_count, no_sacrament, is_stake_conference, status, justification_reason, notes, call_list_count_at_meeting, roster_snapshot, created_at, updated_at';
+  'id, stake_id, unit_id, group_id, session_date, visitors_count, identified_visitor_ids, numeric_count, online_count, no_sacrament, is_stake_conference, status, justification_reason, notes, call_list_count_at_meeting, roster_snapshot, version, created_at, updated_at';
 const ATTENDANCE_RECORD_COLUMNS =
   'id, stake_id, unit_id, session_id, member_id, present, member_name_snapshot, member_gender_snapshot, member_birth_year_snapshot, member_birth_month_snapshot, member_adult_organization_snapshot, attendance_group_snapshot';
 const UNIT_FAMILY_COLUMNS = 'id, stake_id, unit_id, leader_member_id, name, created_at, updated_at';
@@ -736,6 +737,7 @@ export function buildDbDataFromSupabaseRows(
     notes: row.notes || undefined,
     callListCountAtMeeting: row.call_list_count_at_meeting ?? undefined,
     rosterSnapshot: Array.isArray(row.roster_snapshot) ? row.roster_snapshot : [],
+    _version: typeof row.version === 'number' && row.version >= 1 ? row.version : undefined,
     createdAt: row.created_at || nowIso,
     updatedAt: row.updated_at || nowIso,
   }));
