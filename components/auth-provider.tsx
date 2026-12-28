@@ -3,9 +3,16 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { usePathname } from 'next/navigation';
 import { User } from '@/lib/types';
 import { db } from '@/lib/storage';
-import { setMemoryStakeUser } from '@/lib/services/access-switching';
+import {
+  resolveEffectiveSupabaseUser,
+  setMemoryStakeUser,
+} from '@/lib/services/access-switching';
 import { evaluateSafeLogoutCleanup } from '@/lib/sync/outbox-store';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
+import {
+  hydrateLocalStoreFromSupabase,
+  resetSupabaseHydrationCache,
+} from '@/lib/supabase/client-hydrator';
 
 const PUBLIC_ROUTE_PREFIXES = [
   '/auth',
@@ -92,6 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const retrySession = useCallback(() => {
+    resetSupabaseHydrationCache();
     setSessionError(null);
     setIsLoading(true);
     setSessionAttempt((prev) => prev + 1);
@@ -145,22 +153,67 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               session?: {
                 userId: string;
                 username: string;
+                email?: string | null;
                 role: 'estaca' | 'unidade';
                 stakeId: string;
                 unitId: string | null;
+                accessMode?: 'geral' | 'restrito';
+                unitAccessScope?: 'full' | 'missionary_coordination' | null;
+                unitFullAccess?: boolean;
+                delegatedUnitIds?: string[];
               };
             };
             if (!cancelled && data.session) {
-              const verifiedUser: User = {
-                id: data.session.userId,
-                username: data.session.username,
-                role: data.session.role,
-                stakeId: data.session.stakeId,
-                unitId: data.session.unitId || undefined,
-              };
+              const hydration = await hydrateLocalStoreFromSupabase(
+                {
+                  userId: data.session.userId,
+                  username: data.session.username,
+                  email: data.session.email,
+                  role: data.session.role,
+                  stakeId: data.session.stakeId,
+                  unitId: data.session.unitId,
+                  accessMode: data.session.accessMode,
+                  unitAccessScope: data.session.unitAccessScope,
+                  unitFullAccess: data.session.unitFullAccess,
+                  delegatedUnitIds: data.session.delegatedUnitIds,
+                },
+                { force: sessionAttempt > 0 }
+              );
+              if (cancelled) return;
+              if (!hydration.ok) {
+                setSessionError(
+                  hydration.error || 'Não foi possível carregar os dados da estaca.'
+                );
+                return;
+              }
+
+              const storedStakeRaw =
+                localStorage.getItem('contagem_stake_user') ||
+                sessionStorage.getItem('contagem_stake_user');
+              const storedAuthRaw =
+                localStorage.getItem('auth_user') ||
+                sessionStorage.getItem('auth_user');
+              const { effectiveUser, visitingStakeUser } = resolveEffectiveSupabaseUser(
+                data.session,
+                {
+                  storedStakeRaw,
+                  storedAuthRaw,
+                  availableUnits: db.getUnitsByStake(data.session.stakeId),
+                }
+              );
+              if (visitingStakeUser) {
+                setMemoryStakeUser(visitingStakeUser);
+              } else {
+                setMemoryStakeUser(null);
+                if (data.session.role === 'estaca') {
+                  localStorage.removeItem('contagem_stake_user');
+                  sessionStorage.removeItem('contagem_stake_user');
+                }
+              }
+
               setSessionError(null);
-              setUser(verifiedUser);
-              syncConferenceSessionOnce(verifiedUser);
+              setUser(effectiveUser);
+              syncConferenceSessionOnce(effectiveUser);
               return;
             }
           }
@@ -263,8 +316,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     clearConferenceSessionSyncFlag();
+    resetSupabaseHydrationCache();
     setUser(null);
     setMemoryStakeUser(null);
+    if (isSupabaseBackendEnabled()) {
+      db.clearRemoteSnapshot();
+    }
     if (typeof window !== 'undefined') {
       localStorage.removeItem('auth_user');
       localStorage.removeItem('contagem_stake_user');

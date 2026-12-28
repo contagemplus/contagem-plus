@@ -13,6 +13,7 @@ import { getUnitCallingOptions } from '../constants/account-management';
 import { CONTAGEM_STAKE_ID } from './stakes';
 import { getStakeLeadershipSummary } from './stake-leadership';
 import { formatBrazilianPersonName, formatCallingTitle } from '../utils/name-formatting';
+import { isSupabaseBackendEnabled } from '../supabase/config';
 
 export interface CreateAccountInput {
   memberId: string;
@@ -838,6 +839,9 @@ export function reactivateUserAccount(accountId: string): boolean {
  * Garante que existam líderes cadastrados para visualização e edição caso o banco local esteja vazio.
  */
 export function ensureDefaultLeaderAccounts(): UserAccount[] {
+  if (isSupabaseBackendEnabled()) {
+    return db.getUserAccounts();
+  }
   const current = db.getUserAccounts();
   if (current.length > 0) return current;
 

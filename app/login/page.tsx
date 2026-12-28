@@ -12,8 +12,10 @@ import {
   switchActiveUnit,
 } from '@/lib/services/access-switching';
 import { useMobileKeyboardScroll } from '@/lib/hooks/useMobileKeyboardScroll';
+import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
 import { LoginHeroPanel } from '@/components/auth/LoginHeroPanel';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
+import { hydrateLocalStoreFromSupabase } from '@/lib/supabase/client-hydrator';
 import { User } from '@/lib/types';
 
 type InvalidField = 'username' | 'password' | 'confidentiality' | null;
@@ -26,6 +28,7 @@ function navigateTo(path: string) {
 
 export default function Login() {
   const { user, isLoading, login, logout, setSessionUser } = useAuth();
+  const dbTick = useDbSubscribe();
   const [username, setUsername] = useState('barreiro');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -66,8 +69,10 @@ export default function Login() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('selecao') === '1') {
-        const currentRaw = localStorage.getItem('auth_user');
-        const stakeRaw = localStorage.getItem('contagem_stake_user');
+        const currentRaw = localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user');
+        const stakeRaw =
+          localStorage.getItem('contagem_stake_user') ||
+          sessionStorage.getItem('contagem_stake_user');
         let candidate: User | null = null;
         if (stakeRaw) {
           try {
@@ -88,6 +93,15 @@ export default function Login() {
           setAuthenticatedStakeUser(candidate);
           setIsSelecaoMode(true);
           setStep('select_base');
+          if (isSupabaseBackendEnabled() && candidate.stakeId) {
+            void hydrateLocalStoreFromSupabase({
+              userId: candidate.id,
+              username: candidate.username,
+              role: candidate.role,
+              stakeId: candidate.stakeId,
+              unitId: candidate.unitId ?? null,
+            });
+          }
         }
       }
     }
@@ -173,7 +187,12 @@ export default function Login() {
         });
         const data = (await res.json().catch(() => ({}))) as {
           error?: string;
-          user?: User;
+          user?: User & {
+            email?: string | null;
+            accessMode?: 'geral' | 'restrito';
+            unitAccessScope?: 'full' | 'missionary_coordination' | null;
+            unitFullAccess?: boolean;
+          };
         };
         if (!res.ok || !data.user) {
           justLoggedInRef.current = false;
@@ -181,20 +200,52 @@ export default function Login() {
           setIsSubmitting(false);
           return;
         }
+        const hydration = await hydrateLocalStoreFromSupabase(
+          {
+            userId: data.user.id,
+            username: data.user.username,
+            email: data.user.email,
+            role: data.user.role,
+            stakeId: data.user.stakeId || '',
+            unitId: data.user.unitId ?? null,
+            accessMode: data.user.accessMode,
+            unitAccessScope: data.user.unitAccessScope,
+            unitFullAccess: data.user.unitFullAccess,
+          },
+          { force: true }
+        );
+        if (!hydration.ok) {
+          justLoggedInRef.current = false;
+          failValidation(
+            'password',
+            hydration.error || 'Não foi possível carregar os dados da estaca. Tente novamente.'
+          );
+          setIsSubmitting(false);
+          return;
+        }
+        const sessionUser: User = {
+          id: data.user.id,
+          username: data.user.username,
+          role: data.user.role,
+          stakeId: data.user.stakeId,
+          unitId: data.user.unitId,
+        };
         if (typeof window !== 'undefined') {
           localStorage.setItem('contagem_last_login_unit', targetUsername);
+          localStorage.removeItem('contagem_stake_user');
+          sessionStorage.removeItem('contagem_stake_user');
           const targetStorage = rememberMe ? localStorage : sessionStorage;
           const otherStorage = rememberMe ? sessionStorage : localStorage;
           otherStorage.removeItem('auth_user');
-          targetStorage.setItem('auth_user', JSON.stringify(data.user));
+          targetStorage.setItem('auth_user', JSON.stringify(sessionUser));
         }
-        setSessionUser?.(data.user);
-        if (data.user.role === 'estaca') {
-          setAuthenticatedStakeUser(data.user);
+        setSessionUser?.(sessionUser);
+        if (sessionUser.role === 'estaca') {
+          setAuthenticatedStakeUser(sessionUser);
           setStep('select_base');
           setIsSubmitting(false);
         } else {
-          navigateTo(getHomePathForUser(data.user));
+          navigateTo(getHomePathForUser(sessionUser));
         }
         return;
       }
@@ -253,17 +304,33 @@ export default function Login() {
   };
 
   const switchInfo = useMemo(() => {
+    void dbTick;
     return getUserAccessSwitchInfo(authenticatedStakeUser);
-  }, [authenticatedStakeUser]);
+  }, [authenticatedStakeUser, dbTick]);
+
+  const activeStakeName = useMemo(() => {
+    void dbTick;
+    return (
+      (authenticatedStakeUser?.stakeId ? db.getStake(authenticatedStakeUser.stakeId)?.name : undefined) ||
+      'Estaca Contagem'
+    );
+  }, [authenticatedStakeUser?.stakeId, dbTick]);
 
   const availableUnits = useMemo(() => {
+    void dbTick;
     if (switchInfo.isHighCouncil && !switchInfo.isPresidency) {
       return switchInfo.responsibleUnits;
     }
     return switchInfo.responsibleUnits.length > 0
       ? switchInfo.responsibleUnits
-      : db.getUnits().filter(u => u.active !== false);
-  }, [switchInfo]);
+      : db
+          .getUnits()
+          .filter(
+            (u) =>
+              u.active !== false &&
+              (!authenticatedStakeUser?.stakeId || u.stakeId === authenticatedStakeUser.stakeId)
+          );
+  }, [switchInfo, authenticatedStakeUser?.stakeId, dbTick]);
 
   return (
     <main
@@ -479,6 +546,7 @@ export default function Login() {
                     onClick={() => {
                       if (authenticatedStakeUser) {
                         localStorage.removeItem('contagem_stake_user');
+                        sessionStorage.removeItem('contagem_stake_user');
                         if (setSessionUser) {
                           setSessionUser(authenticatedStakeUser);
                         } else {
@@ -496,7 +564,7 @@ export default function Login() {
                       </div>
                       <div>
                         <h2 className="font-bold text-on-surface text-base group-hover:text-primary transition-colors leading-snug">
-                          Estaca Contagem
+                          {activeStakeName}
                         </h2>
                       </div>
                     </div>
