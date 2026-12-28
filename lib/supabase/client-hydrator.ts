@@ -4,13 +4,39 @@ import { db } from '@/lib/storage';
 import type {
   AttendanceRecord,
   AttendanceSession,
+  ConferenceAssignment,
+  ConferenceAttendance,
+  CouncilCallingAction,
+  CouncilMeetingScheduleItem,
+  CouncilMeetingTopicItem,
   FamilyMemberLink,
   FamilyRole,
   Member,
+  MissionaryCoordinationAction,
+  MissionaryCoordinationMeeting,
+  MissionaryCoordinationStatus,
+  MissionaryCoordinationWeekStatus,
+  MissionaryGeneralTopics,
+  MissionaryMeetingParticipant,
+  MissionaryPersonDiscussion,
+  SacramentalMeetingRecord,
   Stake,
+  StakeAssignment,
+  StakeCalling,
+  StakeConference,
+  StakeConferenceSession,
+  StakeCouncilMeeting,
+  StakeCouncilRegularSchedule,
   StakeIndicatorSettings,
+  StakeOrganization,
+  StakeScheduleTopic,
+  StakeSpeakingAssignment,
+  StakeSpeakingProgram,
+  StakeSumoProfile,
+  StakeSumoResponsibility,
   Unit,
   UnitCalling,
+  UnitConference,
   UnitFamily,
   UnitGroup,
   UnitMeeting,
@@ -19,7 +45,12 @@ import type {
   User,
   UserAccount,
   UserAccountPermissions,
+  WelcomeMemberTemplates,
 } from '@/lib/types';
+import {
+  SacramentalMinutesService,
+  WelcomeMemberTemplatesService,
+} from '@/lib/services/sacramental-minutes';
 import { normalizeAddressJson, normalizeIsoDate } from '@/lib/repositories/mappers';
 import { createSupabaseBrowserClient } from './browser';
 
@@ -216,6 +247,234 @@ interface UserUnitDelegationRowRaw {
   unit_id: string;
 }
 
+interface SacramentalMinuteRowRaw {
+  id: string;
+  stake_id: string;
+  unit_id: string;
+  group_id: string | null;
+  meeting_date: string;
+  content: Record<string, unknown> | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface WelcomeTemplateRowRaw {
+  unit_id: string;
+  stake_id: string;
+  templates: WelcomeMemberTemplates | Record<string, unknown> | null;
+  updated_at: string;
+}
+
+interface UnitConferenceRowRaw {
+  id: string;
+  stake_id: string;
+  unit_id: string;
+  conference_date: string;
+  payload: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MissionaryStatusRowRaw {
+  id: string;
+  stake_id: string;
+  unit_id: string;
+  month: number;
+  year: number;
+  week1: boolean;
+  week2: boolean;
+  week3: boolean;
+  week4: boolean;
+  week5: boolean;
+  week6: boolean;
+  updated_at: string;
+}
+
+interface MissionaryMeetingRowRaw {
+  id: string;
+  stake_id: string;
+  unit_id: string;
+  meeting_date: string;
+  month: number;
+  week_number: number;
+  format: 'presencial' | 'online';
+  is_draft: boolean;
+  participants: MissionaryMeetingParticipant[] | null;
+  reviewed_action_updates: MissionaryCoordinationMeeting['reviewedActionUpdates'] | null;
+  discussions: MissionaryPersonDiscussion[] | null;
+  general_topics: MissionaryGeneralTopics | null;
+  new_action_item_ids: string[] | null;
+  summary_snapshot: MissionaryCoordinationMeeting['summarySnapshot'] | null;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MissionaryActionRowRaw {
+  id: string;
+  stake_id: string;
+  unit_id: string;
+  meeting_id: string | null;
+  what: string;
+  who: string | null;
+  who_id: string | null;
+  how: string | null;
+  when_text: string | null;
+  due_date: string | null;
+  who_follows_up: string | null;
+  related_person_id: string | null;
+  related_category: 'amigo' | 'novo_membro' | 'retornando' | 'geral';
+  status: 'pendente' | 'em_andamento' | 'concluido' | 'cancelado';
+  outcome: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeCouncilScheduleRowRaw {
+  stake_id: string;
+  items: CouncilMeetingScheduleItem[] | null;
+  default_online_url: string | null;
+  updated_at: string;
+}
+
+interface StakeCouncilMeetingRowRaw {
+  id: string;
+  stake_id: string;
+  meeting_date: string;
+  meeting_time: string | null;
+  location: string | null;
+  online_url: string | null;
+  meeting_format: 'presencial' | 'online' | 'hibrida' | null;
+  status: 'agendada' | 'realizada' | 'cancelada';
+  attendee_member_ids: string[] | null;
+  minute_topics: CouncilMeetingTopicItem[] | null;
+  callings_sustained: CouncilCallingAction[] | null;
+  callings_released: CouncilCallingAction[] | null;
+  presided_by: string | null;
+  conducted_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeSpeakingProgramRowRaw {
+  id: string;
+  stake_id: string;
+  program_date: string;
+  status: 'draft' | 'published' | 'completed';
+  topics: StakeScheduleTopic[] | null;
+  special_type: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeSpeakingAssignmentRowRaw {
+  id: string;
+  stake_id: string;
+  program_id: string;
+  responsible_unit_id: string | null;
+  group_id: string | null;
+  speaker_leader_id: string | null;
+  speaker_member_id: string | null;
+  speaker_name: string | null;
+  status: 'pending' | 'confirmed' | 'completed' | 'replaced';
+  is_ward_conference: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeOrganizationRowRaw {
+  id: string;
+  stake_id: string;
+  name: string;
+  org_type: string;
+  status: 'active' | 'inactive';
+  display_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeCallingRowRaw {
+  id: string;
+  stake_id: string;
+  organization_id: string | null;
+  member_id: string | null;
+  title: string;
+  status: 'active' | 'released';
+  sustained_at: string | null;
+  released_at: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeSumoProfileRowRaw {
+  id: string;
+  stake_id: string;
+  member_id: string | null;
+  unit_id: string | null;
+  responsibilities: StakeSumoResponsibility[] | null;
+  is_auditor: boolean;
+  report_sunday: number | null;
+  support_date: string | null;
+  quorum_type: string | null;
+  stake_leader_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeAssignmentRowRaw {
+  id: string;
+  stake_id: string;
+  member_id: string | null;
+  title: string;
+  responsibility_type: string | null;
+  related_unit_ids: string[] | null;
+  related_organization_id: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  status: 'active' | 'inactive';
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeConferenceRowRaw {
+  id: string;
+  stake_id: string;
+  title: string;
+  conference_year: number;
+  conference_month: number;
+  semester: number | null;
+  unit_colors: Record<string, string> | null;
+  status: 'draft' | 'active' | 'completed' | 'archived';
+  created_at: string;
+  updated_at: string;
+}
+
+interface StakeConferenceSessionRowRaw {
+  id: string;
+  stake_id: string;
+  conference_id: string;
+  session_type: StakeConferenceSession['type'];
+  title: string;
+  session_date: string;
+  start_time: string | null;
+  payload: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ConferencePayloadRowRaw {
+  id: string;
+  stake_id: string;
+  conference_id: string;
+  unit_id: string | null;
+  payload: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SupabaseHydrationRows {
   stakes: StakeRowRaw[];
   units: UnitRowRaw[];
@@ -230,6 +489,22 @@ export interface SupabaseHydrationRows {
   indicatorSettings?: StakeIndicatorSettingsRowRaw[];
   userProfiles?: UserProfileRowRaw[];
   delegatedUnitIds?: string[];
+  unitConferences?: UnitConferenceRowRaw[];
+  missionaryStatuses?: MissionaryStatusRowRaw[];
+  missionaryMeetings?: MissionaryMeetingRowRaw[];
+  missionaryActions?: MissionaryActionRowRaw[];
+  councilSchedules?: StakeCouncilScheduleRowRaw[];
+  councilMeetings?: StakeCouncilMeetingRowRaw[];
+  speakingPrograms?: StakeSpeakingProgramRowRaw[];
+  speakingAssignments?: StakeSpeakingAssignmentRowRaw[];
+  stakeOrganizations?: StakeOrganizationRowRaw[];
+  stakeCallings?: StakeCallingRowRaw[];
+  stakeSumoProfiles?: StakeSumoProfileRowRaw[];
+  stakeAssignments?: StakeAssignmentRowRaw[];
+  stakeConferences?: StakeConferenceRowRaw[];
+  stakeConferenceSessions?: StakeConferenceSessionRowRaw[];
+  conferenceAssignments?: ConferencePayloadRowRaw[];
+  conferenceAttendances?: ConferencePayloadRowRaw[];
 }
 
 const STAKE_COLUMNS = 'id, name, status, created_at, updated_at';
@@ -252,6 +527,75 @@ const STAKE_INDICATOR_SETTINGS_COLUMNS = 'stake_id, settings, updated_at';
 const USER_PROFILE_COLUMNS =
   'id, stake_id, unit_id, member_id, username, email, role, calling_title, access_mode, unit_access_scope, unit_full_access, status, created_at, updated_at';
 const USER_UNIT_DELEGATION_COLUMNS = 'unit_id';
+const SACRAMENTAL_MINUTE_COLUMNS =
+  'id, stake_id, unit_id, group_id, meeting_date, content, version, created_at, updated_at';
+const WELCOME_TEMPLATE_COLUMNS = 'unit_id, stake_id, templates, updated_at';
+const UNIT_CONFERENCE_COLUMNS =
+  'id, stake_id, unit_id, conference_date, payload, created_at, updated_at';
+const MISSIONARY_STATUS_COLUMNS =
+  'id, stake_id, unit_id, month, year, week1, week2, week3, week4, week5, week6, updated_at';
+const MISSIONARY_MEETING_COLUMNS =
+  'id, stake_id, unit_id, meeting_date, month, week_number, format, is_draft, participants, reviewed_action_updates, discussions, general_topics, new_action_item_ids, summary_snapshot, created_by_user_id, created_at, updated_at';
+const MISSIONARY_ACTION_COLUMNS =
+  'id, stake_id, unit_id, meeting_id, what, who, who_id, how, when_text, due_date, who_follows_up, related_person_id, related_category, status, outcome, created_at, updated_at';
+const STAKE_COUNCIL_SCHEDULE_COLUMNS = 'stake_id, items, default_online_url, updated_at';
+const STAKE_COUNCIL_MEETING_COLUMNS =
+  'id, stake_id, meeting_date, meeting_time, location, online_url, meeting_format, status, attendee_member_ids, minute_topics, callings_sustained, callings_released, presided_by, conducted_by, created_at, updated_at';
+const STAKE_SPEAKING_PROGRAM_COLUMNS =
+  'id, stake_id, program_date, status, topics, special_type, published_at, created_at, updated_at';
+const STAKE_SPEAKING_ASSIGNMENT_COLUMNS =
+  'id, stake_id, program_id, responsible_unit_id, group_id, speaker_leader_id, speaker_member_id, speaker_name, status, is_ward_conference, created_at, updated_at';
+const STAKE_ORGANIZATION_COLUMNS =
+  'id, stake_id, name, org_type, status, display_order, created_at, updated_at';
+const STAKE_CALLING_COLUMNS =
+  'id, stake_id, organization_id, member_id, title, status, sustained_at, released_at, notes, created_at, updated_at';
+const STAKE_SUMO_PROFILE_COLUMNS =
+  'id, stake_id, member_id, unit_id, responsibilities, is_auditor, report_sunday, support_date, quorum_type, stake_leader_id, created_at, updated_at';
+const STAKE_ASSIGNMENT_COLUMNS =
+  'id, stake_id, member_id, title, responsibility_type, related_unit_ids, related_organization_id, start_date, end_date, status, created_at, updated_at';
+const STAKE_CONFERENCE_COLUMNS =
+  'id, stake_id, title, conference_year, conference_month, semester, unit_colors, status, created_at, updated_at';
+const STAKE_CONFERENCE_SESSION_COLUMNS =
+  'id, stake_id, conference_id, session_type, title, session_date, start_time, payload, created_at, updated_at';
+const CONFERENCE_PAYLOAD_COLUMNS = 'id, stake_id, conference_id, unit_id, payload, created_at, updated_at';
+
+function mapWeekBoolean(completed: boolean): MissionaryCoordinationWeekStatus {
+  return completed ? 'completed' : 'not_informed';
+}
+
+function mapActionStatusFromDb(
+  status: MissionaryActionRowRaw['status']
+): MissionaryCoordinationAction['status'] {
+  if (status === 'em_andamento') return 'in_progress';
+  if (status === 'concluido') return 'completed';
+  if (status === 'cancelado') return 'cancelled';
+  return 'planned';
+}
+
+function mapCouncilStatusFromDb(
+  status: StakeCouncilMeetingRowRaw['status']
+): StakeCouncilMeeting['status'] {
+  if (status === 'realizada') return 'completed';
+  if (status === 'cancelada') return 'canceled';
+  return 'scheduled';
+}
+
+function mapSpeakingAssignmentStatusFromDb(
+  status: StakeSpeakingAssignmentRowRaw['status']
+): StakeSpeakingAssignment['status'] {
+  if (status === 'completed') return 'completed';
+  if (status === 'replaced') return 'canceled';
+  return 'scheduled';
+}
+
+function mapStakeConferenceStatusFromDb(
+  status: StakeConferenceRowRaw['status']
+): StakeConference['status'] {
+  if (status === 'active') return 'scheduled';
+  if (status === 'completed') return 'completed';
+  if (status === 'archived') return 'canceled';
+  return 'draft';
+}
 
 function buildEmptyPermissions(
   accessMode: 'geral' | 'restrito',
@@ -583,6 +927,267 @@ export function buildDbDataFromSupabaseRows(
     });
   }
 
+  const stakeOrganizations: StakeOrganization[] = (rows.stakeOrganizations || []).map((row) => ({
+    id: row.id,
+    stakeId: row.stake_id,
+    name: row.name,
+    type: row.org_type,
+    status: row.status,
+    displayOrder: row.display_order,
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const stakeCallings: StakeCalling[] = (rows.stakeCallings || []).map((row) => ({
+    id: row.id,
+    stakeId: row.stake_id,
+    organizationId: row.organization_id || '',
+    memberId: row.member_id || '',
+    title: row.title,
+    status: row.status,
+    sustainedAt: normalizeIsoDate(row.sustained_at) || undefined,
+    releasedAt: normalizeIsoDate(row.released_at) || undefined,
+    notes: row.notes || undefined,
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const stakeSumoProfiles: StakeSumoProfile[] = (rows.stakeSumoProfiles || []).map((row) => ({
+    id: row.id,
+    stakeId: row.stake_id,
+    memberId: row.member_id || '',
+    unitId: row.unit_id || undefined,
+    responsibilities: Array.isArray(row.responsibilities) ? row.responsibilities : [],
+    isAuditor: Boolean(row.is_auditor),
+    reportSunday: row.report_sunday != null ? String(row.report_sunday) : undefined,
+    supportDate: normalizeIsoDate(row.support_date) || undefined,
+    quorumType: row.quorum_type || undefined,
+    stakeLeaderId: row.stake_leader_id || undefined,
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const stakeAssignments: StakeAssignment[] = (rows.stakeAssignments || []).map((row) => ({
+    id: row.id,
+    stakeId: row.stake_id,
+    memberId: row.member_id || '',
+    title: row.title,
+    responsibilityType: row.responsibility_type || '',
+    relatedUnitIds: Array.isArray(row.related_unit_ids) ? row.related_unit_ids : [],
+    relatedOrganizationId: row.related_organization_id || undefined,
+    startDate: normalizeIsoDate(row.start_date) || '',
+    endDate: normalizeIsoDate(row.end_date) || undefined,
+    status: row.status === 'inactive' ? 'completed' : 'active',
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const stakeCouncilSchedules: StakeCouncilRegularSchedule[] = (rows.councilSchedules || []).map(
+    (row) => ({
+      stakeId: row.stake_id,
+      items: Array.isArray(row.items) ? row.items : [],
+      defaultOnlineUrl: row.default_online_url || undefined,
+      updatedAt: row.updated_at || nowIso,
+    })
+  );
+
+  const stakeCouncilMeetings: StakeCouncilMeeting[] = (rows.councilMeetings || []).map((row) => ({
+    id: row.id,
+    stakeId: row.stake_id,
+    date: normalizeIsoDate(row.meeting_date) || '',
+    time: row.meeting_time || undefined,
+    location: row.location || undefined,
+    onlineUrl: row.online_url || undefined,
+    meetingFormat:
+      row.meeting_format === 'online'
+        ? 'online'
+        : row.meeting_format === 'presencial' || row.meeting_format === 'hibrida'
+          ? 'in_person'
+          : undefined,
+    status: mapCouncilStatusFromDb(row.status),
+    attendeeMemberIds: Array.isArray(row.attendee_member_ids) ? row.attendee_member_ids : [],
+    minuteTopics: Array.isArray(row.minute_topics) ? row.minute_topics : [],
+    callingsSustained: Array.isArray(row.callings_sustained) ? row.callings_sustained : [],
+    callingsReleased: Array.isArray(row.callings_released) ? row.callings_released : [],
+    presidedBy: row.presided_by || undefined,
+    conductedBy: row.conducted_by || undefined,
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const stakeSpeakingPrograms: StakeSpeakingProgram[] = (rows.speakingPrograms || []).map(
+    (row) => ({
+      id: row.id,
+      stakeId: row.stake_id,
+      date: normalizeIsoDate(row.program_date) || '',
+      status: row.status,
+      topics: Array.isArray(row.topics) ? row.topics : [],
+      specialType:
+        (row.special_type as StakeSpeakingProgram['specialType'] | null) || undefined,
+      publishedAt: row.published_at || undefined,
+      createdAt: row.created_at || nowIso,
+      updatedAt: row.updated_at || nowIso,
+    })
+  );
+
+  const stakeSpeakingAssignments: StakeSpeakingAssignment[] = (
+    rows.speakingAssignments || []
+  ).map((row) => ({
+    id: row.id,
+    programId: row.program_id,
+    responsibleUnitId: row.responsible_unit_id || '',
+    groupId: row.group_id || undefined,
+    speakerLeaderId: row.speaker_leader_id || undefined,
+    speakerMemberId: row.speaker_member_id || undefined,
+    speakerName: row.speaker_name || undefined,
+    status: mapSpeakingAssignmentStatusFromDb(row.status),
+    isWardConference: Boolean(row.is_ward_conference),
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const missionaryCoordinationStatuses: MissionaryCoordinationStatus[] = (
+    rows.missionaryStatuses || []
+  ).map((row) => ({
+    id: row.id,
+    stakeId: row.stake_id,
+    unitId: row.unit_id,
+    month: row.month,
+    year: row.year,
+    week1: mapWeekBoolean(row.week1),
+    week2: mapWeekBoolean(row.week2),
+    week3: mapWeekBoolean(row.week3),
+    week4: mapWeekBoolean(row.week4),
+    week5: mapWeekBoolean(row.week5),
+    week6: mapWeekBoolean(row.week6),
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const missionaryCoordinationMeetings: MissionaryCoordinationMeeting[] = (
+    rows.missionaryMeetings || []
+  ).map((row) => ({
+    id: row.id,
+    stakeId: row.stake_id,
+    unitId: row.unit_id,
+    date: normalizeIsoDate(row.meeting_date) || '',
+    month: row.month,
+    weekNumber: row.week_number,
+    format: row.format,
+    isDraft: Boolean(row.is_draft),
+    participants: Array.isArray(row.participants) ? row.participants : [],
+    reviewedActionUpdates: Array.isArray(row.reviewed_action_updates)
+      ? row.reviewed_action_updates
+      : [],
+    discussions: Array.isArray(row.discussions) ? row.discussions : [],
+    generalTopics: row.general_topics || undefined,
+    newActionItemIds: Array.isArray(row.new_action_item_ids) ? row.new_action_item_ids : [],
+    summarySnapshot: row.summary_snapshot || undefined,
+    createdByUserId: row.created_by_user_id || undefined,
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const missionaryActions: MissionaryCoordinationAction[] = (rows.missionaryActions || []).map(
+    (row) => ({
+      id: row.id,
+      stakeId: row.stake_id,
+      unitId: row.unit_id,
+      meetingId: row.meeting_id || undefined,
+      what: row.what,
+      who: row.who || '',
+      whoId: row.who_id || undefined,
+      how: row.how || undefined,
+      when: row.when_text || '',
+      dueDate: normalizeIsoDate(row.due_date) || undefined,
+      whoFollowsUp: row.who_follows_up || undefined,
+      relatedPersonId: row.related_person_id || undefined,
+      relatedCategory: row.related_category,
+      status: mapActionStatusFromDb(row.status),
+      outcome: (row.outcome as MissionaryCoordinationAction['outcome'] | null) || undefined,
+      createdAt: row.created_at || nowIso,
+      updatedAt: row.updated_at || nowIso,
+    })
+  );
+
+  const unitConferences: UnitConference[] = (rows.unitConferences || []).map((row) => {
+    const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+    return {
+      id: row.id,
+      stakeId: row.stake_id,
+      unitId: row.unit_id,
+      date: normalizeIsoDate(row.conference_date) || '',
+      time: typeof payload.time === 'string' ? payload.time : undefined,
+      customLocation:
+        typeof payload.customLocation === 'string' ? payload.customLocation : undefined,
+      customOnlineUrl:
+        typeof payload.customOnlineUrl === 'string' ? payload.customOnlineUrl : undefined,
+      notes: typeof payload.notes === 'string' ? payload.notes : undefined,
+      createdAt: row.created_at || nowIso,
+      updatedAt: row.updated_at || nowIso,
+    };
+  });
+
+  const stakeConferences: StakeConference[] = (rows.stakeConferences || []).map((row) => ({
+    id: row.id,
+    stakeId: row.stake_id,
+    title: row.title,
+    year: row.conference_year,
+    month: row.conference_month,
+    semester: row.semester === 1 ? 'first' : row.semester === 2 ? 'second' : undefined,
+    unitColors:
+      row.unit_colors && typeof row.unit_colors === 'object' ? row.unit_colors : undefined,
+    status: mapStakeConferenceStatusFromDb(row.status),
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  }));
+
+  const stakeConferenceSessions: StakeConferenceSession[] = (
+    rows.stakeConferenceSessions || []
+  ).map((row) => {
+    const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+    return {
+      ...(payload as Partial<StakeConferenceSession>),
+      id: row.id,
+      conferenceId: row.conference_id,
+      type: row.session_type,
+      title: row.title,
+      date: normalizeIsoDate(row.session_date) || '',
+      startTime: row.start_time || undefined,
+      createdAt: row.created_at || nowIso,
+      updatedAt: row.updated_at || nowIso,
+    };
+  });
+
+  const conferenceAssignments: ConferenceAssignment[] = (rows.conferenceAssignments || []).map(
+    (row) => {
+      const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+      return {
+        ...(payload as Partial<ConferenceAssignment>),
+        id: row.id,
+        conferenceId: row.conference_id,
+        unitId: row.unit_id || undefined,
+        type: typeof payload.type === 'string' ? payload.type : 'geral',
+        createdAt: row.created_at || nowIso,
+        updatedAt: row.updated_at || nowIso,
+      };
+    }
+  );
+
+  const conferenceAttendances: ConferenceAttendance[] = (rows.conferenceAttendances || []).map(
+    (row) => {
+      const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+      return {
+        ...(payload as Partial<ConferenceAttendance>),
+        id: row.id,
+        conferenceId: row.conference_id,
+        unitId: row.unit_id || '',
+        quantity: Number(payload.quantity || 0),
+        createdAt: row.created_at || nowIso,
+        updatedAt: row.updated_at || nowIso,
+      };
+    }
+  );
+
   return {
     users: Array.from(usersById.values()),
     stakes,
@@ -592,25 +1197,25 @@ export function buildDbDataFromSupabaseRows(
     sessions,
     records,
     unitProfiles,
-    stakeOrganizations: [],
-    stakeCallings: [],
-    stakeAssignments: [],
-    stakeCouncilMeetings: [],
-    stakeCouncilSchedules: [],
-    stakeSpeakingPrograms: [],
-    stakeSpeakingAssignments: [],
-    stakeConferences: [],
-    stakeConferenceSessions: [],
+    stakeOrganizations,
+    stakeCallings,
+    stakeAssignments,
+    stakeCouncilMeetings,
+    stakeCouncilSchedules,
+    stakeSpeakingPrograms,
+    stakeSpeakingAssignments,
+    stakeConferences,
+    stakeConferenceSessions,
     stakeConferenceSessionSpeakers: [],
-    conferenceAssignments: [],
-    conferenceAttendances: [],
+    conferenceAssignments,
+    conferenceAttendances,
     stakeConferenceTransmissions: [],
     stakeConferenceContents: [],
     stakeMissionCoordinations: [],
-    stakeSumoProfiles: [],
-    missionaryCoordinationMeetings: [],
-    missionaryCoordinationStatuses: [],
-    missionaryActions: [],
+    stakeSumoProfiles,
+    missionaryCoordinationMeetings,
+    missionaryCoordinationStatuses,
+    missionaryActions,
     unitCallings,
     stakeLeadershipCallings,
     retroactivePermissions: [],
@@ -619,7 +1224,7 @@ export function buildDbDataFromSupabaseRows(
     passwordResetTokens: [],
     families,
     unitReorganizations: [],
-    unitConferences: [],
+    unitConferences,
     stakeIndicatorSettings,
     conferenceConfirmationForms: [],
     conferenceConfirmationResponses: [],
@@ -689,6 +1294,24 @@ export async function hydrateLocalStoreFromSupabase(
         indicatorSettings,
         userProfiles,
         delegationRows,
+        sacramentalMinutesRows,
+        welcomeTemplateRows,
+        unitConferences,
+        missionaryStatuses,
+        missionaryMeetings,
+        missionaryActions,
+        councilSchedules,
+        councilMeetings,
+        speakingPrograms,
+        speakingAssignments,
+        stakeOrganizations,
+        stakeCallings,
+        stakeSumoProfiles,
+        stakeAssignments,
+        stakeConferences,
+        stakeConferenceSessions,
+        conferenceAssignments,
+        conferenceAttendances,
       ] = await Promise.all([
         client
           .from('stakes')
@@ -775,6 +1398,118 @@ export async function hydrateLocalStoreFromSupabase(
           : Promise.resolve(
               session.delegatedUnitIds.map((unit_id) => ({ unit_id }))
             ),
+        fetchSecondaryRows<SacramentalMinuteRowRaw>(
+          client
+            .from('sacramental_minutes')
+            .select(SACRAMENTAL_MINUTE_COLUMNS)
+            .eq('stake_id', session.stakeId)
+            .order('meeting_date', { ascending: false })
+        ),
+        fetchSecondaryRows<WelcomeTemplateRowRaw>(
+          client
+            .from('welcome_member_templates')
+            .select(WELCOME_TEMPLATE_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<UnitConferenceRowRaw>(
+          client
+            .from('unit_conferences')
+            .select(UNIT_CONFERENCE_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<MissionaryStatusRowRaw>(
+          client
+            .from('missionary_coordination_status')
+            .select(MISSIONARY_STATUS_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<MissionaryMeetingRowRaw>(
+          client
+            .from('missionary_coordination_meetings')
+            .select(MISSIONARY_MEETING_COLUMNS)
+            .eq('stake_id', session.stakeId)
+            .order('meeting_date', { ascending: false })
+        ),
+        fetchSecondaryRows<MissionaryActionRowRaw>(
+          client
+            .from('missionary_coordination_actions')
+            .select(MISSIONARY_ACTION_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<StakeCouncilScheduleRowRaw>(
+          client
+            .from('stake_council_schedules')
+            .select(STAKE_COUNCIL_SCHEDULE_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<StakeCouncilMeetingRowRaw>(
+          client
+            .from('stake_council_meetings')
+            .select(STAKE_COUNCIL_MEETING_COLUMNS)
+            .eq('stake_id', session.stakeId)
+            .order('meeting_date', { ascending: false })
+        ),
+        fetchSecondaryRows<StakeSpeakingProgramRowRaw>(
+          client
+            .from('stake_speaking_programs')
+            .select(STAKE_SPEAKING_PROGRAM_COLUMNS)
+            .eq('stake_id', session.stakeId)
+            .order('program_date', { ascending: false })
+        ),
+        fetchSecondaryRows<StakeSpeakingAssignmentRowRaw>(
+          client
+            .from('stake_speaking_assignments')
+            .select(STAKE_SPEAKING_ASSIGNMENT_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<StakeOrganizationRowRaw>(
+          client
+            .from('stake_organizations')
+            .select(STAKE_ORGANIZATION_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<StakeCallingRowRaw>(
+          client
+            .from('stake_callings')
+            .select(STAKE_CALLING_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<StakeSumoProfileRowRaw>(
+          client
+            .from('stake_sumo_profiles')
+            .select(STAKE_SUMO_PROFILE_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<StakeAssignmentRowRaw>(
+          client
+            .from('stake_assignments')
+            .select(STAKE_ASSIGNMENT_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<StakeConferenceRowRaw>(
+          client
+            .from('stake_conferences')
+            .select(STAKE_CONFERENCE_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<StakeConferenceSessionRowRaw>(
+          client
+            .from('stake_conference_sessions')
+            .select(STAKE_CONFERENCE_SESSION_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<ConferencePayloadRowRaw>(
+          client
+            .from('conference_assignments')
+            .select(CONFERENCE_PAYLOAD_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
+        fetchSecondaryRows<ConferencePayloadRowRaw>(
+          client
+            .from('conference_attendances')
+            .select(CONFERENCE_PAYLOAD_COLUMNS)
+            .eq('stake_id', session.stakeId)
+        ),
       ]);
 
       if (stakesRes.error) {
@@ -815,10 +1550,53 @@ export async function hydrateLocalStoreFromSupabase(
         indicatorSettings,
         userProfiles,
         delegatedUnitIds: delegationRows.map((d) => d.unit_id),
+        unitConferences,
+        missionaryStatuses,
+        missionaryMeetings,
+        missionaryActions,
+        councilSchedules,
+        councilMeetings,
+        speakingPrograms,
+        speakingAssignments,
+        stakeOrganizations,
+        stakeCallings,
+        stakeSumoProfiles,
+        stakeAssignments,
+        stakeConferences,
+        stakeConferenceSessions,
+        conferenceAssignments,
+        conferenceAttendances,
       });
 
       const store = options?.store ?? db;
       store.replaceWithRemoteSnapshot(snapshot);
+
+      const mappedMinutes: SacramentalMeetingRecord[] = sacramentalMinutesRows.map((row) => {
+        const content = (row.content && typeof row.content === 'object' ? row.content : {}) as Partial<SacramentalMeetingRecord>;
+        return {
+          ...content,
+          id: row.id,
+          unitId: row.unit_id,
+          groupId: row.group_id || undefined,
+          date: normalizeIsoDate(row.meeting_date) || '',
+          _version: row.version,
+          createdAt: row.created_at || new Date().toISOString(),
+          updatedAt: row.updated_at || new Date().toISOString(),
+        };
+      });
+      SacramentalMinutesService.replaceWithRemoteMinutes(mappedMinutes);
+
+      const templatesByUnit: Record<string, WelcomeMemberTemplates> = {};
+      for (const row of welcomeTemplateRows) {
+        if (row.templates && typeof row.templates === 'object' && !Array.isArray(row.templates)) {
+          templatesByUnit[row.unit_id] = {
+            ...(row.templates as WelcomeMemberTemplates),
+            unitId: row.unit_id,
+          };
+        }
+      }
+      WelcomeMemberTemplatesService.replaceWithRemoteTemplates(templatesByUnit);
+
       cachedHydrationKey = key;
       return { ok: true, fromCache: false };
     } catch {
