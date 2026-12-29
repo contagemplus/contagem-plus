@@ -13,6 +13,7 @@ const PRECACHE_ASSETS = [
   '/icon-512.png',
   '/icon-maskable-192.png',
   '/icon-maskable-512.png',
+  '/icon-badge-96.png',
   '/apple-touch-icon.png',
   '/fonts/material-symbols-outlined.woff2',
 ];
@@ -236,7 +237,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body,
     icon: sanitizeNotificationAssetPath(payload.icon, '/icon-192.png'),
-    badge: sanitizeNotificationAssetPath(payload.badge, '/icon-maskable-192.png'),
+    badge: sanitizeNotificationAssetPath(payload.badge, '/icon-badge-96.png'),
     tag,
     renotify: Boolean(payload.renotify),
     data: { url: targetUrl },

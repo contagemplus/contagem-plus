@@ -3,10 +3,59 @@ import path from 'path';
 import sharp from 'sharp';
 
 const svgPath = path.resolve('public/favicon.svg');
-const svgBuffer = fs.readFileSync(svgPath);
+const svgContent = fs.readFileSync(svgPath, 'utf8');
+const svgBuffer = Buffer.from(svgContent, 'utf8');
+const badgeOnly = process.argv.includes('--badge-only');
+
+async function generateMonochromeBadge() {
+  const foregroundMatch = svgContent.match(
+    /<g\s+transform="([^"]+)">\s*<path\s+d="([^"]+)"[^>]*fill="rgb\(253,253,253\)"[^>]*\/>\s*<\/g>/
+  );
+  if (!foregroundMatch) {
+    throw new Error('Could not find white foreground logo path in public/favicon.svg');
+  }
+
+  const [, groupTransform, pathData] = foregroundMatch;
+  const monochromeSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1024" height="1024" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+  <g transform="${groupTransform}">
+    <path d="${pathData}" fill="#FFFFFF" fill-opacity="1"/>
+  </g>
+</svg>`;
+
+  const trimmed = await sharp(Buffer.from(monochromeSvg, 'utf8'))
+    .png()
+    .trim()
+    .toBuffer();
+
+  const badgeBuffer = await sharp(trimmed)
+    .resize(84, 84, {
+      fit: 'contain',
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .extend({
+      top: 6,
+      bottom: 6,
+      left: 6,
+      right: 6,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .png()
+    .toBuffer();
+
+  const outPath = path.resolve('public/icon-badge-96.png');
+  fs.writeFileSync(outPath, badgeBuffer);
+  console.log('Created public/icon-badge-96.png (96x96 monochrome transparent badge)');
+}
 
 async function generate() {
+  if (badgeOnly) {
+    console.log('Generating monochrome notification badge from public/favicon.svg...');
+    await generateMonochromeBadge();
+    return;
+  }
+
   console.log('Generating PNGs and ICO from favicon.svg...');
+  await generateMonochromeBadge();
 
   // 1. Generate PNGs
   const sizes = [16, 32, 48, 180, 192, 512];
