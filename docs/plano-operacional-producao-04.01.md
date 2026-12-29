@@ -13,7 +13,7 @@
 - **Governança LGPD preenchida e aprovada:** [governanca-lgpd-templates-03.09.md](./governanca-lgpd-templates-03.09.md) (**Estaca Contagem Brasil de Sião**, `0` placeholders `[PREENCHER]`, `node scripts/verify-pre-0401-gates.mjs --strict-prod` = `readyForProdStrict: true`).
 - **Matriz de acesso e papéis aprovada:** [modelo_permissoes_papeis.md](./modelo_permissoes_papeis.md) e [autenticacao-autorizacao-02.04.md](./autenticacao-autorizacao-02.04.md).
 - **Hardening estrutural concluído:** `proxy.ts` (`GET /api/health` livre sem DB), `supabase/config.toml` (`minimum_password_length = 10`, rotação de refresh token), `.github/dependabot.yml` removido (zero churn de builds automáticos), `SECURITY.md`, *Secret Scanning*, *Push Protection* e *Dependabot Alerts* ativos.
-- **Validação sintética desta etapa (`04.01`):** `tests/db/production-readiness-04.01.test.ts` aplica as 7 migrations em PostgreSQL limpo (sem `seed.sql`) e valida `scripts/verify-prod-env-04.01.sql` retornando `"all_checks_ok": true`.
+- **Validação sintética desta etapa (`04.01`):** `tests/db/production-readiness-04.01.test.ts` aplica as 7 migrations em PostgreSQL limpo (sem `seed.sql`) e valida `supabase/verify-prod-env-04.01.sql` retornando `"all_checks_ok": true`.
 
 ### 1.2 Separação inequívoca Staging × Produção
 
@@ -102,7 +102,7 @@ No painel do projeto **`contagem-plus-prod`**:
 
 ## 5. Passo 4 — Verificação SQL Expurgada Pós-Migration
 
-1. No SQL Editor de **`contagem-plus-prod`**, cole e execute o conteúdo integral de [`scripts/verify-prod-env-04.01.sql`](../scripts/verify-prod-env-04.01.sql).
+1. No SQL Editor de **`contagem-plus-prod`**, cole e execute o conteúdo integral de [`supabase/verify-prod-env-04.01.sql`](../supabase/verify-prod-env-04.01.sql).
    *(É 100% somente-leitura e retorna apenas contagens e booleanos — zero dados pessoais e zero segredos.)*
 2. Confirme que o JSON retornado mostra:
    - **`"all_checks_ok": true`**

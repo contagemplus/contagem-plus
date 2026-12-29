@@ -6,7 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const ROOT = process.cwd();
 const MIGRATIONS_DIR = path.join(ROOT, 'supabase', 'migrations');
-const VERIFY_SQL_PATH = path.join(ROOT, 'scripts', 'verify-prod-env-04.01.sql');
+const VERIFY_SQL_PATH = path.join(ROOT, 'supabase', 'verify-prod-env-04.01.sql');
 const RUNBOOK_PATH = path.join(ROOT, 'docs', 'plano-operacional-producao-04.01.md');
 
 const SUPABASE_SHIM_SQL = `
@@ -113,7 +113,7 @@ describe('04.01 — Validação sintética de ambiente de produção vazio (sem 
     await db.close();
   });
 
-  it('1. scripts/verify-prod-env-04.01.sql valida segurança completa e base 100% vazia após as 7 migrations', async () => {
+  it('1. supabase/verify-prod-env-04.01.sql valida segurança completa e base 100% vazia após as 7 migrations', async () => {
     const verifySql = fs.readFileSync(VERIFY_SQL_PATH, 'utf8');
     const result = await db.query<{ prod_0401_audit_json: string }>(verifySql);
     assert.equal(result.rows.length, 1);
