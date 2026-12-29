@@ -85,15 +85,11 @@ export function VisitorForm({
     }
   };
 
-  const handleSave = () => {
-    const rawActiveData = {
-      ...visitorForms,
-      ...(currentVisitorForm?.fullName?.trim() ? { [visitorFormStep]: currentVisitorForm } : {})
-    };
-    const activeData: Record<number, any> = {};
-    for (const [stepKey, formItem] of Object.entries(rawActiveData)) {
+  const formatVisitorFormsMap = (rawForms: Record<number, any>): Record<number, any> => {
+    const formatted: Record<number, any> = {};
+    for (const [stepKey, formItem] of Object.entries(rawForms)) {
       if (formItem && typeof formItem === 'object') {
-        activeData[Number(stepKey)] = {
+        formatted[Number(stepKey)] = {
           ...formItem,
           fullName: formItem.fullName ? formatBrazilianPersonName(formItem.fullName) : '',
           howMetDetail:
@@ -103,6 +99,15 @@ export function VisitorForm({
         };
       }
     }
+    return formatted;
+  };
+
+  const handleSave = () => {
+    const rawActiveData = {
+      ...visitorForms,
+      ...(currentVisitorForm?.fullName?.trim() ? { [visitorFormStep]: currentVisitorForm } : {})
+    };
+    const activeData = formatVisitorFormsMap(rawActiveData);
     const hasFilledData = Object.values(activeData).some((v: any) => v?.fullName?.trim());
     if (hasFilledData) {
       onSaveAndFinish(activeData);
@@ -187,6 +192,7 @@ export function VisitorForm({
             <Input
               label="Nome Completo"
               placeholder="Ex: João Silva"
+              autoCapitalize="words"
               value={currentVisitorForm.fullName || ""}
               onChange={(e) => updateCurrentVisitor({ fullName: e.target.value })}
               onBlur={() => {
@@ -261,6 +267,7 @@ export function VisitorForm({
                 <Input
                   label="Nome do membro"
                   placeholder="Buscar membro..."
+                  autoCapitalize="words"
                   value={currentVisitorForm.howMetDetail}
                   onChange={(e) => updateCurrentVisitor({ howMetDetail: e.target.value })}
                   onBlur={() => {
@@ -406,7 +413,7 @@ export function VisitorForm({
             </p>
             <div className="flex flex-col gap-3">
               <PrimaryButton
-                onClick={() => onSaveAndFinish(visitorForms)}
+                onClick={() => onSaveAndFinish(formatVisitorFormsMap(visitorForms))}
               >
                 Sim, continuar
               </PrimaryButton>

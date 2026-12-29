@@ -568,6 +568,7 @@ export default function MembroForm() {
               id="fullName" 
               name="fullName" 
               label="Nome Completo" 
+              autoCapitalize="words"
               value={formData.fullName || ''} 
               onChange={handleChange} 
               onBlur={() => {

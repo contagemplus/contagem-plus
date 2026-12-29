@@ -34,6 +34,7 @@ import {
   normalizeSearchString,
   searchByNormalizedName,
 } from '../utils/member-search';
+import { formatBrazilianPersonName } from '../utils/name-formatting';
 
 export const DEFAULT_CONFERENCE_ORGANIZATIONS = [
   'Primária',
@@ -658,9 +659,9 @@ export function validateConferenceFormSubmission(
     form.fields.find((f) => f.systemRole === 'full_name') ||
     form.fields.find((f) => f.type === 'short_text');
   const rawName = fullNameField ? sanitizedAnswers[fullNameField.id] : '';
-  const memberName = (Array.isArray(rawName) ? rawName[0] : rawName || '')
-    .trim()
-    .replace(/\s+/g, ' ');
+  const memberName = formatBrazilianPersonName(
+    Array.isArray(rawName) ? rawName[0] : rawName || ''
+  );
 
   if (!memberName) {
     return {
@@ -679,6 +680,9 @@ export function validateConferenceFormSubmission(
       memberName: '',
       sanitizedAnswers: {},
     };
+  }
+  if (fullNameField) {
+    sanitizedAnswers[fullNameField.id] = memberName;
   }
 
   const unitField = form.fields.find((f) => f.systemRole === 'unit');

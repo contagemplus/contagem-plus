@@ -1238,7 +1238,7 @@ export default function FrequenciaForm() {
                 : formData.howMet,
             invitedBy:
               formData.howMet === "Membro"
-                ? formData.howMetDetail
+                ? formatBrazilianPersonName(formData.howMetDetail)
                 : undefined,
             responsibleOrg:
               formData.responsibleOrg && formData.responsibleOrg !== "Não definido" && formData.responsibleOrg !== "Nenhuma"
@@ -1703,6 +1703,7 @@ export default function FrequenciaForm() {
                 </label>
                 <Input
                   id="input-quick-member-name"
+                  autoCapitalize="words"
                   value={newMemberName}
                   onChange={(e) => setNewMemberName(e.target.value)}
                   onBlur={() => {

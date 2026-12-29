@@ -271,6 +271,7 @@ export function FamilyEditSheet({
             <Input
               type="text"
               placeholder="Ex.: Lopes"
+              autoCapitalize="words"
               value={surname}
               onChange={e => setSurname(e.target.value)}
               onBlur={() => {

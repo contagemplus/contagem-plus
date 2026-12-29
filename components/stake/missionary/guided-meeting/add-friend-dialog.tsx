@@ -171,6 +171,7 @@ export function AddFriendDialog({
         <Input
           label="Nome Completo *"
           placeholder="Nome do amigo ou amiga..."
+          autoCapitalize="words"
           value={fullName}
           onChange={e => setFullName(e.target.value)}
           onBlur={() => {
@@ -257,6 +258,7 @@ export function AddFriendDialog({
           <Input
             label="Nome do membro que convidou (opcional)"
             placeholder="Ex: Irmão Silva..."
+            autoCapitalize="words"
             value={invitedByName}
             onChange={e => setInvitedByName(e.target.value)}
             onBlur={() => {

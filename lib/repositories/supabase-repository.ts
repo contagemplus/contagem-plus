@@ -27,6 +27,7 @@ import {
   type SaveSessionAtomicInput,
   type SaveSessionAtomicResult,
 } from './types';
+import { formatBrazilianPersonName } from '../utils/name-formatting';
 
 export const UNIT_COLUMNS = 'id, stake_id, legacy_id, name, active';
 
@@ -182,7 +183,7 @@ export function createSupabaseRepositories(client: SupabaseClient): DataReposito
         const { data, error } = await client.rpc('create_member_with_history', {
           p_stake_id: input.stakeId,
           p_unit_id: input.unitId,
-          p_full_name: input.fullName,
+          p_full_name: formatBrazilianPersonName(input.fullName),
           p_gender: input.gender,
           p_start_date: input.startDate,
           p_member_status: input.memberStatus || 'membro',
