@@ -24,6 +24,7 @@ import { db } from '@/lib/storage';
 import { 
   calculateMemberStatus, 
   formatBaptismDate, 
+  formatMembershipDurationLabel,
   getNewMemberDurationText, 
   getMemberBaptismDate 
 } from '@/lib/analytics/member-status';
@@ -207,6 +208,9 @@ export function MemberProfileSheet({ member, onClose, user, onUpdate, summaryDat
   const newMemberBadgeText = getNewMemberDurationText(member, ' ');
   const rawBaptismDate = getMemberBaptismDate(member);
   const formattedBaptismDate = formatBaptismDate(rawBaptismDate);
+  const membershipDurationLabel = !member.isFriendOfChurch
+    ? formatMembershipDurationLabel(rawBaptismDate)
+    : null;
 
   const attendanceChip = (() => {
     if (isReturned) {
@@ -372,6 +376,15 @@ export function MemberProfileSheet({ member, onClose, user, onUpdate, summaryDat
                   <div className="flex flex-col">
                     <span className="typography-caption text-on-surface-variant uppercase tracking-wider font-bold">Data de batismo</span>
                     <span className="typography-body text-on-surface font-medium mt-0.5">{formattedBaptismDate}</span>
+                    {membershipDurationLabel && (
+                      <div className="mt-1.5">
+                        <StatusChip
+                          size="sm"
+                          variant="info"
+                          label={membershipDurationLabel}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

@@ -20,6 +20,7 @@ interface CallingAutocompleteProps {
   value: string;
   onChange: (value: string) => void;
   onSelectExisting?: (calling: UnitCalling) => void;
+  onSelectSuggestion?: (item: CallingSuggestionItem) => void;
   callings?: UnitCalling[];
   isRamo?: boolean;
   selectedTopic?: string;
@@ -32,11 +33,21 @@ interface CallingAutocompleteProps {
   onBlur?: () => void;
 }
 
+function normalizeText(value?: string): string {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
 export function CallingAutocomplete({
   label,
   value,
   onChange,
   onSelectExisting,
+  onSelectSuggestion,
   callings = [],
   isRamo = false,
   selectedTopic,
@@ -95,27 +106,48 @@ export function CallingAutocomplete({
   }, [callings, isRamo, excludeSumoTopics]);
 
   const suggestions = useMemo(() => {
+    const normTopic = normalizeText(selectedTopic);
+    const normSubtopic =
+      selectedSubtopic && selectedSubtopic !== '__novo__'
+        ? normalizeText(selectedSubtopic)
+        : '';
+
+    const matchesSelectedScope = (item: CallingSuggestionItem) => {
+      if (normTopic && normalizeText(item.topic) !== normTopic) {
+        return false;
+      }
+      if (normSubtopic && normalizeText(item.subtopic) !== normSubtopic) {
+        return false;
+      }
+      return true;
+    };
+
+    const scopedList = normSubtopic
+      ? allSuggestions.filter(matchesSelectedScope)
+      : allSuggestions;
+
     if (!value || !value.trim()) {
-      // Se não há texto, mostra chamados do tópico selecionado (se houver)
-      if (selectedTopic) {
-        return allSuggestions
-          .filter(item => item.topic.toLowerCase() === selectedTopic.toLowerCase())
+      if (normSubtopic || normTopic) {
+        return scopedList
+          .filter((item) => (!normTopic ? true : normalizeText(item.topic) === normTopic))
           .slice(0, 10);
       }
-      return allSuggestions.slice(0, 8);
+      return scopedList.slice(0, 8);
     }
 
-    const query = value.toLowerCase().trim();
+    const query = normalizeText(value);
 
-    return allSuggestions
-      .filter(item => 
-        item.title.toLowerCase().includes(query) ||
-        item.topic.toLowerCase().includes(query) ||
-        (item.subtopic && item.subtopic.toLowerCase().includes(query)) ||
-        (item.existingCalling?.memberName && item.existingCalling.memberName.toLowerCase().includes(query))
+    return scopedList
+      .filter(
+        (item) =>
+          normalizeText(item.title).includes(query) ||
+          normalizeText(item.topic).includes(query) ||
+          (item.subtopic && normalizeText(item.subtopic).includes(query)) ||
+          (item.existingCalling?.memberName &&
+            normalizeText(item.existingCalling.memberName).includes(query))
       )
       .slice(0, 10);
-  }, [allSuggestions, value, selectedTopic]);
+  }, [allSuggestions, value, selectedTopic, selectedSubtopic]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent | TouchEvent) {
@@ -142,6 +174,9 @@ export function CallingAutocomplete({
 
   const handleSelect = (item: CallingSuggestionItem) => {
     onChange(item.title);
+    if (onSelectSuggestion) {
+      onSelectSuggestion(item);
+    }
     if (item.existingCalling && onSelectExisting) {
       onSelectExisting(item.existingCalling);
     }

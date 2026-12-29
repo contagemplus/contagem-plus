@@ -453,6 +453,81 @@ export interface CallingGroupHierarchical {
 /**
  * Agrupa chamados respeitando Tópicos e Subtópicos na ordem canônica.
  */
+export interface CanonicalSubtopicResolution {
+  canonicalSubtopic?: string;
+  requiresSubtopic: boolean;
+  allowedSubtopics: string[];
+}
+
+function normalizeCallingLookup(value?: string): string {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Resolve automaticamente se um chamado pertence a um subtópico canônico obrigatório.
+ * Exemplo: "Secretário da Ala" (ou qualquer secretário sob "Bispado e Secretários" /
+ * "Presidência do Ramo e Secretários") pertence sempre ao subtópico "Secretários".
+ */
+export function resolveCanonicalCallingSubtopic(
+  topic: string,
+  title: string,
+  isRamo = false
+): CanonicalSubtopicResolution {
+  const normTopic = normalizeCallingLookup(topic);
+  const normTitle = normalizeCallingLookup(title);
+
+  if (!normTopic || !normTitle) {
+    return { canonicalSubtopic: undefined, requiresSubtopic: false, allowedSubtopics: [] };
+  }
+
+  // Regra explícita: secretários do bispado / presidência do ramo ficam sempre no subtópico "Secretários".
+  if (
+    (normTopic === 'bispado e secretarios' || normTopic === 'presidencia do ramo e secretarios') &&
+    normTitle.includes('secretari')
+  ) {
+    return {
+      canonicalSubtopic: 'Secretários',
+      requiresSubtopic: true,
+      allowedSubtopics: ['Secretários'],
+    };
+  }
+
+  const matchedWithSubtopic = new Set<string>();
+  let matchedWithoutSubtopic = false;
+
+  for (const item of OFFICIAL_CALLING_TEMPLATES) {
+    const topicAla = normalizeCallingLookup(formatCallingTextForUnit(item.topic, false));
+    const topicRamo = normalizeCallingLookup(formatCallingTextForUnit(item.topic, true));
+    if (normTopic !== topicAla && normTopic !== topicRamo) continue;
+
+    const titleAla = normalizeCallingLookup(formatCallingTextForUnit(item.title, false));
+    const titleRamo = normalizeCallingLookup(formatCallingTextForUnit(item.title, true));
+    if (normTitle !== titleAla && normTitle !== titleRamo) continue;
+
+    if (item.subtopic && item.subtopic.trim()) {
+      matchedWithSubtopic.add(formatCallingTextForUnit(item.subtopic.trim(), isRamo));
+    } else {
+      matchedWithoutSubtopic = true;
+    }
+  }
+
+  if (matchedWithSubtopic.size > 0 && !matchedWithoutSubtopic) {
+    const allowedSubtopics = Array.from(matchedWithSubtopic);
+    return {
+      canonicalSubtopic: allowedSubtopics.length === 1 ? allowedSubtopics[0] : undefined,
+      requiresSubtopic: true,
+      allowedSubtopics,
+    };
+  }
+
+  return { canonicalSubtopic: undefined, requiresSubtopic: false, allowedSubtopics: [] };
+}
+
 export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroupHierarchical[] {
   // Lista de tópicos oficiais na ordem
   const topicOrderMap = new Map<string, number>();
@@ -479,12 +554,13 @@ export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroup
     }
     const topicEntry = topicMap.get(topic)!;
 
-    if (c.subtopic && c.subtopic.trim()) {
-      const subName = c.subtopic.trim();
-      if (!topicEntry.subs.has(subName)) {
-        topicEntry.subs.set(subName, []);
+    const rawSubName = c.subtopic && c.subtopic.trim() ? c.subtopic.trim() : '';
+    const inferredSubName = rawSubName || resolveCanonicalCallingSubtopic(topic, c.title).canonicalSubtopic || '';
+    if (inferredSubName) {
+      if (!topicEntry.subs.has(inferredSubName)) {
+        topicEntry.subs.set(inferredSubName, []);
       }
-      topicEntry.subs.get(subName)!.push(c);
+      topicEntry.subs.get(inferredSubName)!.push(c);
     } else {
       topicEntry.direct.push(c);
     }

@@ -266,3 +266,43 @@ export function formatNewMemberMembershipDuration(
     return null;
   }
 }
+
+/**
+ * Formata o tempo total de filiação a partir da data de batismo:
+ * - Menos de 1 mês: "Membro há menos de 1 mês"
+ * - 1 mês: "Membro há 1 mês"
+ * - 2 a 11 meses: "Membro há 8 meses"
+ * - 12+ meses: "Membro há 1 ano" / "Membro há 2 anos e 3 meses"
+ * Retorna null se a data for inválida, sem ano ou futura.
+ */
+export function formatMembershipDurationLabel(
+  baptismDateStr?: string | null,
+  referenceDate: string | Date = new Date()
+): string | null {
+  if (!baptismDateStr) return null;
+
+  try {
+    const baptismDate = parseBaptismDateForCalculations(baptismDateStr);
+    if (!baptismDate) return null;
+
+    const ref = typeof referenceDate === 'string' ? parseISO(referenceDate) : referenceDate;
+    if (!isValid(ref)) return null;
+
+    if (baptismDate.getTime() > ref.getTime()) return null;
+
+    const monthsDiff = differenceInMonths(ref, baptismDate);
+    if (monthsDiff < 0) return null;
+    if (monthsDiff === 0) return 'Membro há menos de 1 mês';
+    if (monthsDiff === 1) return 'Membro há 1 mês';
+    if (monthsDiff < 12) return `Membro há ${monthsDiff} meses`;
+
+    const years = Math.floor(monthsDiff / 12);
+    const remMonths = monthsDiff % 12;
+    const yearLabel = `${years} ${years === 1 ? 'ano' : 'anos'}`;
+    if (remMonths === 0) return `Membro há ${yearLabel}`;
+    const monthLabel = `${remMonths} ${remMonths === 1 ? 'mês' : 'meses'}`;
+    return `Membro há ${yearLabel} e ${monthLabel}`;
+  } catch {
+    return null;
+  }
+}
