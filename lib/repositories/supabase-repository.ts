@@ -241,18 +241,58 @@ export function createSupabaseRepositories(client: SupabaseClient): DataReposito
 
         for (let i = 0; i < uniqueIds.length; i += SESSION_BATCH_CHUNK_SIZE) {
           const chunk = uniqueIds.slice(i, i + SESSION_BATCH_CHUNK_SIZE);
-          const { data, error } = await client
-            .from('attendance_records')
-            .select(ATTENDANCE_RECORD_COLUMNS)
-            .in('session_id', chunk);
-          if (error) throw translateSupabaseError(error);
+          const pageSize = 1000;
+          const seenRecordIds = new Set<string>();
 
-          for (const row of (data || []) as unknown as AttendanceRecordRow[]) {
-            const record = mapRecordRowToDomain(row);
-            if (!grouped[record.sessionId]) {
-              grouped[record.sessionId] = [];
+          for (let page = 0; page < 100; page += 1) {
+            const from = page * pageSize;
+            const to = from + pageSize - 1;
+            const baseQuery = client
+              .from('attendance_records')
+              .select(ATTENDANCE_RECORD_COLUMNS)
+              .in('session_id', chunk) as unknown as {
+              order?: (col: string, opts: { ascending: boolean }) => {
+                range?: (f: number, t: number) => Promise<{
+                  data: unknown[] | null;
+                  error: Parameters<typeof translateSupabaseError>[0] | null;
+                }>;
+              } & PromiseLike<{
+                data: unknown[] | null;
+                error: Parameters<typeof translateSupabaseError>[0] | null;
+              }>;
+              range?: (f: number, t: number) => Promise<{
+                data: unknown[] | null;
+                error: Parameters<typeof translateSupabaseError>[0] | null;
+              }>;
+            } & PromiseLike<{
+              data: unknown[] | null;
+              error: Parameters<typeof translateSupabaseError>[0] | null;
+            }>;
+
+            const orderedQuery =
+              typeof baseQuery.order === 'function'
+                ? baseQuery.order('id', { ascending: true })
+                : baseQuery;
+            const canPaginate = typeof orderedQuery.range === 'function';
+            const { data, error } = canPaginate
+              ? await orderedQuery.range!(from, to)
+              : await orderedQuery;
+            if (error) throw translateSupabaseError(error);
+
+            const rows = (data || []) as unknown as AttendanceRecordRow[];
+            for (const row of rows) {
+              if (row.id && seenRecordIds.has(row.id)) continue;
+              if (row.id) seenRecordIds.add(row.id);
+              const record = mapRecordRowToDomain(row);
+              if (!grouped[record.sessionId]) {
+                grouped[record.sessionId] = [];
+              }
+              grouped[record.sessionId].push(record);
             }
-            grouped[record.sessionId].push(record);
+
+            if (!canPaginate || rows.length < pageSize) {
+              break;
+            }
           }
         }
 
