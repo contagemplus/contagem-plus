@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { formatMembershipDurationLabel } from '@/lib/analytics/member-status';
+import { computeOverlayViewportLayout } from '@/lib/hooks/useMobileKeyboardScroll';
 import {
   groupCallingsHierarchical,
   resolveCanonicalCallingSubtopic,
@@ -149,5 +150,113 @@ describe('Tempo de membro (data de batismo) e subtópico automático/obrigatóri
     assert.match(editSheet, /não pode ser salvo sem subtópico/);
     assert.match(editSheet, /disabled=\{canonicalSubtopicInfo\.requiresSubtopic\}/);
     assert.match(editSheet, /bg-info-container text-on-info-container/);
+  });
+
+  it('5. computeOverlayViewportLayout adapta AppBottomSheet e AppDialog ao teclado virtual mobile', () => {
+    // Teclado fechado
+    assert.deepEqual(
+      computeOverlayViewportLayout({
+        innerHeight: 800,
+        visualViewportHeight: 800,
+        visualViewportOffsetTop: 0,
+        visualViewportScale: 1,
+        virtualKeyboardHeight: 0,
+      }),
+      {
+        isKeyboardOpen: false,
+        top: 0,
+        height: 800,
+        maxSheetHeight: 720,
+      }
+    );
+
+    // Android resizes-visual
+    assert.deepEqual(
+      computeOverlayViewportLayout({
+        innerHeight: 800,
+        visualViewportHeight: 460,
+        visualViewportOffsetTop: 0,
+        visualViewportScale: 1,
+        virtualKeyboardHeight: 0,
+      }),
+      {
+        isKeyboardOpen: true,
+        top: 0,
+        height: 460,
+        maxSheetHeight: 448,
+      }
+    );
+
+    // iOS Safari com offsetTop > 0
+    assert.deepEqual(
+      computeOverlayViewportLayout({
+        innerHeight: 844,
+        visualViewportHeight: 500,
+        visualViewportOffsetTop: 24,
+        visualViewportScale: 1,
+        virtualKeyboardHeight: 0,
+      }),
+      {
+        isKeyboardOpen: true,
+        top: 24,
+        height: 500,
+        maxSheetHeight: 488,
+      }
+    );
+
+    // VirtualKeyboard API
+    assert.deepEqual(
+      computeOverlayViewportLayout({
+        innerHeight: 800,
+        visualViewportHeight: 800,
+        visualViewportOffsetTop: 0,
+        visualViewportScale: 1,
+        virtualKeyboardHeight: 320,
+      }),
+      {
+        isKeyboardOpen: true,
+        top: 0,
+        height: 480,
+        maxSheetHeight: 468,
+      }
+    );
+
+    // Pinch-zoom não é teclado
+    assert.equal(
+      computeOverlayViewportLayout({
+        innerHeight: 800,
+        visualViewportHeight: 460,
+        visualViewportScale: 1.5,
+      }).isKeyboardOpen,
+      false
+    );
+  });
+
+  it('6. AppBottomSheet, AppDialog e FloatingDropdownPortal integram visualViewport e regras permanentes', () => {
+    const sheetSrc = fs.readFileSync(
+      path.join(ROOT, 'components', 'design-system', 'sheets', 'AppBottomSheet.tsx'),
+      'utf8'
+    );
+    assert.match(sheetSrc, /useOverlayVisualViewport/);
+    assert.match(sheetSrc, /style=\{containerStyle\}/);
+    assert.match(sheetSrc, /style=\{panelStyle\}/);
+    assert.match(sheetSrc, /data-floating-dropdown/);
+    assert.match(sheetSrc, /data-sheet-close/);
+    assert.match(sheetSrc, /touch-pan-y/);
+
+    const dialogSrc = fs.readFileSync(
+      path.join(ROOT, 'components', 'design-system', 'modals', 'AppDialog.tsx'),
+      'utf8'
+    );
+    assert.match(dialogSrc, /useOverlayVisualViewport/);
+    assert.match(dialogSrc, /style=\{containerStyle\}/);
+    assert.match(dialogSrc, /style=\{panelStyle\}/);
+    assert.match(dialogSrc, /data-floating-dropdown/);
+
+    const dropdownSrc = fs.readFileSync(
+      path.join(ROOT, 'components', 'design-system', 'forms', 'FloatingDropdownPortal.tsx'),
+      'utf8'
+    );
+    assert.match(dropdownSrc, /data-floating-dropdown="true"/);
   });
 });

@@ -56,7 +56,7 @@ export function FloatingDropdownPortal({
     const viewportHeight = vv ? vv.height : window.innerHeight;
     const viewportBottom = viewportTop + viewportHeight;
 
-    if (rect.bottom < viewportTop || rect.top > viewportBottom) {
+    if (rect.bottom < viewportTop - 4 || rect.top > viewportBottom + 4) {
       onRequestClose?.();
       return;
     }
@@ -66,14 +66,14 @@ export function FloatingDropdownPortal({
     const spaceBelow = viewportBottom - rect.bottom - gap - margin;
     const spaceAbove = rect.top - viewportTop - gap - margin;
 
-    const openAbove = spaceBelow < 160 && spaceAbove > spaceBelow;
+    const openAbove = spaceBelow < 140 && spaceAbove > spaceBelow;
 
     if (openAbove) {
       setPos({
         left: rect.left,
         width: rect.width,
         bottom: Math.max(margin, window.innerHeight - rect.top + gap),
-        maxHeight: Math.max(120, Math.min(maxHeight, spaceAbove)),
+        maxHeight: Math.max(100, Math.min(maxHeight, spaceAbove)),
         placement: 'top',
       });
     } else {
@@ -81,7 +81,7 @@ export function FloatingDropdownPortal({
         left: rect.left,
         width: rect.width,
         top: rect.bottom + gap,
-        maxHeight: Math.max(120, Math.min(maxHeight, spaceBelow)),
+        maxHeight: Math.max(100, Math.min(maxHeight, spaceBelow)),
         placement: 'bottom',
       });
     }
@@ -151,6 +151,7 @@ export function FloatingDropdownPortal({
             transformOrigin: pos.placement === 'top' ? 'bottom center' : 'top center',
           }}
           className="bg-surface border border-outline-variant rounded-xl shadow-floating overflow-hidden flex flex-col"
+          data-floating-dropdown="true"
           role={role}
         >
           <div
