@@ -154,9 +154,7 @@ export async function showNativeNotification(
   }
 
   const safeUrl = sanitizeNotificationUrl(payload.url);
-  const isAndroid =
-    typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
-  const icon = payload.icon || (isAndroid ? undefined : '/icon-192.png');
+  const icon = payload.icon || '/icon-192.png';
   const badge = payload.badge || '/icon-badge-96.png';
 
   // Prioridade 1: Service Worker (Android Chrome, PWA Android/iOS e Desktop em produção)
@@ -167,7 +165,7 @@ export async function showNativeNotification(
         const swOptions: NotificationOptions & { renotify?: boolean } = {
           body: payload.body,
           tag: payload.tag,
-          ...(icon ? { icon } : {}),
+          icon,
           badge,
           renotify: Boolean(payload.renotify),
           data: { url: safeUrl },
@@ -185,7 +183,7 @@ export async function showNativeNotification(
     const notification = new window.Notification(payload.title, {
       body: payload.body,
       tag: payload.tag,
-      ...(icon ? { icon } : {}),
+      icon,
       badge,
       data: { url: safeUrl },
     });

@@ -61,9 +61,7 @@ describe('03.07 — PWA, design e validação mobile após integração', () => 
     assert.match(sw, /function sanitizeNotificationText\(/);
     assert.match(sw, /sanitizeNotificationText\(payload\.title,\s*120\)/);
     assert.match(sw, /sanitizeNotificationText\(payload\.body,\s*240\)/);
-    assert.match(sw, /isAndroidSw/);
-    assert.match(sw, /sanitizeNotificationAssetPath\(payload\.icon,\s*''\)/);
-    assert.match(sw, /'\/icon-192\.png'/);
+    assert.match(sw, /sanitizeNotificationAssetPath\(payload\.icon,\s*'\/icon-192\.png'\)/);
     assert.match(sw, /sanitizeNotificationAssetPath\(payload\.badge,\s*'\/icon-badge-96\.png'\)/);
 
     const subChangeMatch = sw.match(/addEventListener\('pushsubscriptionchange'[\s\S]*?\}\);/);
