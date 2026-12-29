@@ -381,6 +381,7 @@ export default function UnidadeNotificacoesPage() {
         body: 'As notificações da unidade estão prontas para aparecer na barra deste dispositivo.',
         tag: `unit-test-${unitId || 'default'}`,
         url: '/unidade/notificacoes',
+        theme: 'unit_bell',
       });
       if (result === 'skipped') {
         toast.warning('Não foi possível exibir no sistema agora; verifique se o app está em HTTPS ou se a permissão está ativa.');

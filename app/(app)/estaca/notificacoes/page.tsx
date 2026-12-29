@@ -205,6 +205,7 @@ export default function EstacaNotificacoesPage() {
         body: 'As notificações da Estaca estão prontas para exibição nativa neste dispositivo.',
         tag: `estaca-test-${userIdentifier}`,
         url: '/estaca/notificacoes',
+        theme: 'stake_bell',
       });
       if (result === 'skipped') {
         toast.warning('Não foi possível exibir no sistema agora; verifique se o app está em HTTPS ou se a permissão está ativa.');

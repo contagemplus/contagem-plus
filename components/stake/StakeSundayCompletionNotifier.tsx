@@ -150,6 +150,7 @@ export function StakeSundayCompletionNotifier() {
         body: evaluation.message,
         tag: storageKey,
         url: '/estaca/inicio',
+        theme: 'attendance_done',
       });
     }
   }, [stake?.id, units, user, dbVersion, prefsVersion]);
