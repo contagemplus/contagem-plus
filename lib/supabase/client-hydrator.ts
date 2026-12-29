@@ -240,6 +240,7 @@ interface UserProfileRowRaw {
   unit_access_scope: 'full' | 'missionary_coordination' | null;
   unit_full_access: boolean;
   status: 'pending' | 'active' | 'inactive';
+  is_system_admin?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -526,7 +527,7 @@ const UNIT_CALLING_COLUMNS =
   'id, stake_id, unit_id, member_id, scope, organization, subtopic, title, member_name, member_unit_id, member_unit_name, date_assigned, display_order, is_custom, same_as_bispo, designation, created_at, updated_at';
 const STAKE_INDICATOR_SETTINGS_COLUMNS = 'stake_id, settings, updated_at';
 const USER_PROFILE_COLUMNS =
-  'id, stake_id, unit_id, member_id, username, email, role, calling_title, access_mode, unit_access_scope, unit_full_access, status, created_at, updated_at';
+  'id, stake_id, unit_id, member_id, username, email, role, calling_title, access_mode, unit_access_scope, unit_full_access, status, is_system_admin, created_at, updated_at';
 const USER_UNIT_DELEGATION_COLUMNS = 'unit_id';
 const SACRAMENTAL_MINUTE_COLUMNS =
   'id, stake_id, unit_id, group_id, meeting_date, content, version, created_at, updated_at';
@@ -855,6 +856,7 @@ export function buildDbDataFromSupabaseRows(
       unitId: profile.unit_id || undefined,
       email: profile.email || undefined,
       status: profile.status,
+      isSystemAdmin: Boolean(profile.is_system_admin),
       permissions: buildEmptyPermissions(
         profile.access_mode,
         Boolean(profile.unit_full_access),

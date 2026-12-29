@@ -955,6 +955,14 @@ export function ensureDefaultLeaderAccounts(): UserAccount[] {
 }
 
 /**
+ * Lista apenas contas visíveis para os líderes no gerenciamento de contas,
+ * ocultando contas superiores de sistema (`isSystemAdmin`).
+ */
+export function listVisibleLeaderAccounts(): UserAccount[] {
+  return ensureDefaultLeaderAccounts().filter((a) => !a.isSystemAdmin);
+}
+
+/**
  * Cria um token temporário de redefinição de senha com validade de 30 minutos.
  * Não expõe nem altera a senha anterior.
  */

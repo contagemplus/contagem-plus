@@ -62,6 +62,7 @@ export interface AuthHandlerDeps extends AuthGuardDeps {
     email: string;
     status: 'pending' | 'active' | 'inactive';
     stake_id: string;
+    is_system_admin?: boolean;
   } | null>;
   generateRecoveryLink?: (email: string, redirectTo: string) => Promise<string>;
   writeAuditLog?: (entry: {
@@ -548,7 +549,7 @@ export async function handleGenerateRecoveryLink(
       const admin = createSupabaseAdminClient();
       const { data } = await admin
         .from('user_profiles')
-        .select('id, email, status, stake_id')
+        .select('id, email, status, stake_id, is_system_admin')
         .eq('id', uid)
         .eq('stake_id', stakeId)
         .maybeSingle();
@@ -556,7 +557,7 @@ export async function handleGenerateRecoveryLink(
     });
 
   const target = await findTarget(targetUserId, resolved.session.stakeId);
-  if (!target || target.stake_id !== resolved.session.stakeId) {
+  if (!target || target.stake_id !== resolved.session.stakeId || target.is_system_admin) {
     return NextResponse.json(
       { error: 'Conta não encontrada no escopo da sua estaca.' },
       { status: 404, headers: NO_STORE_HEADERS }

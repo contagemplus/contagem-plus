@@ -22,7 +22,7 @@ import { db } from "@/lib/storage";
 import { copyToClipboard } from "@/lib/utils";
 import { matchesNormalizedSearch } from "@/lib/utils/member-search";
 import {
-  ensureDefaultLeaderAccounts,
+  listVisibleLeaderAccounts,
   formatInviteCopyMessage,
   deleteGeneratedInvite,
   regenerateAccountInvite,
@@ -50,7 +50,7 @@ export default function GerenciamentoContasPage() {
   } | null>(null);
 
   const loadData = React.useCallback(() => {
-    setAccounts(ensureDefaultLeaderAccounts());
+    setAccounts(listVisibleLeaderAccounts());
     setInvites(db.getUserInvites());
     setUnits(db.getUnitsByStake(stakeId));
   }, [stakeId]);

@@ -43,7 +43,7 @@ import {
   updateUserAccount,
   deactivateUserAccount,
   reactivateUserAccount,
-  ensureDefaultLeaderAccounts,
+  listVisibleLeaderAccounts,
   getStakePresidencyCounselors,
   listAssignedResponsibilities,
   resolveMemberAutoCalling,
@@ -136,7 +136,7 @@ export default function EditarUsuarioPage() {
 
   // Carrega e inicializa dados
   const loadData = React.useCallback(() => {
-    const loadedAccounts = ensureDefaultLeaderAccounts();
+    const loadedAccounts = listVisibleLeaderAccounts();
     setAccounts(loadedAccounts);
     setUnits(db.getUnits());
     setCounselors(getStakePresidencyCounselors(CONTAGEM_STAKE_ID));
