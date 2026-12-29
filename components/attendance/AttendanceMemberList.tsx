@@ -13,7 +13,7 @@ interface AttendanceMemberListProps {
   emptyDescription?: string;
 }
 
-const BATCH_SIZE = 35;
+const BATCH_SIZE = 100;
 
 export const AttendanceMemberList = memo(function AttendanceMemberList({
   searchResults,
@@ -56,13 +56,14 @@ export const AttendanceMemberList = memo(function AttendanceMemberList({
       {searchResults.activeList.length > 0 && (
         <div className="flex flex-col gap-2">
           {visibleActive.map((member) => (
-            <AttendanceMemberRow 
-              key={member.id} 
-              member={member} 
-              isPresent={!!attendanceMap[member.id]} 
-              onToggle={handleToggle} 
-              currentGroupId={currentGroupId}
-            />
+            <div key={member.id} className="cv-auto-item">
+              <AttendanceMemberRow 
+                member={member} 
+                isPresent={!!attendanceMap[member.id]} 
+                onToggle={handleToggle} 
+                currentGroupId={currentGroupId}
+              />
+            </div>
           ))}
           {remainingActive > 0 && (
             <div className="pt-2">
@@ -84,14 +85,15 @@ export const AttendanceMemberList = memo(function AttendanceMemberList({
           description="Pessoas que não estão incluídas na lista de frequência. Toque para adicionar."
         >
           {visibleInactive.map((member) => (
-            <AttendanceMemberRow 
-              key={member.id} 
-              member={member} 
-              isPresent={false} 
-              onToggle={handleToggle} 
-              isInactive 
-              currentGroupId={currentGroupId}
-            />
+            <div key={member.id} className="cv-auto-item">
+              <AttendanceMemberRow 
+                member={member} 
+                isPresent={false} 
+                onToggle={handleToggle} 
+                isInactive 
+                currentGroupId={currentGroupId}
+              />
+            </div>
           ))}
           {remainingInactive > 0 && (
             <div className="pt-2">

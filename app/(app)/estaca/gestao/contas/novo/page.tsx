@@ -16,6 +16,7 @@ import {
   toast,
 } from "@/components/design-system";
 import { GestaoModuleGuard } from "@/components/stake/management/gestao-module-guard";
+import { useSafeAuth } from "@/components/auth-provider";
 import { HighCouncilAccountFields } from "@/components/stake/management/HighCouncilAccountFields";
 import { db } from "@/lib/storage";
 import { Member, Unit, UnitAccessScope } from "@/lib/types";
@@ -47,9 +48,11 @@ import {
   resolveMemberAutoCalling,
 } from "@/lib/services/account-management";
 import { CONTAGEM_STAKE_ID } from "@/lib/services/stakes";
+import { isSupabaseBackendEnabled } from "@/lib/supabase/config";
 
 export default function NovoUsuarioPage() {
   const router = useRouter();
+  const { user } = useSafeAuth();
 
   // Dados mestres
   const [members, setMembers] = useState<Member[]>([]);
@@ -488,7 +491,7 @@ export default function NovoUsuarioPage() {
   const isFormValid = missingFields.length === 0;
 
   // Ação de Gerar Convite
-  const handleGenerateInvite = (e: React.FormEvent) => {
+  const handleGenerateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isFormValid || !selectedMember) return;
 
@@ -524,6 +527,104 @@ export default function NovoUsuarioPage() {
         callingTitle = unitCalling;
       }
 
+      const normalizedCallingTitle = formatCallingTitle(callingTitle);
+
+      if (isSupabaseBackendEnabled()) {
+        const res = await fetch("/api/accounts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            memberId: selectedMember.id,
+            username: username.trim().toLowerCase(),
+            accessArea: accessArea as "estaca" | "unidade",
+            callingTitle: normalizedCallingTitle,
+            unitId: accessArea === "unidade" ? selectedUnitId : undefined,
+            unitAccessScope: accessArea === "unidade" ? unitAccessScope : undefined,
+            highCouncilDetails,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          account?: {
+            id: string;
+            username: string;
+            memberId: string;
+            memberName: string;
+            memberUnitId: string;
+            callingTitle: string;
+            accessArea: "estaca" | "unidade";
+            unitId?: string;
+            status: "pending";
+            accessMode: "geral" | "restrito";
+            unitAccessScope?: UnitAccessScope;
+            unitFullAccess: boolean;
+            createdAt: string;
+          };
+          invite?: {
+            id: string;
+            accountId: string;
+            username: string;
+            memberName: string;
+            token: string;
+            expiresAt: string;
+            createdAt: string;
+            status: "Pendente";
+          };
+        };
+
+        if (!res.ok || !data.account || !data.invite) {
+          throw new Error(data.error || "Erro ao criar conta e gerar convite no servidor.");
+        }
+
+        const formattedMemberName = formatBrazilianPersonName(data.account.memberName);
+        db.saveUserAccount({
+          id: data.account.id,
+          memberId: data.account.memberId,
+          memberName: formattedMemberName,
+          memberUnitId: data.account.memberUnitId || "",
+          memberUnitName,
+          username: data.account.username,
+          phone: phone.trim() || undefined,
+          supportDate: supportDate.trim() || undefined,
+          accessArea: data.account.accessArea,
+          callingTitle: data.account.callingTitle,
+          stakeId: user?.stakeId || CONTAGEM_STAKE_ID,
+          unitId: data.account.unitId,
+          highCouncilDetails:
+            normalizedCallingTitle === "Sumo Conselheiro" ? highCouncilDetails : undefined,
+          permissions: {
+            accessMode: data.account.accessMode,
+            modules: { conselho: {}, gestao: {} },
+            unitFullAccess: data.account.unitFullAccess,
+            ...(data.account.unitAccessScope
+              ? { unitAccessScope: data.account.unitAccessScope }
+              : {}),
+          },
+          status: "pending",
+          createdAt: data.account.createdAt,
+          updatedAt: data.account.createdAt,
+        });
+        db.saveUserInvite({
+          id: data.invite.id,
+          accountId: data.invite.accountId,
+          username: data.invite.username,
+          memberName: formattedMemberName,
+          token: data.invite.token,
+          createdAt: data.invite.createdAt,
+          expiresAt: data.invite.expiresAt,
+          status: "Pendente",
+        });
+
+        setGeneratedInvite({
+          token: data.invite.token,
+          expiresAt: data.invite.expiresAt,
+          username: data.invite.username,
+          memberName: formattedMemberName,
+        });
+        toast.success("Convite exclusivo gerado e salvo no servidor!");
+        return;
+      }
+
       const { invite } = createPendingAccount({
         memberId: selectedMember.id,
         memberName: formatBrazilianPersonName(selectedMember.fullName),
@@ -533,7 +634,7 @@ export default function NovoUsuarioPage() {
         phone,
         supportDate,
         accessArea: accessArea as "estaca" | "unidade",
-        callingTitle: formatCallingTitle(callingTitle),
+        callingTitle: normalizedCallingTitle,
         stakeId: CONTAGEM_STAKE_ID,
         unitId: accessArea === "unidade" ? selectedUnitId : undefined,
         unitAccessScope: accessArea === "unidade" ? unitAccessScope : undefined,

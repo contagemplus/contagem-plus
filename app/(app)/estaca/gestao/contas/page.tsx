@@ -29,6 +29,7 @@ import {
 } from "@/lib/services/account-management";
 import { canEditStakeModuleCard } from "@/lib/services/account-permissions";
 import { CONTAGEM_STAKE_ID } from "@/lib/services/stakes";
+import { isSupabaseBackendEnabled } from "@/lib/supabase/config";
 import { Unit, UserAccount, UserInvite } from "@/lib/types";
 
 type StatusFilter = "all" | "active" | "pending" | "inactive";
@@ -46,6 +47,7 @@ export default function GerenciamentoContasPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [inviteToDelete, setInviteToDelete] = useState<{
     inviteId: string;
+    accountId: string;
     memberName: string;
   } | null>(null);
 
@@ -119,9 +121,27 @@ export default function GerenciamentoContasPage() {
     }
   };
 
-  const handleDeleteInvite = () => {
+  const handleDeleteInvite = async () => {
     if (!inviteToDelete) return;
     try {
+      if (isSupabaseBackendEnabled()) {
+        const res = await fetch(`/api/accounts/${inviteToDelete.accountId}/invite`, {
+          method: "DELETE",
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string; accountDeleted?: boolean };
+        if (!res.ok) {
+          toast.error(data.error || "Não foi possível excluir o convite no servidor.");
+          return;
+        }
+        if (data.accountDeleted) {
+          db.deleteUserAccount(inviteToDelete.accountId);
+        }
+        db.deleteUserInvite(inviteToDelete.inviteId);
+        toast.success("Convite excluído com sucesso!");
+        loadData();
+        return;
+      }
+
       const success = deleteGeneratedInvite(inviteToDelete.inviteId);
       if (success) {
         toast.success("Convite excluído com sucesso!");
@@ -136,8 +156,26 @@ export default function GerenciamentoContasPage() {
     }
   };
 
-  const handleRegenerateInvite = (accountId: string) => {
+  const handleRegenerateInvite = async (accountId: string) => {
     try {
+      if (isSupabaseBackendEnabled()) {
+        const res = await fetch(`/api/accounts/${accountId}/invite`, {
+          method: "POST",
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          invite?: UserInvite;
+        };
+        if (!res.ok || !data.invite) {
+          toast.error(data.error || "Erro ao gerar novo convite no servidor.");
+          return;
+        }
+        db.saveUserInvite(data.invite);
+        loadData();
+        toast.success("Novo convite gerado com validade de 2 horas!");
+        return;
+      }
+
       regenerateAccountInvite(accountId);
       loadData();
       toast.success("Novo convite gerado com validade de 2 horas!");
@@ -464,16 +502,16 @@ export default function GerenciamentoContasPage() {
 
                     {canEdit && (
                       <div className="flex flex-wrap items-center gap-2 self-start lg:self-center shrink-0">
-                        {isPending && isInviteExpired && (
+                        {isPending && (isInviteExpired || !invite || !invite.token) && (
                           <SecondaryButton
                             onClick={() => handleRegenerateInvite(acc.id)}
                             className="text-xs min-h-[44px] px-3 inline-flex items-center gap-1.5"
                           >
                             <MaterialSymbol name="refresh" size={16} />
-                            <span>Gerar novo convite</span>
+                            <span>{isInviteExpired ? "Gerar novo convite" : "Gerar novo link"}</span>
                           </SecondaryButton>
                         )}
-                        {invite && isPending && !isInviteExpired && (
+                        {invite && isPending && !isInviteExpired && Boolean(invite.token) && (
                           <SecondaryButton
                             onClick={() => handleCopyInvite(invite)}
                             className="text-xs min-h-[44px] px-3 inline-flex items-center gap-1.5"
@@ -482,7 +520,7 @@ export default function GerenciamentoContasPage() {
                             <span>Copiar convite</span>
                           </SecondaryButton>
                         )}
-                        {invite && isPending && !isInviteExpired && (
+                        {invite && isPending && !isInviteExpired && Boolean(invite.token) && (
                           <Link
                             href={`/convite/${invite.token}`}
                             target="_blank"
@@ -498,6 +536,7 @@ export default function GerenciamentoContasPage() {
                             onClick={() =>
                               setInviteToDelete({
                                 inviteId: invite.id,
+                                accountId: acc.id,
                                 memberName: acc.memberName,
                               })
                             }

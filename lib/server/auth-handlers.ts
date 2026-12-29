@@ -73,6 +73,22 @@ export interface AuthHandlerDeps extends AuthGuardDeps {
     entity_id: string;
     metadata: Record<string, unknown>;
   }) => Promise<void>;
+  inspectInvite?: (tokenHash: string) => Promise<{
+    invite: {
+      id: string;
+      status: 'Pendente' | 'Utilizado' | 'Expirado' | 'Cancelado';
+      expiresAt: string;
+      createdAt: string;
+    };
+    account: {
+      username: string;
+      memberName: string;
+      callingTitle: string;
+      accessArea: 'estaca' | 'unidade';
+      unitName: string | null;
+      status: 'pending' | 'active' | 'inactive';
+    };
+  } | null>;
   acceptInvite?: (params: {
     tokenHash: string;
     email: string;
@@ -617,6 +633,97 @@ export async function handleGenerateRecoveryLink(
   );
 }
 
+export async function handleInspectInvite(
+  request: NextRequest,
+  deps?: AuthHandlerDeps
+): Promise<NextResponse> {
+  const ip = getClientIp(request);
+  const limiter = deps?.rateLimitChecker ?? checkDistributedRateLimit;
+  const limit = await limiter(`auth-invite-inspect:${ip}`, 20, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
+  const token = request.nextUrl.searchParams.get('token')?.trim() || '';
+  if (token.length < 16 || token.length > 200) {
+    return NextResponse.json(
+      { error: 'Convite não encontrado ou inválido.' },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (!useSupabase) {
+    return NextResponse.json(
+      { error: 'Inspeção via Supabase requer NEXT_PUBLIC_DATA_BACKEND=supabase.' },
+      { status: 501, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const tokenHash = hashTokenSha256(token);
+  const inspect =
+    deps?.inspectInvite ??
+    (async (hash: string) => {
+      const admin = createSupabaseAdminClient();
+      const { data: invite } = await admin
+        .from('user_invites')
+        .select('id, profile_id, status, expires_at, created_at')
+        .eq('token_hash', hash)
+        .maybeSingle();
+
+      if (!invite) return null;
+
+      const { data: profile } = await admin
+        .from('user_profiles')
+        .select('id, member_id, unit_id, username, calling_title, role, status, is_system_admin')
+        .eq('id', invite.profile_id)
+        .maybeSingle();
+
+      if (!profile || profile.is_system_admin === true) return null;
+
+      const [memberRes, unitRes] = await Promise.all([
+        profile.member_id
+          ? admin.from('members').select('full_name').eq('id', profile.member_id).maybeSingle()
+          : Promise.resolve({ data: null }),
+        profile.unit_id
+          ? admin.from('units').select('name').eq('id', profile.unit_id).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+
+      const rawStatus = invite.status as 'Pendente' | 'Utilizado' | 'Expirado' | 'Cancelado';
+      const isExpired =
+        rawStatus === 'Pendente' && new Date(invite.expires_at).getTime() <= Date.now();
+      const effectiveStatus = isExpired ? 'Expirado' : rawStatus;
+
+      return {
+        invite: {
+          id: String(invite.id),
+          status: effectiveStatus,
+          expiresAt: String(invite.expires_at),
+          createdAt: String(invite.created_at),
+        },
+        account: {
+          username: String(profile.username),
+          memberName: String(memberRes.data?.full_name || profile.calling_title || profile.username),
+          callingTitle: String(profile.calling_title || (profile.role === 'estaca' ? 'Líder da Estaca' : 'Líder da Unidade')),
+          accessArea: profile.role === 'estaca' ? 'estaca' as const : 'unidade' as const,
+          unitName: unitRes.data?.name ? String(unitRes.data.name) : null,
+          status: profile.status as 'pending' | 'active' | 'inactive',
+        },
+      };
+    });
+
+  const result = await inspect(tokenHash);
+  if (!result) {
+    return NextResponse.json(
+      { error: 'Convite não encontrado ou inválido.' },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  return NextResponse.json({ ok: true, ...result }, { headers: NO_STORE_HEADERS });
+}
+
 export async function handleAcceptInvite(
   request: NextRequest,
   deps?: AuthHandlerDeps
@@ -690,12 +797,20 @@ export async function handleAcceptInvite(
 
       const { data: profile } = await admin
         .from('user_profiles')
-        .select('id, stake_id, unit_id, username, status')
+        .select('id, stake_id, unit_id, username, status, is_system_admin')
         .eq('id', invite.profile_id)
         .maybeSingle();
 
-      if (!profile || profile.status === 'inactive') {
+      if (!profile || profile.status === 'inactive' || profile.is_system_admin === true) {
         return { ok: false as const, status: 403, error: 'Conta indisponível para ativação.' };
+      }
+
+      const usernamePwdCheck = validatePasswordStrength(params.password, {
+        email: params.email,
+        username: profile.username,
+      });
+      if (!usernamePwdCheck.ok) {
+        return { ok: false as const, status: 400, error: usernamePwdCheck.error };
       }
 
       const { error: authErr } = await admin.auth.admin.updateUserById(profile.id, {
@@ -704,6 +819,14 @@ export async function handleAcceptInvite(
         email_confirm: true,
       });
       if (authErr) {
+        const msg = String(authErr.message || '').toLowerCase();
+        if (msg.includes('already') || msg.includes('registered') || msg.includes('exists') || msg.includes('duplicate')) {
+          return {
+            ok: false as const,
+            status: 409,
+            error: 'Este e-mail já está cadastrado em outra conta. Informe um e-mail diferente.',
+          };
+        }
         return { ok: false as const, status: 400, error: 'Não foi possível ativar as credenciais.' };
       }
 

@@ -45,6 +45,7 @@ import type {
   User,
   UserAccount,
   UserAccountPermissions,
+  UserInvite,
   WelcomeMemberTemplates,
 } from '@/lib/types';
 import {
@@ -239,6 +240,12 @@ interface UserProfileRowRaw {
   access_mode: 'geral' | 'restrito';
   unit_access_scope: 'full' | 'missionary_coordination' | null;
   unit_full_access: boolean;
+  permissions_override?: {
+    modules?: {
+      conselho?: Record<string, UserAccountPermissions['modules']['conselho'][string]>;
+      gestao?: Record<string, UserAccountPermissions['modules']['gestao'][string]>;
+    };
+  } | null;
   status: 'pending' | 'active' | 'inactive';
   is_system_admin?: boolean;
   created_at: string;
@@ -246,7 +253,18 @@ interface UserProfileRowRaw {
 }
 
 interface UserUnitDelegationRowRaw {
+  user_id?: string;
   unit_id: string;
+}
+
+interface UserInviteRowRaw {
+  id: string;
+  stake_id: string;
+  profile_id: string;
+  expires_at: string;
+  status: 'Pendente' | 'Utilizado' | 'Expirado' | 'Cancelado';
+  used_at: string | null;
+  created_at: string;
 }
 
 interface SacramentalMinuteRowRaw {
@@ -490,6 +508,8 @@ export interface SupabaseHydrationRows {
   callings?: UnitCallingRowRaw[];
   indicatorSettings?: StakeIndicatorSettingsRowRaw[];
   userProfiles?: UserProfileRowRaw[];
+  userDelegations?: Array<{ user_id: string; unit_id: string }>;
+  userInvites?: UserInviteRowRaw[];
   delegatedUnitIds?: string[];
   unitConferences?: UnitConferenceRowRaw[];
   missionaryStatuses?: MissionaryStatusRowRaw[];
@@ -527,8 +547,9 @@ const UNIT_CALLING_COLUMNS =
   'id, stake_id, unit_id, member_id, scope, organization, subtopic, title, member_name, member_unit_id, member_unit_name, date_assigned, display_order, is_custom, same_as_bispo, designation, created_at, updated_at';
 const STAKE_INDICATOR_SETTINGS_COLUMNS = 'stake_id, settings, updated_at';
 const USER_PROFILE_COLUMNS =
-  'id, stake_id, unit_id, member_id, username, email, role, calling_title, access_mode, unit_access_scope, unit_full_access, status, is_system_admin, created_at, updated_at';
-const USER_UNIT_DELEGATION_COLUMNS = 'unit_id';
+  'id, stake_id, unit_id, member_id, username, email, role, calling_title, access_mode, unit_access_scope, unit_full_access, permissions_override, status, is_system_admin, created_at, updated_at';
+const USER_UNIT_DELEGATION_COLUMNS = 'user_id, unit_id';
+const USER_INVITE_COLUMNS = 'id, stake_id, profile_id, expires_at, status, used_at, created_at';
 const SACRAMENTAL_MINUTE_COLUMNS =
   'id, stake_id, unit_id, group_id, meeting_date, content, version, created_at, updated_at';
 const WELCOME_TEMPLATE_COLUMNS = 'unit_id, stake_id, templates, updated_at';
@@ -819,7 +840,26 @@ export function buildDbDataFromSupabaseRows(
 
   const usersById = new Map<string, User>();
   const accountsById = new Map<string, UserAccount>();
-  const delegatedUnitIds = rows.delegatedUnitIds ?? session.delegatedUnitIds ?? [];
+  const membersById = new Map<string, Member>();
+  for (const m of members) {
+    membersById.set(m.id, m);
+  }
+  const sumoByMemberId = new Map<string, StakeSumoProfileRowRaw>();
+  for (const sp of rows.stakeSumoProfiles || []) {
+    if (sp.member_id) sumoByMemberId.set(sp.member_id, sp);
+  }
+  const delegatedUnitsByUserId = new Map<string, string[]>();
+  for (const d of rows.userDelegations || []) {
+    if (!d.user_id || !d.unit_id) continue;
+    const list = delegatedUnitsByUserId.get(d.user_id) || [];
+    if (!list.includes(d.unit_id)) list.push(d.unit_id);
+    delegatedUnitsByUserId.set(d.user_id, list);
+  }
+  const delegatedUnitIds =
+    rows.delegatedUnitIds ??
+    delegatedUnitsByUserId.get(session.userId) ??
+    session.delegatedUnitIds ??
+    [];
   const firstDelegatedUnitId = delegatedUnitIds[0];
   const sessionAccessMode =
     session.accessMode ?? (session.role === 'estaca' ? 'geral' : 'restrito');
@@ -835,20 +875,45 @@ export function buildDbDataFromSupabaseRows(
       });
     }
 
-    const isCurrentSession = profile.id === session.userId;
+    const linkedMember = profile.member_id ? membersById.get(profile.member_id) : undefined;
+    const linkedSumo = profile.member_id ? sumoByMemberId.get(profile.member_id) : undefined;
+    const profileDelegatedUnits = delegatedUnitsByUserId.get(profile.id) || (
+      profile.id === session.userId ? delegatedUnitIds : []
+    );
+    const profileDelegatedUnitId = profileDelegatedUnits[0] || linkedSumo?.unit_id || undefined;
     const isRestrictedHighCouncil =
-      isCurrentSession &&
       profile.role === 'estaca' &&
       profile.access_mode === 'restrito' &&
-      Boolean(firstDelegatedUnitId);
+      Boolean(profileDelegatedUnitId);
+
+    const basePermissions = buildEmptyPermissions(
+      profile.access_mode,
+      Boolean(profile.unit_full_access),
+      profile.unit_access_scope
+    );
+    const rawOverride = profile.permissions_override?.modules;
+    if (rawOverride && profile.role === 'estaca') {
+      if (rawOverride.conselho && typeof rawOverride.conselho === 'object') {
+        basePermissions.modules.conselho = { ...rawOverride.conselho };
+      }
+      if (rawOverride.gestao && typeof rawOverride.gestao === 'object') {
+        basePermissions.modules.gestao = { ...rawOverride.gestao };
+      }
+    }
+
+    const resolvedMemberUnitId = linkedMember?.unitId || profile.unit_id || '';
+    const resolvedMemberUnitName = resolvedMemberUnitId
+      ? unitNameById.get(resolvedMemberUnitId) || ''
+      : '';
 
     accountsById.set(profile.id, {
       id: profile.id,
       memberId: profile.member_id || '',
-      memberName: profile.calling_title || profile.username,
-      memberUnitId: profile.unit_id || '',
-      memberUnitName: profile.unit_id ? unitNameById.get(profile.unit_id) || '' : '',
+      memberName: linkedMember?.fullName || profile.calling_title || profile.username,
+      memberUnitId: resolvedMemberUnitId,
+      memberUnitName: resolvedMemberUnitName,
       username: profile.username,
+      phone: linkedMember?.phone || undefined,
       accessArea: profile.role,
       callingTitle:
         profile.calling_title || defaultCallingTitleForRole(profile.role, profile.access_mode),
@@ -857,21 +922,22 @@ export function buildDbDataFromSupabaseRows(
       email: profile.email || undefined,
       status: profile.status,
       isSystemAdmin: Boolean(profile.is_system_admin),
-      permissions: buildEmptyPermissions(
-        profile.access_mode,
-        Boolean(profile.unit_full_access),
-        profile.unit_access_scope
-      ),
-      ...(isRestrictedHighCouncil && firstDelegatedUnitId
+      permissions: basePermissions,
+      ...(isRestrictedHighCouncil && profileDelegatedUnitId
         ? {
             highCouncilDetails: {
-              responsibleUnitId: firstDelegatedUnitId,
-              responsibleUnitName: unitNameById.get(firstDelegatedUnitId) || '',
-              assignmentType: 'unidade',
+              responsibleUnitId: profileDelegatedUnitId,
+              responsibleUnitName: unitNameById.get(profileDelegatedUnitId) || '',
+              assignmentType:
+                linkedSumo?.quorum_type === 'quorum_elderes' ? 'quorum_elderes' : 'unidade',
               responsibleCounselorTitle: '',
               responsibleCounselorName: '',
-              responsibilities: [],
-              isAuditor: false,
+              responsibilities: Array.isArray(linkedSumo?.responsibilities)
+                ? linkedSumo.responsibilities
+                    .map((r) => (typeof r === 'string' ? r : r.code || r.label || ''))
+                    .filter(Boolean)
+                : [],
+              isAuditor: Boolean(linkedSumo?.is_auditor),
             },
           }
         : {}),
@@ -1192,6 +1258,21 @@ export function buildDbDataFromSupabaseRows(
     }
   );
 
+  const userInvites: UserInvite[] = (rows.userInvites || []).map((row) => {
+    const acc = accountsById.get(row.profile_id);
+    return {
+      id: row.id,
+      accountId: row.profile_id,
+      username: acc?.username || '',
+      memberName: acc?.memberName || '',
+      token: '',
+      createdAt: row.created_at || nowIso,
+      expiresAt: row.expires_at,
+      usedAt: row.used_at || undefined,
+      status: row.status,
+    };
+  });
+
   return {
     users: Array.from(usersById.values()),
     stakes,
@@ -1224,7 +1305,7 @@ export function buildDbDataFromSupabaseRows(
     stakeLeadershipCallings,
     retroactivePermissions: [],
     userAccounts: Array.from(accountsById.values()),
-    userInvites: [],
+    userInvites,
     passwordResetTokens: [],
     families,
     unitReorganizations: [],
@@ -1385,6 +1466,7 @@ export async function hydrateLocalStoreFromSupabase(
         indicatorSettings,
         userProfiles,
         delegationRows,
+        userInviteRows,
         sacramentalMinutesRows,
         welcomeTemplateRows,
         unitConferences,
@@ -1492,15 +1574,29 @@ export async function hydrateLocalStoreFromSupabase(
             .order('id', { ascending: true })
         ),
         session.delegatedUnitIds === undefined
-          ? fetchSecondaryRows<UserUnitDelegationRowRaw>(
-              client
-                .from('user_unit_delegations')
-                .select(USER_UNIT_DELEGATION_COLUMNS)
-                .eq('user_id', session.userId)
+          ? fetchPaginatedSecondaryRows<UserUnitDelegationRowRaw>(
+              () =>
+                client
+                  .from('user_unit_delegations')
+                  .select(USER_UNIT_DELEGATION_COLUMNS)
+                  .eq('stake_id', session.stakeId)
+                  .order('user_id', { ascending: true })
+                  .order('unit_id', { ascending: true }),
+              {
+                getRowKey: (row) => `${row.user_id || ''}:${row.unit_id}`,
+              }
             )
           : Promise.resolve(
-              session.delegatedUnitIds.map((unit_id) => ({ unit_id }))
+              session.delegatedUnitIds.map((unit_id) => ({ user_id: session.userId, unit_id }))
             ),
+        fetchPaginatedSecondaryRows<UserInviteRowRaw>(() =>
+          client
+            .from('user_invites')
+            .select(USER_INVITE_COLUMNS)
+            .eq('stake_id', session.stakeId)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+        ),
         fetchPaginatedSecondaryRows<SacramentalMinuteRowRaw>(() =>
           client
             .from('sacramental_minutes')
@@ -1661,7 +1757,16 @@ export async function hydrateLocalStoreFromSupabase(
         callings,
         indicatorSettings,
         userProfiles,
-        delegatedUnitIds: delegationRows.map((d) => d.unit_id),
+        userDelegations: delegationRows
+          .filter((d): d is { user_id: string; unit_id: string } => Boolean(d.user_id && d.unit_id))
+          .map((d) => ({ user_id: d.user_id, unit_id: d.unit_id })),
+        userInvites: userInviteRows,
+        delegatedUnitIds:
+          session.delegatedUnitIds !== undefined
+            ? session.delegatedUnitIds
+            : delegationRows
+                .filter((d) => !d.user_id || d.user_id === session.userId)
+                .map((d) => d.unit_id),
         unitConferences,
         missionaryStatuses,
         missionaryMeetings,
