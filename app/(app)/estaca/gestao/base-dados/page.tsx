@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   BackButton,
   Card,
@@ -418,6 +419,37 @@ export default function BaseDadosBackupPage() {
           </SecondaryButton>
         </div>
       </Card>
+
+      {/* 3. Importação de Membros por Planilha */}
+      {canEdit && (
+        <Card className="p-4 sm:p-6 border border-outline-variant/40 rounded-2xl bg-surface space-y-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+              <MaterialSymbol name="upload_file" size={22} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base sm:text-lg font-bold text-on-surface">
+                Importação de Membros por Planilha
+              </h2>
+              <p className="text-xs sm:text-sm text-on-surface-variant mt-1 leading-relaxed">
+                Envie uma planilha (.xlsx ou .csv) por ala com pré-visualização, ajuste
+                automático de nomes/telefones e descarte de números inválidos antes de gravar.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Link
+              href="/estaca/gestao/base-dados/importar"
+              id="btn-open-spreadsheet-import"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full sm:w-auto px-4 rounded-xl bg-primary text-on-primary font-semibold text-sm hover:opacity-95 transition-opacity"
+            >
+              <MaterialSymbol name="upload_file" size={18} />
+              Importar planilha
+            </Link>
+          </div>
+        </Card>
+      )}
     </div>
     </GestaoModuleGuard>
   );
