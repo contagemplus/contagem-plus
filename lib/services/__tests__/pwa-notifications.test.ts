@@ -119,9 +119,20 @@ describe('Infraestrutura PWA e Web Push de Notificações', () => {
     assert.equal(swMode, 'service-worker');
     assert.equal(swCalls.length, 1);
     assert.equal(windowCalls.length, 0);
-    assert.equal(swCalls[0].options.icon, '/icon-192.png');
+    // No Android, icon padrão é omitido para evitar duplicar o logo do app instalado à direita
+    assert.equal(swCalls[0].options.icon, undefined);
     assert.equal(swCalls[0].options.badge, '/icon-badge-96.png');
     assert.deepEqual(swCalls[0].options.data, { url: '/unidade/dashboard' });
+
+    // Se payload.icon for informado explicitamente no Android, deve ser respeitado
+    await showNativeNotification({
+      title: 'Aviso com ícone explícito',
+      body: 'Teste de ícone explícito.',
+      icon: '/icon-192.png',
+    });
+    assert.equal(swCalls.length, 2);
+    assert.equal(swCalls[1].options.icon, '/icon-192.png');
+    assert.equal(swCalls[1].options.badge, '/icon-badge-96.png');
 
     // Sem ServiceWorker registrado -> fallback para window.Notification (Desktop)
     Object.defineProperty(globalThis, 'navigator', {
@@ -143,6 +154,8 @@ describe('Infraestrutura PWA e Web Push de Notificações', () => {
 
     assert.equal(winMode, 'window');
     assert.equal(windowCalls.length, 1);
+    assert.equal(windowCalls[0].options.icon, '/icon-192.png');
+    assert.equal(windowCalls[0].options.badge, '/icon-badge-96.png');
 
     // Permissão negada -> skipped
     FakeNotification.permission = 'denied';
