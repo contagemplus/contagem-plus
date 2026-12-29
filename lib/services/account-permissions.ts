@@ -381,7 +381,7 @@ export function listPermissionCallingGroups(
   ensureDefaultLeaderAccounts();
   const accounts = db
     .getUserAccounts()
-    .filter((a) => !a.stakeId || a.stakeId === stakeId);
+    .filter((a) => !a.isSystemAdmin && (!a.stakeId || a.stakeId === stakeId));
   const units = db
     .getUnitsByStake(stakeId)
     .filter((u) => u.active !== false)

@@ -20,7 +20,7 @@ import { copyToClipboard } from "@/lib/utils";
 import { matchesNormalizedSearch } from "@/lib/utils/member-search";
 import { ACCESS_AREAS } from "@/lib/constants/account-management";
 import {
-  ensureDefaultLeaderAccounts,
+  listVisibleLeaderAccounts,
   createPasswordResetToken,
   formatPasswordResetCopyMessage,
 } from "@/lib/services/account-management";
@@ -56,7 +56,7 @@ export default function RecuperarContaPage() {
 
   // Carrega contas, unidades e tokens recentes
   const loadData = React.useCallback(() => {
-    const loadedAccounts = ensureDefaultLeaderAccounts();
+    const loadedAccounts = listVisibleLeaderAccounts();
     setAccounts(loadedAccounts);
     setUnits(db.getUnits().filter((u) => u.active !== false));
     const sortedTokens = [...db.getPasswordResetTokens()]
@@ -76,7 +76,7 @@ export default function RecuperarContaPage() {
     if (typeof window === "undefined") return;
     const targetId = new URLSearchParams(window.location.search).get("accountId");
     if (!targetId) return;
-    const loaded = ensureDefaultLeaderAccounts();
+    const loaded = listVisibleLeaderAccounts();
     const target = loaded.find((a) => a.id === targetId && a.status === "active");
     if (target) {
       setSelectedArea(target.accessArea);
