@@ -5,6 +5,9 @@ import ExcelJS from 'exceljs';
 import { formatBrazilianPersonName } from '@/lib/utils/name-formatting';
 import { isFakeOrPlaceholderPhone } from '@/lib/utils/phone';
 
+export const MAX_SPREADSHEET_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_SPREADSHEET_ROWS = 5000;
+
 export const VALID_BRAZIL_DDDS = new Set([
   // SP
   '11', '12', '13', '14', '15', '16', '17', '18', '19',
@@ -696,37 +699,124 @@ function detectCsvDelimiter(lines: string[]): string {
   return semiScore >= commaScore ? ';' : ',';
 }
 
-async function readSpreadsheetRows(filePath: string): Promise<unknown[][]> {
-  const ext = path.extname(filePath).toLowerCase();
+export function validateUploadedSpreadsheetBuffer(
+  buffer: Buffer,
+  fileName: string
+): { ok: true; ext: '.xlsx' | '.csv' } | { ok: false; status: 400 | 413; error: string } {
+  if (!buffer || buffer.length === 0) {
+    return { ok: false, status: 400, error: 'O arquivo enviado está vazio.' };
+  }
+  if (buffer.length > MAX_SPREADSHEET_FILE_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: 'O arquivo excede o limite máximo de 2 MB.',
+    };
+  }
+  const ext = path.extname(fileName || '').toLowerCase();
+  if (ext !== '.xlsx' && ext !== '.csv') {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Formato não suportado. Envie uma planilha .xlsx ou .csv.',
+    };
+  }
+  if (ext === '.xlsx') {
+    const isZip =
+      buffer.length >= 4 &&
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b &&
+      buffer[2] === 0x03 &&
+      buffer[3] === 0x04;
+    if (!isZip) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Arquivo .xlsx inválido ou corrompido.',
+      };
+    }
+    return { ok: true, ext: '.xlsx' };
+  }
+  if (buffer.includes(0)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Arquivo .csv inválido (conteúdo binário detectado).',
+    };
+  }
+  return { ok: true, ext: '.csv' };
+}
+
+function extractWorksheetRows(worksheet: ExcelJS.Worksheet): unknown[][] {
+  const rows: unknown[][] = [];
+  worksheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
+    if (rows.length > MAX_SPREADSHEET_ROWS + 20) return;
+    const values: unknown[] = [];
+    for (let c = 1; c <= row.cellCount; c += 1) {
+      values.push(row.getCell(c).value);
+    }
+    while (rows.length < rowNumber - 1) {
+      rows.push([]);
+    }
+    rows.push(values);
+  });
+  return rows;
+}
+
+async function readSpreadsheetRowsFromBuffer(
+  buffer: Buffer,
+  ext: '.xlsx' | '.csv'
+): Promise<unknown[][]> {
   if (ext === '.csv') {
-    const content = decodeCsvBuffer(fs.readFileSync(filePath));
+    const content = decodeCsvBuffer(buffer);
     const lines = content.split(/\r?\n/);
+    if (lines.length > MAX_SPREADSHEET_ROWS + 50) {
+      throw new Error(`A planilha excede o limite de ${MAX_SPREADSHEET_ROWS} linhas por importação.`);
+    }
     const delimiter = detectCsvDelimiter(lines);
     return lines.map((line) => (line.trim() === '' ? [] : parseCsvLine(line, delimiter)));
   }
 
-  if (ext === '.xlsx') {
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.readFile(filePath);
-    const worksheet = workbook.worksheets[0];
-    if (!worksheet) {
-      throw new Error('A planilha .xlsx não possui nenhuma aba.');
-    }
-    const rows: unknown[][] = [];
-    worksheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
-      const values: unknown[] = [];
-      for (let c = 1; c <= row.cellCount; c += 1) {
-        values.push(row.getCell(c).value);
-      }
-      while (rows.length < rowNumber - 1) {
-        rows.push([]);
-      }
-      rows.push(values);
-    });
-    return rows;
+  const workbook = new ExcelJS.Workbook();
+  const arrayBuffer = buffer.buffer.slice(
+    buffer.byteOffset,
+    buffer.byteOffset + buffer.byteLength
+  ) as ArrayBuffer;
+  await workbook.xlsx.load(arrayBuffer);
+  const worksheet = workbook.worksheets[0];
+  if (!worksheet) {
+    throw new Error('A planilha .xlsx não possui nenhuma aba.');
   }
+  if (worksheet.rowCount > MAX_SPREADSHEET_ROWS + 50) {
+    throw new Error(`A planilha excede o limite de ${MAX_SPREADSHEET_ROWS} linhas por importação.`);
+  }
+  return extractWorksheetRows(worksheet);
+}
 
-  throw new Error(`Formato não suportado (${ext || 'sem extensão'}). Use .xlsx ou .csv.`);
+async function readSpreadsheetRows(filePath: string): Promise<unknown[][]> {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext !== '.csv' && ext !== '.xlsx') {
+    throw new Error(`Formato não suportado (${ext || 'sem extensão'}). Use .xlsx ou .csv.`);
+  }
+  return readSpreadsheetRowsFromBuffer(fs.readFileSync(filePath), ext);
+}
+
+export async function parseMembersSpreadsheetBuffer(
+  buffer: Buffer,
+  fileName: string,
+  options: {
+    unitName: string;
+    defaultDdd?: string;
+    classifyYearlessAsAdult?: boolean;
+    referenceYear?: number;
+  }
+): Promise<ParsedMembersSpreadsheet> {
+  const validated = validateUploadedSpreadsheetBuffer(buffer, fileName);
+  if (!validated.ok) {
+    throw new Error(validated.error);
+  }
+  const rows = await readSpreadsheetRowsFromBuffer(buffer, validated.ext);
+  return parseMembersRows(rows, options);
 }
 
 export function buildDeterministicMemberLegacyId(
@@ -1072,8 +1162,7 @@ export function buildSpreadsheetImportSql(
   return `${lines.join('\n')}\n`;
 }
 
-export async function generateMembersSpreadsheetTemplate(outputPath: string): Promise<string> {
-  const resolved = path.resolve(outputPath);
+export async function buildMembersSpreadsheetTemplateBuffer(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Membros');
   sheet.columns = [
@@ -1102,7 +1191,14 @@ export async function generateMembersSpreadsheetTemplate(outputPath: string): Pr
     phone: '(19) 98000-0003',
   });
   sheet.getRow(1).font = { bold: true };
+  const raw = await workbook.xlsx.writeBuffer();
+  return Buffer.from(raw);
+}
+
+export async function generateMembersSpreadsheetTemplate(outputPath: string): Promise<string> {
+  const resolved = path.resolve(outputPath);
+  const buffer = await buildMembersSpreadsheetTemplateBuffer();
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
-  await workbook.xlsx.writeFile(resolved);
+  fs.writeFileSync(resolved, buffer);
   return resolved;
 }

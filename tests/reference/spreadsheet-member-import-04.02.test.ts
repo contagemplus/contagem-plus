@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { NextRequest } from 'next/server';
 import ExcelJS from 'exceljs';
 import {
+  buildMembersSpreadsheetTemplateBuffer,
   generateMembersSpreadsheetTemplate,
   normalizeSpreadsheetGender,
   normalizeSpreadsheetMemberName,
@@ -13,6 +15,10 @@ import {
   parseSpreadsheetBirthDate,
   resolveImportedAdultClassification,
 } from '@/lib/migration/spreadsheet-members';
+import {
+  handleSpreadsheetImportPost,
+  handleSpreadsheetTemplateDownload,
+} from '@/lib/server/members-spreadsheet-import';
 import { parseSpreadsheetCliArgs } from '../../scripts/import-members-spreadsheet';
 
 describe('04.02 — Importador offline de planilhas de membros (.xlsx / .csv)', () => {
@@ -238,5 +244,195 @@ describe('04.02 — Importador offline de planilhas de membros (.xlsx / .csv)', 
       () => parseSpreadsheetCliArgs(['--input', 'x.xlsx']),
       /--unit/
     );
+  });
+
+  it('8. API de importação aplica auth (401/403), CSRF (403), limite (413), valida magic bytes e audita sem PII', async () => {
+    const STAKE_ID = '20000000-0000-4000-8000-00000000000a';
+    const UNIT_ID = '30000000-0000-4000-8000-0000000000a1';
+    const SYS_ADMIN_ID = '10000000-0000-4000-8000-000000000099';
+
+    const makeSessionDeps = (
+      role: 'estaca' | 'unidade',
+      accessMode: 'geral' | 'restrito'
+    ) => ({
+      useSupabase: true,
+      rateLimitChecker: async () => ({ allowed: true, retryAfterSec: 0, source: 'memory' as const }),
+      getSupabaseSession: async () => ({
+        userId: SYS_ADMIN_ID,
+        email: 'admin-sys@example.test',
+        aal: 'aal1' as const,
+        profile: {
+          stake_id: STAKE_ID,
+          unit_id: role === 'unidade' ? UNIT_ID : null,
+          username: 'tester',
+          email: 'admin-sys@example.test',
+          role,
+          access_mode: accessMode,
+          unit_access_scope: role === 'unidade' ? ('full' as const) : null,
+          unit_full_access: true,
+          permissions_override: null,
+          status: 'active' as const,
+        },
+        delegatedUnitIds: [],
+      }),
+    });
+
+    const csvBuf = Buffer.from(
+      'Nome completo;Sexo;Data de nascimento;Telefone\n"Silva, Maria Teste";F;15/03;8800-0001\n',
+      'utf8'
+    );
+
+    const makeUploadReq = (
+      fileBytes: Buffer,
+      fileName: string,
+      mode: 'preview' | 'apply',
+      origin = 'http://127.0.0.1:3000'
+    ) => {
+      const fd = new FormData();
+      fd.append('file', new File([new Uint8Array(fileBytes)], fileName));
+      fd.append('mode', mode);
+      fd.append('unitName', 'Ala Teste API');
+      fd.append('createUnit', 'true');
+      return new NextRequest('http://127.0.0.1:3000/api/members/import-spreadsheet', {
+        method: 'POST',
+        headers: { origin, host: '127.0.0.1:3000' },
+        body: fd,
+      });
+    };
+
+    // 1. Não autenticado -> 401
+    const unauthRes = await handleSpreadsheetImportPost(
+      makeUploadReq(csvBuf, 'ala.csv', 'preview'),
+      {
+        useSupabase: true,
+        rateLimitChecker: async () => ({ allowed: true, retryAfterSec: 0, source: 'memory' as const }),
+        getSupabaseSession: async () => null,
+      }
+    );
+    assert.equal(unauthRes.status, 401);
+
+    // 2. Líder de unidade -> 403
+    const unitRes = await handleSpreadsheetImportPost(
+      makeUploadReq(csvBuf, 'ala.csv', 'preview'),
+      makeSessionDeps('unidade', 'restrito')
+    );
+    assert.equal(unitRes.status, 403);
+
+    // 3. Sumo Conselheiro (restrito) -> 403
+    const sumoRes = await handleSpreadsheetImportPost(
+      makeUploadReq(csvBuf, 'ala.csv', 'preview'),
+      makeSessionDeps('estaca', 'restrito')
+    );
+    assert.equal(sumoRes.status, 403);
+
+    // 4. Cross-site CSRF -> 403 (Origin divergente e Sec-Fetch-Site cross-site)
+    const csrfRes = await handleSpreadsheetImportPost(
+      makeUploadReq(csvBuf, 'ala.csv', 'preview', 'https://evil.example.test'),
+      makeSessionDeps('estaca', 'geral')
+    );
+    assert.equal(csrfRes.status, 403);
+
+    const secFetchFd = new FormData();
+    secFetchFd.append('file', new File([new Uint8Array(csvBuf)], 'ala.csv'));
+    secFetchFd.append('mode', 'preview');
+    secFetchFd.append('unitName', 'Ala Teste API');
+    const secFetchRes = await handleSpreadsheetImportPost(
+      new NextRequest('http://127.0.0.1:3000/api/members/import-spreadsheet', {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'cross-site' },
+        body: secFetchFd,
+      }),
+      makeSessionDeps('estaca', 'geral')
+    );
+    assert.equal(secFetchRes.status, 403);
+
+    // 5. Extensão inválida / .xlsx falso sem magic bytes PK -> 400
+    const badExtRes = await handleSpreadsheetImportPost(
+      makeUploadReq(csvBuf, 'ala.txt', 'preview'),
+      makeSessionDeps('estaca', 'geral')
+    );
+    assert.equal(badExtRes.status, 400);
+
+    const fakeXlsxRes = await handleSpreadsheetImportPost(
+      makeUploadReq(Buffer.from('not-a-zip-file'), 'falso.xlsx', 'preview'),
+      makeSessionDeps('estaca', 'geral')
+    );
+    assert.equal(fakeXlsxRes.status, 400);
+
+    // 6. Arquivo > 2 MB -> 413
+    const hugeBuf = Buffer.alloc(2 * 1024 * 1024 + 10, 0x61);
+    const tooBigRes = await handleSpreadsheetImportPost(
+      makeUploadReq(hugeBuf, 'grande.csv', 'preview'),
+      makeSessionDeps('estaca', 'geral')
+    );
+    assert.equal(tooBigRes.status, 413);
+
+    // 7. Preview OK
+    const previewRes = await handleSpreadsheetImportPost(
+      makeUploadReq(csvBuf, 'ala.csv', 'preview'),
+      makeSessionDeps('estaca', 'geral')
+    );
+    assert.equal(previewRes.status, 200);
+    const previewJson = (await previewRes.json()) as {
+      ok: boolean;
+      summary: { validMembers: number };
+      previewRows: Array<{ fullName: string; phone: string; attendanceGroup: string }>;
+    };
+    assert.equal(previewJson.ok, true);
+    assert.equal(previewJson.summary.validMembers, 1);
+    assert.equal(previewJson.previewRows[0].fullName, 'Maria Teste Silva');
+    assert.equal(previewJson.previewRows[0].phone, '(31) 98800-0001');
+    assert.equal(previewJson.previewRows[0].attendanceGroup, 'Sociedade de Socorro');
+
+    // 8. Apply OK com auditoria expurgada (zero PII)
+    let capturedAudit: Record<string, unknown> | null = null;
+    const applyRes = await handleSpreadsheetImportPost(
+      makeUploadReq(csvBuf, 'ala.csv', 'apply'),
+      {
+        ...makeSessionDeps('estaca', 'geral'),
+        persistToSupabase: async () => ({
+          ok: true,
+          data: {
+            unitId: UNIT_ID,
+            unitName: 'Ala Teste API',
+            unitCreated: true,
+            importedCount: 1,
+          },
+        }),
+        writeAuditLog: async (entry) => {
+          capturedAudit = entry.metadata;
+        },
+      }
+    );
+    assert.equal(applyRes.status, 200);
+    assert.ok(capturedAudit);
+    const auditStr = JSON.stringify(capturedAudit);
+    assert.equal(auditStr.includes('Maria'), false);
+    assert.equal(auditStr.includes('8800-0001'), false);
+
+    // 9. GET template retorna .xlsx válido (magic bytes PK\x03\x04)
+    const tplRes = await handleSpreadsheetTemplateDownload(
+      new NextRequest('http://127.0.0.1:3000/api/members/import-spreadsheet'),
+      makeSessionDeps('estaca', 'geral')
+    );
+    assert.equal(tplRes.status, 200);
+    const tplBytes = Buffer.from(await tplRes.arrayBuffer());
+    assert.equal(tplBytes[0], 0x50);
+    assert.equal(tplBytes[1], 0x4b);
+    assert.equal(tplBytes[2], 0x03);
+    assert.equal(tplBytes[3], 0x04);
+    const directTpl = await buildMembersSpreadsheetTemplateBuffer();
+    assert.ok(directTpl.length > 0);
+  });
+
+  it('9. página de importação respeita guardas MD3, WCAG 2.2 AA e terminologia oficial', () => {
+    const pageSrc = fs.readFileSync(
+      path.join(process.cwd(), 'app', '(app)', 'estaca', 'gestao', 'base-dados', 'importar', 'page.tsx'),
+      'utf8'
+    );
+    assert.match(pageSrc, /GestaoModuleGuard/);
+    assert.equal(/\bdark:/.test(pageSrc), false, 'Não usar classes dark:* avulsas');
+    assert.equal(/\b(min-h-screen|h-screen|w-screen|100vw)\b/.test(pageSrc), false);
+    assert.equal(/\bpastora(?:l|is)\b/i.test(pageSrc), false, 'Não usar termo proibido');
   });
 });
