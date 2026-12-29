@@ -301,7 +301,7 @@ describe('03.07 — PWA, design e validação mobile após integração', () => 
   it('6. Metadados básicos com noindex/nofollow, robots.txt bloqueando indexação e zero rastreadores/SEO comercial', () => {
     const layout = fs.readFileSync(path.join(ROOT, 'app', 'layout.tsx'), 'utf8');
     assert.match(layout, /<meta name="robots" content="noindex, nofollow" \/>/);
-    assert.match(layout, /<meta name="theme-color" content="#0F766E" \/>/);
+    assert.match(layout, /<meta name="theme-color" content="#FFFFFF" \/>/);
     assert.match(layout, /apple-touch-icon\.png/);
     assert.match(layout, /\/manifest\.json/);
 

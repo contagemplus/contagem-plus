@@ -34,8 +34,8 @@ describe('01.11 — PWA local e experiência offline', () => {
     assert.equal(manifest.dir, 'ltr');
     assert.equal(manifest.display, 'standalone');
     assert.equal(manifest.orientation, 'any');
-    assert.equal(manifest.theme_color, '#0F766E');
-    assert.equal(manifest.background_color, '#F8FAFC');
+    assert.equal(manifest.theme_color, '#FFFFFF');
+    assert.equal(manifest.background_color, '#FFFFFF');
     assert.equal(manifest.start_url, '/');
     assert.equal(manifest.scope, '/');
     assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 4);
@@ -122,7 +122,8 @@ describe('01.11 — PWA local e experiência offline', () => {
     assert.match(nextConfig, /Service-Worker-Allowed/);
 
     const rootLayout = fs.readFileSync(path.join(ROOT, 'app', 'layout.tsx'), 'utf8');
-    assert.match(rootLayout, /<meta name="theme-color" content="#0F766E" \/>/);
+    assert.match(rootLayout, /<meta name="theme-color" content="#FFFFFF" \/>/);
+    assert.match(rootLayout, /<DynamicThemeColor \/>/);
     assert.match(rootLayout, /<script[\s\S]*src="\/sw-bootstrap\.js"/);
     assert.equal(
       rootLayout.includes('dangerouslySetInnerHTML'),
@@ -133,6 +134,19 @@ describe('01.11 — PWA local e experiência offline', () => {
     const bootstrap = fs.readFileSync(path.join(ROOT, 'public', 'sw-bootstrap.js'), 'utf8');
     assert.match(bootstrap, /updateViaCache:\s*'none'/);
     assert.match(bootstrap, /contagem:sw-update-available/);
+  });
+
+  it('4b. DynamicThemeColor alterna cor da barra superior entre #07191A (auth) e #FFFFFF (app)', async () => {
+    const { resolveThemeColorForPath } = await import('@/components/layout/DynamicThemeColor');
+    assert.equal(resolveThemeColorForPath('/login'), '#07191A');
+    assert.equal(resolveThemeColorForPath('/esqueci-senha'), '#07191A');
+    assert.equal(resolveThemeColorForPath('/convite/abc'), '#07191A');
+    assert.equal(resolveThemeColorForPath('/redefinir-senha/abc'), '#07191A');
+    assert.equal(resolveThemeColorForPath('/estaca/inicio'), '#FFFFFF');
+    assert.equal(resolveThemeColorForPath('/unidade/dashboard'), '#FFFFFF');
+    assert.equal(resolveThemeColorForPath('/confirmar-presenca/token'), '#FFFFFF');
+    assert.equal(resolveThemeColorForPath('/'), '#FFFFFF');
+    assert.equal(resolveThemeColorForPath(null), '#FFFFFF');
   });
 
   it('5. lib/storage/attendance-draft.ts persiste, restaura, expira e limpa rascunhos corrompidos com segurança', () => {
