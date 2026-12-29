@@ -13,6 +13,7 @@ import {
 import {
   showNativeNotification,
   syncPushSubscription,
+  type NotificationTheme,
 } from '@/lib/services/pwa-notifications';
 import {
   canReceiveUnitNotifications,
@@ -128,6 +129,7 @@ export function UnitNotificationsRunner() {
       message: string,
       variant: 'warning' | 'info',
       url: string,
+      theme: NotificationTheme,
       nativeBody?: string
     ) => {
       try {
@@ -156,6 +158,7 @@ export function UnitNotificationsRunner() {
           body: nativeBody ?? message,
           tag: storageKey,
           url,
+          theme,
         });
       }
     };
@@ -177,7 +180,8 @@ export function UnitNotificationsRunner() {
         reminder.title,
         reminder.message,
         'warning',
-        '/unidade/frequencia'
+        '/unidade/frequencia',
+        reminder.phase === 'before_meeting' ? 'attendance_reminder' : 'attendance_pending'
       );
     }
 
@@ -201,6 +205,7 @@ export function UnitNotificationsRunner() {
         birthdayNotification.message,
         'info',
         '/unidade/dashboard',
+        'birthday',
         safeNativeBirthdayBody
       );
     }

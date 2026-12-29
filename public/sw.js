@@ -14,6 +14,12 @@ const PRECACHE_ASSETS = [
   '/icon-maskable-192.png',
   '/icon-maskable-512.png',
   '/icon-badge-96.png',
+  '/icons/notifications/birthday.png',
+  '/icons/notifications/attendance-reminder.png',
+  '/icons/notifications/attendance-pending.png',
+  '/icons/notifications/attendance-done.png',
+  '/icons/notifications/stake-bell.png',
+  '/icons/notifications/unit-bell.png',
   '/apple-touch-icon.png',
   '/fonts/material-symbols-outlined.woff2',
 ];
@@ -54,6 +60,7 @@ function isImmutableStaticAsset(pathname) {
   if (typeof pathname !== 'string') return false;
   if (pathname.startsWith('/_next/static/')) return true;
   if (pathname.startsWith('/fonts/')) return true;
+  if (pathname.startsWith('/icons/')) return true;
   if (pathname.startsWith('/icon-')) return true;
   if (pathname.startsWith('/favicon.')) return true;
   return (
@@ -215,6 +222,15 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+const NOTIFICATION_THEME_ICONS = {
+  birthday: '/icons/notifications/birthday.png',
+  attendance_reminder: '/icons/notifications/attendance-reminder.png',
+  attendance_pending: '/icons/notifications/attendance-pending.png',
+  attendance_done: '/icons/notifications/attendance-done.png',
+  stake_bell: '/icons/notifications/stake-bell.png',
+  unit_bell: '/icons/notifications/unit-bell.png',
+};
+
 self.addEventListener('push', (event) => {
   let payload = {};
   if (event.data) {
@@ -233,20 +249,14 @@ self.addEventListener('push', (event) => {
   const body = sanitizeNotificationText(payload.body, 240);
   const targetUrl = sanitizeNotificationPath(payload.url || (payload.data && payload.data.url));
   const tag = sanitizeNotificationText(payload.tag, 120) || undefined;
-
-  const isAndroidSw =
-    typeof self !== 'undefined' &&
-    typeof self.navigator !== 'undefined' &&
-    /Android/i.test(self.navigator.userAgent || '');
-  const resolvedIcon = payload.icon
-    ? sanitizeNotificationAssetPath(payload.icon, '')
-    : isAndroidSw
-      ? ''
+  const themeIcon =
+    typeof payload.theme === 'string' && NOTIFICATION_THEME_ICONS[payload.theme]
+      ? NOTIFICATION_THEME_ICONS[payload.theme]
       : '/icon-192.png';
 
   const options = {
     body,
-    ...(resolvedIcon ? { icon: resolvedIcon } : {}),
+    icon: sanitizeNotificationAssetPath(payload.icon, themeIcon),
     badge: sanitizeNotificationAssetPath(payload.badge, '/icon-badge-96.png'),
     tag,
     renotify: Boolean(payload.renotify),

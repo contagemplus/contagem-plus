@@ -2,6 +2,30 @@
 
 export type NotificationScope = 'unidade' | 'estaca';
 
+export type NotificationTheme =
+  | 'birthday'
+  | 'attendance_reminder'
+  | 'attendance_pending'
+  | 'attendance_done'
+  | 'stake_bell'
+  | 'unit_bell';
+
+export const NOTIFICATION_THEME_ICONS: Record<NotificationTheme, string> = {
+  birthday: '/icons/notifications/birthday.png',
+  attendance_reminder: '/icons/notifications/attendance-reminder.png',
+  attendance_pending: '/icons/notifications/attendance-pending.png',
+  attendance_done: '/icons/notifications/attendance-done.png',
+  stake_bell: '/icons/notifications/stake-bell.png',
+  unit_bell: '/icons/notifications/unit-bell.png',
+};
+
+export function resolveNotificationThemeIcon(theme?: NotificationTheme): string {
+  if (theme && theme in NOTIFICATION_THEME_ICONS) {
+    return NOTIFICATION_THEME_ICONS[theme];
+  }
+  return '/icon-192.png';
+}
+
 export interface NativeNotificationPayload {
   title: string;
   body: string;
@@ -9,6 +33,7 @@ export interface NativeNotificationPayload {
   url?: string;
   icon?: string;
   badge?: string;
+  theme?: NotificationTheme;
   renotify?: boolean;
 }
 
@@ -154,9 +179,7 @@ export async function showNativeNotification(
   }
 
   const safeUrl = sanitizeNotificationUrl(payload.url);
-  const isAndroid =
-    typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
-  const icon = payload.icon || (isAndroid ? undefined : '/icon-192.png');
+  const icon = payload.icon || resolveNotificationThemeIcon(payload.theme);
   const badge = payload.badge || '/icon-badge-96.png';
 
   // Prioridade 1: Service Worker (Android Chrome, PWA Android/iOS e Desktop em produção)
@@ -167,7 +190,7 @@ export async function showNativeNotification(
         const swOptions: NotificationOptions & { renotify?: boolean } = {
           body: payload.body,
           tag: payload.tag,
-          ...(icon ? { icon } : {}),
+          icon,
           badge,
           renotify: Boolean(payload.renotify),
           data: { url: safeUrl },
@@ -185,7 +208,7 @@ export async function showNativeNotification(
     const notification = new window.Notification(payload.title, {
       body: payload.body,
       tag: payload.tag,
-      ...(icon ? { icon } : {}),
+      icon,
       badge,
       data: { url: safeUrl },
     });

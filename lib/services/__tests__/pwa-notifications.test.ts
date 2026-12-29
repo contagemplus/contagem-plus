@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  NOTIFICATION_THEME_ICONS,
   getPwaNotificationCapabilities,
+  resolveNotificationThemeIcon,
   sanitizeNotificationUrl,
   showNativeNotification,
   syncPushSubscription,
@@ -114,23 +116,22 @@ describe('Infraestrutura PWA e Web Push de Notificações', () => {
       body: 'Aniversariantes de hoje: Maria.',
       tag: 'bday-1',
       url: '/unidade/dashboard',
+      theme: 'birthday',
     });
 
     assert.equal(swMode, 'service-worker');
     assert.equal(swCalls.length, 1);
     assert.equal(windowCalls.length, 0);
-    // No Android, icon padrão é omitido para evitar duplicar o logo do app instalado à direita
-    assert.equal(swCalls[0].options.icon, undefined);
+    assert.equal(swCalls[0].options.icon, '/icons/notifications/birthday.png');
     assert.equal(swCalls[0].options.badge, '/icon-badge-96.png');
     assert.deepEqual(swCalls[0].options.data, { url: '/unidade/dashboard' });
 
-    // Se payload.icon for informado explicitamente no Android, deve ser respeitado
+    // Sem theme explícito -> fallback para ícone padrão /icon-192.png (evita fallback cinza "C")
     await showNativeNotification({
-      title: 'Aviso com ícone explícito',
-      body: 'Teste de ícone explícito.',
-      icon: '/icon-192.png',
+      title: 'Notificação padrão',
+      body: 'Sem tema definido.',
+      tag: 'default-1',
     });
-    assert.equal(swCalls.length, 2);
     assert.equal(swCalls[1].options.icon, '/icon-192.png');
     assert.equal(swCalls[1].options.badge, '/icon-badge-96.png');
 
@@ -150,11 +151,12 @@ describe('Infraestrutura PWA e Web Push de Notificações', () => {
       body: 'Todas as unidades lançaram hoje.',
       tag: 'sun-1',
       url: '/estaca/inicio',
+      theme: 'attendance_done',
     });
 
     assert.equal(winMode, 'window');
     assert.equal(windowCalls.length, 1);
-    assert.equal(windowCalls[0].options.icon, '/icon-192.png');
+    assert.equal(windowCalls[0].options.icon, '/icons/notifications/attendance-done.png');
     assert.equal(windowCalls[0].options.badge, '/icon-badge-96.png');
 
     // Permissão negada -> skipped
@@ -313,5 +315,36 @@ describe('Infraestrutura PWA e Web Push de Notificações', () => {
       ),
       'manifest.json deve declarar icon-badge-96.png como monochrome'
     );
+
+    // Garante que todos os 6 ícones temáticos existem como PNG 192x192 RGBA e estão no precache do SW
+    assert.equal(resolveNotificationThemeIcon(undefined), '/icon-192.png');
+    for (const [theme, publicPath] of Object.entries(NOTIFICATION_THEME_ICONS)) {
+      const diskPath = path.join(rootDir, 'public', publicPath.replace(/^\//, ''));
+      assert.equal(fs.existsSync(diskPath), true, `Ícone temático ${theme} (${publicPath}) deve existir`);
+      const buf = fs.readFileSync(diskPath);
+      assert.deepEqual(
+        buf.subarray(0, 8),
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      );
+      assert.equal(buf.readUInt32BE(16), 192, `${publicPath} width deve ser 192`);
+      assert.equal(buf.readUInt32BE(20), 192, `${publicPath} height deve ser 192`);
+      assert.equal(buf[25], 6, `${publicPath} colorType deve ser 6 (RGBA)`);
+      assert.ok(swSrc.includes(`'${publicPath}'`), `sw.js deve fazer precache de ${publicPath}`);
+    }
+
+    const stakeNotifPageSrc = fs.readFileSync(
+      path.join(rootDir, 'app', '(app)', 'estaca', 'notificacoes', 'page.tsx'),
+      'utf8'
+    );
+    const unitNotifPageSrc = fs.readFileSync(
+      path.join(rootDir, 'app', '(app)', 'unidade', 'notificacoes', 'page.tsx'),
+      'utf8'
+    );
+    assert.match(unitRunnerSrc, /'attendance_reminder'/);
+    assert.match(unitRunnerSrc, /'attendance_pending'/);
+    assert.match(unitRunnerSrc, /'birthday'/);
+    assert.match(stakeNotifierSrc, /theme:\s*'attendance_done'/);
+    assert.match(stakeNotifPageSrc, /theme:\s*'stake_bell'/);
+    assert.match(unitNotifPageSrc, /theme:\s*'unit_bell'/);
   });
 });
