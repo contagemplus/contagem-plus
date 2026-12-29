@@ -1246,6 +1246,93 @@ export function resetSupabaseHydrationCache(): void {
   inFlightHydrationPromise = null;
 }
 
+export const SUPABASE_HYDRATION_PAGE_SIZE = 1000;
+export const SUPABASE_HYDRATION_MAX_PAGES = 100;
+
+type SecondaryQueryResult<T> = {
+  data: T[] | null;
+  error: { message?: string } | null;
+};
+
+type PaginatableSecondaryQuery<T> = PromiseLike<SecondaryQueryResult<T>> & {
+  range?: (from: number, to: number) => PromiseLike<SecondaryQueryResult<T>>;
+};
+
+export async function fetchPaginatedSecondaryRows<T>(
+  buildQuery: () => PaginatableSecondaryQuery<T>,
+  options?: {
+    pageSize?: number;
+    maxPages?: number;
+    getRowKey?: (row: T) => string | null;
+  }
+): Promise<T[]> {
+  const pageSize = options?.pageSize ?? SUPABASE_HYDRATION_PAGE_SIZE;
+  const maxPages = options?.maxPages ?? SUPABASE_HYDRATION_MAX_PAGES;
+  const getRowKey =
+    options?.getRowKey ??
+    ((row: T) => {
+      const id = (row as { id?: unknown } | null)?.id;
+      return typeof id === 'string' && id.length > 0 ? id : null;
+    });
+
+  const firstQuery = buildQuery();
+  if (typeof firstQuery.range !== 'function') {
+    try {
+      const result = await firstQuery;
+      if (result.error || !Array.isArray(result.data)) {
+        return [];
+      }
+      return result.data;
+    } catch {
+      return [];
+    }
+  }
+
+  const collected: T[] = [];
+  const seenKeys = new Set<string>();
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const query = page === 0 ? firstQuery : buildQuery();
+    let result: SecondaryQueryResult<T>;
+    try {
+      result = await query.range!(from, to);
+    } catch (err) {
+      if (page === 0) {
+        return [];
+      }
+      throw err instanceof Error
+        ? err
+        : new Error('Erro de rede ao carregar página adicional.');
+    }
+
+    if (result.error || !Array.isArray(result.data)) {
+      if (page === 0) {
+        return [];
+      }
+      throw new Error(
+        result.error?.message || 'Erro de rede ao carregar página adicional.'
+      );
+    }
+
+    for (const row of result.data) {
+      const key = getRowKey(row);
+      if (key !== null) {
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+      }
+      collected.push(row);
+    }
+
+    if (result.data.length < pageSize) {
+      break;
+    }
+  }
+
+  return collected;
+}
+
 async function fetchSecondaryRows<T>(
   queryPromise: PromiseLike<{ data: T[] | null; error: { message?: string } | null }>
 ): Promise<T[]> {
@@ -1339,46 +1426,57 @@ export async function hydrateLocalStoreFromSupabase(
             .select(UNIT_PROFILE_COLUMNS)
             .eq('stake_id', session.stakeId)
         ),
-        fetchSecondaryRows<MemberRowRaw>(
+        fetchPaginatedSecondaryRows<MemberRowRaw>(() =>
           client
             .from('members')
             .select(MEMBER_COLUMNS)
             .eq('stake_id', session.stakeId)
             .is('archived_at', null)
             .order('full_name', { ascending: true })
+            .order('id', { ascending: true })
         ),
-        fetchSecondaryRows<AttendanceSessionRowRaw>(
+        fetchPaginatedSecondaryRows<AttendanceSessionRowRaw>(() =>
           client
             .from('attendance_sessions')
             .select(ATTENDANCE_SESSION_COLUMNS)
             .eq('stake_id', session.stakeId)
             .order('session_date', { ascending: false })
+            .order('id', { ascending: true })
         ),
-        fetchSecondaryRows<AttendanceRecordRowRaw>(
+        fetchPaginatedSecondaryRows<AttendanceRecordRowRaw>(() =>
           client
             .from('attendance_records')
             .select(ATTENDANCE_RECORD_COLUMNS)
             .eq('stake_id', session.stakeId)
+            .order('id', { ascending: true })
         ),
-        fetchSecondaryRows<UnitFamilyRowRaw>(
+        fetchPaginatedSecondaryRows<UnitFamilyRowRaw>(() =>
           client
             .from('unit_families')
             .select(UNIT_FAMILY_COLUMNS)
             .eq('stake_id', session.stakeId)
             .order('name', { ascending: true })
+            .order('id', { ascending: true })
         ),
-        fetchSecondaryRows<UnitFamilyMemberRowRaw>(
-          client
-            .from('unit_family_members')
-            .select(UNIT_FAMILY_MEMBER_COLUMNS)
-            .eq('stake_id', session.stakeId)
+        fetchPaginatedSecondaryRows<UnitFamilyMemberRowRaw>(
+          () =>
+            client
+              .from('unit_family_members')
+              .select(UNIT_FAMILY_MEMBER_COLUMNS)
+              .eq('stake_id', session.stakeId)
+              .order('family_id', { ascending: true })
+              .order('member_id', { ascending: true }),
+          {
+            getRowKey: (row) => `${row.family_id}:${row.member_id}`,
+          }
         ),
-        fetchSecondaryRows<UnitCallingRowRaw>(
+        fetchPaginatedSecondaryRows<UnitCallingRowRaw>(() =>
           client
             .from('unit_callings')
             .select(UNIT_CALLING_COLUMNS)
             .eq('stake_id', session.stakeId)
             .is('archived_at', null)
+            .order('id', { ascending: true })
         ),
         fetchSecondaryRows<StakeIndicatorSettingsRowRaw>(
           client
@@ -1386,11 +1484,12 @@ export async function hydrateLocalStoreFromSupabase(
             .select(STAKE_INDICATOR_SETTINGS_COLUMNS)
             .eq('stake_id', session.stakeId)
         ),
-        fetchSecondaryRows<UserProfileRowRaw>(
+        fetchPaginatedSecondaryRows<UserProfileRowRaw>(() =>
           client
             .from('user_profiles')
             .select(USER_PROFILE_COLUMNS)
             .eq('stake_id', session.stakeId)
+            .order('id', { ascending: true })
         ),
         session.delegatedUnitIds === undefined
           ? fetchSecondaryRows<UserUnitDelegationRowRaw>(
@@ -1402,12 +1501,13 @@ export async function hydrateLocalStoreFromSupabase(
           : Promise.resolve(
               session.delegatedUnitIds.map((unit_id) => ({ unit_id }))
             ),
-        fetchSecondaryRows<SacramentalMinuteRowRaw>(
+        fetchPaginatedSecondaryRows<SacramentalMinuteRowRaw>(() =>
           client
             .from('sacramental_minutes')
             .select(SACRAMENTAL_MINUTE_COLUMNS)
             .eq('stake_id', session.stakeId)
             .order('meeting_date', { ascending: false })
+            .order('id', { ascending: true })
         ),
         fetchSecondaryRows<WelcomeTemplateRowRaw>(
           client
@@ -1427,18 +1527,20 @@ export async function hydrateLocalStoreFromSupabase(
             .select(MISSIONARY_STATUS_COLUMNS)
             .eq('stake_id', session.stakeId)
         ),
-        fetchSecondaryRows<MissionaryMeetingRowRaw>(
+        fetchPaginatedSecondaryRows<MissionaryMeetingRowRaw>(() =>
           client
             .from('missionary_coordination_meetings')
             .select(MISSIONARY_MEETING_COLUMNS)
             .eq('stake_id', session.stakeId)
             .order('meeting_date', { ascending: false })
+            .order('id', { ascending: true })
         ),
-        fetchSecondaryRows<MissionaryActionRowRaw>(
+        fetchPaginatedSecondaryRows<MissionaryActionRowRaw>(() =>
           client
             .from('missionary_coordination_actions')
             .select(MISSIONARY_ACTION_COLUMNS)
             .eq('stake_id', session.stakeId)
+            .order('id', { ascending: true })
         ),
         fetchSecondaryRows<StakeCouncilScheduleRowRaw>(
           client
@@ -1446,25 +1548,28 @@ export async function hydrateLocalStoreFromSupabase(
             .select(STAKE_COUNCIL_SCHEDULE_COLUMNS)
             .eq('stake_id', session.stakeId)
         ),
-        fetchSecondaryRows<StakeCouncilMeetingRowRaw>(
+        fetchPaginatedSecondaryRows<StakeCouncilMeetingRowRaw>(() =>
           client
             .from('stake_council_meetings')
             .select(STAKE_COUNCIL_MEETING_COLUMNS)
             .eq('stake_id', session.stakeId)
             .order('meeting_date', { ascending: false })
+            .order('id', { ascending: true })
         ),
-        fetchSecondaryRows<StakeSpeakingProgramRowRaw>(
+        fetchPaginatedSecondaryRows<StakeSpeakingProgramRowRaw>(() =>
           client
             .from('stake_speaking_programs')
             .select(STAKE_SPEAKING_PROGRAM_COLUMNS)
             .eq('stake_id', session.stakeId)
             .order('program_date', { ascending: false })
+            .order('id', { ascending: true })
         ),
-        fetchSecondaryRows<StakeSpeakingAssignmentRowRaw>(
+        fetchPaginatedSecondaryRows<StakeSpeakingAssignmentRowRaw>(() =>
           client
             .from('stake_speaking_assignments')
             .select(STAKE_SPEAKING_ASSIGNMENT_COLUMNS)
             .eq('stake_id', session.stakeId)
+            .order('id', { ascending: true })
         ),
         fetchSecondaryRows<StakeOrganizationRowRaw>(
           client
@@ -1484,11 +1589,12 @@ export async function hydrateLocalStoreFromSupabase(
             .select(STAKE_SUMO_PROFILE_COLUMNS)
             .eq('stake_id', session.stakeId)
         ),
-        fetchSecondaryRows<StakeAssignmentRowRaw>(
+        fetchPaginatedSecondaryRows<StakeAssignmentRowRaw>(() =>
           client
             .from('stake_assignments')
             .select(STAKE_ASSIGNMENT_COLUMNS)
             .eq('stake_id', session.stakeId)
+            .order('id', { ascending: true })
         ),
         fetchSecondaryRows<StakeConferenceRowRaw>(
           client
@@ -1502,17 +1608,19 @@ export async function hydrateLocalStoreFromSupabase(
             .select(STAKE_CONFERENCE_SESSION_COLUMNS)
             .eq('stake_id', session.stakeId)
         ),
-        fetchSecondaryRows<ConferencePayloadRowRaw>(
+        fetchPaginatedSecondaryRows<ConferencePayloadRowRaw>(() =>
           client
             .from('conference_assignments')
             .select(CONFERENCE_PAYLOAD_COLUMNS)
             .eq('stake_id', session.stakeId)
+            .order('id', { ascending: true })
         ),
-        fetchSecondaryRows<ConferencePayloadRowRaw>(
+        fetchPaginatedSecondaryRows<ConferencePayloadRowRaw>(() =>
           client
             .from('conference_attendances')
             .select(CONFERENCE_PAYLOAD_COLUMNS)
             .eq('stake_id', session.stakeId)
+            .order('id', { ascending: true })
         ),
       ]);
 

@@ -69,6 +69,104 @@ function createFakeSupabaseClient(options: {
   } as unknown as SupabaseClient;
 }
 
+function createPaginatedFakeSupabaseClient(options: {
+  tableRows: Record<string, unknown[]>;
+  tableErrors?: Record<string, { message: string } | null>;
+  onRange?: (table: string, from: number, to: number) => {
+    data?: unknown[] | null;
+    error?: { message: string } | null;
+  } | void;
+  pageCap?: number;
+}): SupabaseClient {
+  const pageCap = options.pageCap ?? 1000;
+  return {
+    from(table: string) {
+      const rows = options.tableRows[table] ?? [];
+      const tableError = options.tableErrors?.[table] ?? null;
+      let rangeSlice: [number, number] | null = null;
+      const execute = () => {
+        if (tableError) {
+          return { data: null, error: tableError };
+        }
+        if (rangeSlice) {
+          const [from, to] = rangeSlice;
+          const override = options.onRange?.(table, from, to);
+          if (override) {
+            return {
+              data: override.data ?? null,
+              error: override.error ?? null,
+            };
+          }
+          const effectiveEnd = Math.min(to + 1, from + pageCap);
+          return { data: rows.slice(from, effectiveEnd), error: null };
+        }
+        return { data: rows.slice(0, pageCap), error: null };
+      };
+      const builder = {
+        select() {
+          return builder;
+        },
+        eq() {
+          return builder;
+        },
+        is() {
+          return builder;
+        },
+        order() {
+          return builder;
+        },
+        range(from: number, to: number) {
+          rangeSlice = [from, to];
+          return builder;
+        },
+        then<
+          TResult1 = ReturnType<typeof execute>,
+          TResult2 = never,
+        >(
+          onfulfilled?: ((value: ReturnType<typeof execute>) => TResult1 | PromiseLike<TResult1>) | null,
+          onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
+        ) {
+          return Promise.resolve(execute()).then(onfulfilled, onrejected);
+        },
+      };
+      return builder;
+    },
+  } as unknown as SupabaseClient;
+}
+
+function makeSyntheticMemberRow(index: number, unitId: string) {
+  const padded = String(index).padStart(4, '0');
+  return {
+    id: `50000000-0000-4000-8000-00000000${padded}`,
+    stake_id: STAKE_A_ID,
+    unit_id: unitId,
+    assigned_group_id: null,
+    full_name: `Pessoa Sintetica ${padded}`,
+    gender: index % 2 === 0 ? 'F' : 'M',
+    birth_date: null,
+    birth_day: 10,
+    birth_month: 5,
+    birth_year: null,
+    age_range: 'Adulto',
+    address: null,
+    adult_organization_manual: index % 2 === 0 ? 'relief_society' : 'elders_quorum',
+    attendance_group: index % 2 === 0 ? 'Sociedade de Socorro' : 'Quórum de élderes',
+    phone: null,
+    contact_availability: null,
+    participates_in_attendance: true,
+    is_friend_of_church: false,
+    baptism_date: null,
+    member_status: 'membro',
+    friend_info: null,
+    ministration_notes: null,
+    has_aaronic_priesthood: false,
+    aaronic_priesthood_date: null,
+    covenant_progress: null,
+    created_at: NOW,
+    updated_at: NOW,
+  };
+}
+
 afterEach(() => {
   resetSupabaseHydrationCache();
   db.clearRemoteSnapshot();
@@ -413,5 +511,178 @@ describe('Supabase client hydration e troca Estaca ↔ Unidade (regressão Andro
     resetSupabaseHydrationCache();
     const failed = await hydrateLocalStoreFromSupabase(BASE_SESSION, { client: failClient });
     assert.equal(failed.ok, false);
+  });
+
+  it('6. hydrateLocalStoreFromSupabase pagina 3.504 membros em 6 unidades (incluindo unidade com 714) sem corte em 1.000', async () => {
+    const unitIds = [
+      '30000000-0000-4000-8000-000000000001',
+      '30000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '30000000-0000-4000-8000-000000000004',
+      '30000000-0000-4000-8000-000000000005',
+      '30000000-0000-4000-8000-000000000006',
+    ];
+    // Total = 714 + 600 + 550 + 580 + 540 + 520 = 3504
+    const counts = [714, 600, 550, 580, 540, 520];
+    const allMembers: ReturnType<typeof makeSyntheticMemberRow>[] = [];
+    let seq = 1;
+    for (let u = 0; u < unitIds.length; u += 1) {
+      for (let k = 0; k < counts[u]; k += 1) {
+        allMembers.push(makeSyntheticMemberRow(seq, unitIds[u]));
+        seq += 1;
+      }
+    }
+    // Coloca a unidade de 714 membros no final (como se fosse afetada pelo corte alfabético)
+    const reorderedMembers = [
+      ...allMembers.slice(714),
+      ...allMembers.slice(0, 714),
+    ];
+
+    const memberRanges: Array<[number, number]> = [];
+    const client = createPaginatedFakeSupabaseClient({
+      tableRows: {
+        stakes: [
+          {
+            id: STAKE_A_ID,
+            name: 'Estaca Sintetica A',
+            status: 'active',
+            created_at: NOW,
+            updated_at: NOW,
+          },
+        ],
+        units: unitIds.map((id, idx) => ({
+          id,
+          stake_id: STAKE_A_ID,
+          name: `Ala Sintetica ${idx + 1}`,
+          active: true,
+        })),
+        members: reorderedMembers,
+      },
+      onRange: (table, from, to) => {
+        if (table === 'members') memberRanges.push([from, to]);
+      },
+    });
+
+    const result = await hydrateLocalStoreFromSupabase(BASE_SESSION, { client, force: true });
+    assert.deepEqual(result, { ok: true, fromCache: false });
+    assert.equal(db.getMembers().length, 3504);
+    assert.equal(
+      db.getMembers().filter((m) => m.unitId === unitIds[0]).length,
+      714,
+      'Unidade com 714 membros deve ser hidratada integralmente'
+    );
+    assert.deepEqual(memberRanges, [
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+      [3000, 3999],
+    ]);
+  });
+
+  it('7. fetchPaginatedSecondaryRows deduplica registro repetido em fronteira de página', async () => {
+    const first = makeSyntheticMemberRow(1, UNIT_A1_ID);
+    const second = makeSyntheticMemberRow(2, UNIT_A1_ID);
+    const dup = makeSyntheticMemberRow(2, UNIT_A1_ID);
+    const third = makeSyntheticMemberRow(3, UNIT_A1_ID);
+
+    const members = [first, second, third];
+    const client = createPaginatedFakeSupabaseClient({
+      tableRows: {
+        stakes: [
+          { id: STAKE_A_ID, name: 'Estaca Sintetica A', status: 'active', created_at: NOW, updated_at: NOW },
+        ],
+        units: [{ id: UNIT_A1_ID, stake_id: STAKE_A_ID, name: 'Ala Sintetica A1', active: true }],
+        members,
+      },
+      onRange: (table, from) => {
+        if (table !== 'members') return;
+        if (from === 0) return { data: [...Array.from({ length: 999 }, (_, i) => makeSyntheticMemberRow(i + 10, UNIT_A1_ID)), second], error: null };
+        if (from === 1000) return { data: [dup, third], error: null };
+      },
+    });
+
+    const result = await hydrateLocalStoreFromSupabase(BASE_SESSION, { client, force: true });
+    assert.equal(result.ok, true);
+    const loaded = db.getMembers();
+    assert.equal(loaded.length, 1001, 'Registro repetido entre páginas deve ser deduplicado');
+    assert.equal(loaded.filter((m) => m.id === second.id).length, 1);
+  });
+
+  it('8. falha de rede na página 2 retorna erro sem gravar cache truncado e permite retentativa limpa', async () => {
+    const members = Array.from({ length: 1200 }, (_, i) => makeSyntheticMemberRow(i + 1, UNIT_A1_ID));
+    let failSecondPage = true;
+    let stakesQueries = 0;
+
+    const client = createPaginatedFakeSupabaseClient({
+      tableRows: {
+        stakes: [
+          { id: STAKE_A_ID, name: 'Estaca Sintetica A', status: 'active', created_at: NOW, updated_at: NOW },
+        ],
+        units: [{ id: UNIT_A1_ID, stake_id: STAKE_A_ID, name: 'Ala Sintetica A1', active: true }],
+        members,
+      },
+      onRange: (table, from) => {
+        if (table === 'stakes') stakesQueries += 1;
+        if (table === 'members' && from === 1000 && failSecondPage) {
+          return { data: null, error: { message: 'timeout on page 2' } };
+        }
+      },
+    });
+
+    const failed = await hydrateLocalStoreFromSupabase(BASE_SESSION, { client });
+    assert.equal(failed.ok, false, 'Falha na página 2 não deve confirmar snapshot truncado');
+
+    failSecondPage = false;
+    const retried = await hydrateLocalStoreFromSupabase(BASE_SESSION, { client });
+    assert.deepEqual(retried, { ok: true, fromCache: false }, 'Retentativa sem cache deve reconsultar');
+    assert.equal(db.getMembers().length, 1200);
+    assert.ok(stakesQueries >= 0);
+  });
+
+  it('9. hydrateLocalStoreFromSupabase pagina unit_family_members com chave composta > 1.000 vínculos', async () => {
+    const famId = '60000000-0000-4000-8000-000000000001';
+    const members = Array.from({ length: 1050 }, (_, i) => makeSyntheticMemberRow(i + 1, UNIT_A1_ID));
+    const familyMembers = members.map((m, idx) => ({
+      family_id: famId,
+      member_id: m.id,
+      role: idx === 0 ? 'Chefe' : 'Filho(a)',
+      added_at: NOW,
+    }));
+    const linkRanges: Array<[number, number]> = [];
+
+    const client = createPaginatedFakeSupabaseClient({
+      tableRows: {
+        stakes: [
+          { id: STAKE_A_ID, name: 'Estaca Sintetica A', status: 'active', created_at: NOW, updated_at: NOW },
+        ],
+        units: [{ id: UNIT_A1_ID, stake_id: STAKE_A_ID, name: 'Ala Sintetica A1', active: true }],
+        members,
+        unit_families: [
+          {
+            id: famId,
+            stake_id: STAKE_A_ID,
+            unit_id: UNIT_A1_ID,
+            leader_member_id: members[0].id,
+            name: 'Familia Sintetica Grande',
+            created_at: NOW,
+            updated_at: NOW,
+          },
+        ],
+        unit_family_members: familyMembers,
+      },
+      onRange: (table, from, to) => {
+        if (table === 'unit_family_members') linkRanges.push([from, to]);
+      },
+    });
+
+    const result = await hydrateLocalStoreFromSupabase(BASE_SESSION, { client, force: true });
+    assert.equal(result.ok, true);
+    const loadedFamilies = db.getFamilies(UNIT_A1_ID);
+    assert.equal(loadedFamilies.length, 1);
+    assert.equal(loadedFamilies[0]?.members.length, 1050);
+    assert.deepEqual(linkRanges, [
+      [0, 999],
+      [1000, 1999],
+    ]);
   });
 });
