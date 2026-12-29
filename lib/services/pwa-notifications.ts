@@ -155,7 +155,7 @@ export async function showNativeNotification(
 
   const safeUrl = sanitizeNotificationUrl(payload.url);
   const icon = payload.icon || '/icon-192.png';
-  const badge = payload.badge || '/icon-maskable-192.png';
+  const badge = payload.badge || '/icon-badge-96.png';
 
   // Prioridade 1: Service Worker (Android Chrome, PWA Android/iOS e Desktop em produção)
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {

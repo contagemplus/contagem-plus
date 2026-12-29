@@ -120,7 +120,7 @@ describe('Infraestrutura PWA e Web Push de Notificações', () => {
     assert.equal(swCalls.length, 1);
     assert.equal(windowCalls.length, 0);
     assert.equal(swCalls[0].options.icon, '/icon-192.png');
-    assert.equal(swCalls[0].options.badge, '/icon-maskable-192.png');
+    assert.equal(swCalls[0].options.badge, '/icon-badge-96.png');
     assert.deepEqual(swCalls[0].options.data, { url: '/unidade/dashboard' });
 
     // Sem ServiceWorker registrado -> fallback para window.Notification (Desktop)
@@ -279,5 +279,26 @@ describe('Infraestrutura PWA e Web Push de Notificações', () => {
     assert.match(stakeNotifierSrc, /showNativeNotification/);
     assert.match(stakeNotifierSrc, /syncPushSubscription/);
     assert.doesNotMatch(stakeNotifierSrc, /new Notification\(/);
+
+    // Garante que o ícone da barra de status (badge) é um PNG 96x96 RGBA com fundo transparente
+    const badgePath = path.join(rootDir, 'public', 'icon-badge-96.png');
+    assert.equal(fs.existsSync(badgePath), true, 'public/icon-badge-96.png deve existir');
+    const badgeBuf = fs.readFileSync(badgePath);
+    // Assinatura PNG + IHDR (width, height, bitDepth, colorType)
+    assert.deepEqual(
+      badgeBuf.subarray(0, 8),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    );
+    assert.equal(badgeBuf.readUInt32BE(16), 96, 'badge width deve ser 96');
+    assert.equal(badgeBuf.readUInt32BE(20), 96, 'badge height deve ser 96');
+    assert.equal(badgeBuf[25], 6, 'badge colorType deve ser 6 (RGBA com canal alpha)');
+    assert.match(swSrc, /'\/icon-badge-96\.png'/);
+    const icons = manifest.icons as Array<{ src: string; purpose?: string; sizes?: string }>;
+    assert.ok(
+      icons.some(
+        (i) => i.src === '/icon-badge-96.png' && i.purpose === 'monochrome' && i.sizes === '96x96'
+      ),
+      'manifest.json deve declarar icon-badge-96.png como monochrome'
+    );
   });
 });
