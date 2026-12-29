@@ -36,6 +36,7 @@ import type {
   UnitAccessScope,
 } from "@/lib/types";
 import { CONTAGEM_STAKE_ID } from "@/lib/services/stakes";
+import { isSupabaseBackendEnabled } from "@/lib/supabase/config";
 
 const ACCESS_LEVEL_OPTIONS: Array<{
   value: ModuleCardAccessLevel;
@@ -249,12 +250,40 @@ function MemberPermissionRow({
   const isMissionaryOnlyUnit =
     item.isUnitLeader && permissions.unitAccessScope === "missionary_coordination";
 
-  const handleUnitScopeChange = (nextScope: UnitAccessScope) => {
+  const persistPermissionsPatch = async (patch: {
+    accessMode: AccountAccessMode;
+    modules?: typeof permissions.modules;
+    unitFullAccess?: boolean;
+    unitAccessScope?: UnitAccessScope;
+  }): Promise<boolean> => {
+    if (!isSupabaseBackendEnabled()) return true;
+    const res = await fetch(`/api/accounts/${account.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_permissions",
+        ...patch,
+      }),
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      toast.error(data.error || "Não foi possível salvar permissões no servidor.");
+      return false;
+    }
+    return true;
+  };
+
+  const handleUnitScopeChange = async (nextScope: UnitAccessScope) => {
     if (isInactiveAccount) {
       toast.warning("Conta inativa. Reative o acesso em Editar usuário para alterar permissões.");
       return;
     }
     try {
+      const ok = await persistPermissionsPatch({
+        accessMode: "restrito",
+        unitAccessScope: nextScope,
+      });
+      if (!ok) return;
       updateAccountPermissions(account.id, {
         accessMode: "restrito",
         unitAccessScope: nextScope,
@@ -269,7 +298,7 @@ function MemberPermissionRow({
     }
   };
 
-  const handleModeChange = (mode: AccountAccessMode) => {
+  const handleModeChange = async (mode: AccountAccessMode) => {
     if (isInactiveAccount) {
       toast.warning("Conta inativa. Reative o acesso em Editar usuário para alterar permissões.");
       return;
@@ -281,6 +310,12 @@ function MemberPermissionRow({
       return;
     }
     try {
+      const ok = await persistPermissionsPatch({
+        accessMode: mode,
+        modules: permissions.modules,
+        unitFullAccess: permissions.unitFullAccess,
+      });
+      if (!ok) return;
       updateAccountPermissions(account.id, {
         accessMode: mode,
         modules: permissions.modules,
@@ -296,7 +331,7 @@ function MemberPermissionRow({
     }
   };
 
-  const handleCardLevelChange = (
+  const handleCardLevelChange = async (
     moduleKey: "conselho" | "gestao",
     cardId: string,
     level: ModuleCardAccessLevel
@@ -314,16 +349,23 @@ function MemberPermissionRow({
       return;
     }
 
+    const nextModules = {
+      ...permissions.modules,
+      [moduleKey]: {
+        ...permissions.modules[moduleKey],
+        [cardId]: level,
+      },
+    };
     try {
+      const ok = await persistPermissionsPatch({
+        accessMode: "restrito",
+        modules: nextModules,
+        unitFullAccess: permissions.unitFullAccess,
+      });
+      if (!ok) return;
       updateAccountPermissions(account.id, {
         accessMode: "restrito",
-        modules: {
-          ...permissions.modules,
-          [moduleKey]: {
-            ...permissions.modules[moduleKey],
-            [cardId]: level,
-          },
-        },
+        modules: nextModules,
         unitFullAccess: permissions.unitFullAccess,
       });
       toast.success("Permissão atualizada.");
@@ -332,7 +374,7 @@ function MemberPermissionRow({
     }
   };
 
-  const handleApplyModuleAll = (
+  const handleApplyModuleAll = async (
     moduleKey: "conselho" | "gestao",
     level: ModuleCardAccessLevel
   ) => {
@@ -348,13 +390,20 @@ function MemberPermissionRow({
       }
     }
 
+    const nextModules = {
+      ...permissions.modules,
+      [moduleKey]: nextMap,
+    };
     try {
+      const ok = await persistPermissionsPatch({
+        accessMode: "restrito",
+        modules: nextModules,
+        unitFullAccess: permissions.unitFullAccess,
+      });
+      if (!ok) return;
       updateAccountPermissions(account.id, {
         accessMode: "restrito",
-        modules: {
-          ...permissions.modules,
-          [moduleKey]: nextMap,
-        },
+        modules: nextModules,
         unitFullAccess: permissions.unitFullAccess,
       });
       toast.success(
@@ -365,7 +414,7 @@ function MemberPermissionRow({
     }
   };
 
-  const handleResetDefaults = () => {
+  const handleResetDefaults = async () => {
     if (isInactiveAccount) return;
     const defaults = buildDefaultPermissionsForAccount(account);
     if (isCurrentUserAccount && defaults.accessMode !== "geral") {
@@ -375,6 +424,13 @@ function MemberPermissionRow({
       return;
     }
     try {
+      const ok = await persistPermissionsPatch({
+        accessMode: defaults.accessMode,
+        modules: defaults.modules,
+        unitFullAccess: defaults.unitFullAccess,
+        unitAccessScope: defaults.unitAccessScope,
+      });
+      if (!ok) return;
       updateAccountPermissions(account.id, defaults);
       toast.success(`Permissões padrão restauradas para ${account.memberName}.`);
     } catch {

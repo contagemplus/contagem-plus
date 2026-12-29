@@ -28,6 +28,7 @@ import {
   formatCallingTitle,
 } from "@/lib/utils";
 import { CONTAGEM_STAKE_ID } from "@/lib/services/stakes";
+import { isSupabaseBackendEnabled } from "@/lib/supabase/config";
 import {
   ACCESS_AREAS,
   STAKE_CALLING_OPTIONS,
@@ -664,7 +665,7 @@ export default function EditarUsuarioPage() {
   };
 
   // Efetiva salvamento após confirmação no diálogo
-  const handleConfirmSaveChanges = () => {
+  const handleConfirmSaveChanges = async () => {
     if (!selectedAccount) return;
     const payload = buildPendingSavePayload();
     setShowSaveConfirmDialog(false);
@@ -673,6 +674,27 @@ export default function EditarUsuarioPage() {
     setIsSubmitting(true);
     try {
       const normalizedCallingTitle = formatCallingTitle(callingTitle);
+
+      if (isSupabaseBackendEnabled()) {
+        const res = await fetch(`/api/accounts/${selectedAccount.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "update_profile",
+            accessArea: editAccessArea,
+            unitId: editAccessArea === "unidade" ? editUnitId : undefined,
+            unitAccessScope: editAccessArea === "unidade" ? editUnitAccessScope : undefined,
+            callingTitle: normalizedCallingTitle,
+            highCouncilDetails: payload.updatedHc,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          toast.error(data.error || "Erro ao salvar alterações no servidor.");
+          return;
+        }
+      }
+
       updateUserAccount(selectedAccount.id, {
         accessArea: editAccessArea,
         unitId: editAccessArea === "unidade" ? editUnitId : undefined,
@@ -715,10 +737,23 @@ export default function EditarUsuarioPage() {
   };
 
   // Remover acesso (Desativar conta)
-  const handleConfirmDeactivate = () => {
+  const handleConfirmDeactivate = async () => {
     if (!selectedAccount) return;
 
     try {
+      if (isSupabaseBackendEnabled()) {
+        const res = await fetch(`/api/accounts/${selectedAccount.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "deactivate" }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          toast.error(data.error || "Não foi possível desativar a conta no servidor.");
+          return;
+        }
+      }
+
       const success = deactivateUserAccount(selectedAccount.id);
       if (success) {
         toast.success(`Acesso de ${selectedAccount.memberName} foi removido com sucesso.`);
@@ -736,10 +771,23 @@ export default function EditarUsuarioPage() {
   };
 
   // Reativar conta inativa
-  const handleConfirmReactivate = () => {
+  const handleConfirmReactivate = async () => {
     if (!accountToReactivate) return;
 
     try {
+      if (isSupabaseBackendEnabled()) {
+        const res = await fetch(`/api/accounts/${accountToReactivate.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "reactivate" }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          toast.error(data.error || "Não foi possível reativar a conta no servidor.");
+          return;
+        }
+      }
+
       const success = reactivateUserAccount(accountToReactivate.id);
       if (success) {
         toast.success(`Acesso de ${accountToReactivate.memberName} reativado com sucesso!`);

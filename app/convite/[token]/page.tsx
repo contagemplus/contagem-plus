@@ -19,6 +19,7 @@ import { useMobileKeyboardScroll } from '@/lib/hooks/useMobileKeyboardScroll';
 import { db } from '@/lib/storage';
 import { activateAccount, getInviteByToken } from '@/lib/services/account-management';
 import { validatePasswordStrength } from '@/lib/security/password-policy';
+import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 import { UserAccount, UserInvite } from '@/lib/types';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -71,6 +72,92 @@ export default function AtivacaoContaPage() {
       setIsNotFoundError(true);
       setIsLoading(false);
       return;
+    }
+
+    if (isSupabaseBackendEnabled()) {
+      let active = true;
+      fetch(`/api/auth/invites/accept?token=${encodeURIComponent(token)}`, {
+        cache: 'no-store',
+      })
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            invite?: {
+              id: string;
+              status: UserInvite['status'];
+              expiresAt: string;
+              createdAt: string;
+            };
+            account?: {
+              username: string;
+              memberName: string;
+              callingTitle: string;
+              accessArea: 'estaca' | 'unidade';
+              unitName: string | null;
+              status: 'pending' | 'active' | 'inactive';
+            };
+          };
+          if (!active) return;
+          if (!res.ok || !data.invite || !data.account) {
+            setErrorMessage(data.error || 'Convite não encontrado ou inválido.');
+            setIsNotFoundError(res.status === 404);
+            return;
+          }
+          if (data.account.status === 'inactive') {
+            setErrorMessage('Esta conta está desativada pela liderança da Estaca.');
+            setIsNotFoundError(false);
+          } else if (data.invite.status === 'Utilizado') {
+            setErrorMessage('Este convite já foi utilizado e sua conta já se encontra ativa.');
+            setIsNotFoundError(false);
+          } else if (data.invite.status === 'Expirado') {
+            setErrorMessage(
+              'Este convite expirou (o prazo máximo de 2 horas foi excedido). Solicite um novo convite à liderança da Estaca.'
+            );
+            setIsNotFoundError(false);
+          } else if (data.invite.status === 'Cancelado') {
+            setErrorMessage('Este convite foi cancelado ou substituído pela liderança da Estaca.');
+            setIsNotFoundError(false);
+          } else {
+            setInviteData({
+              invite: {
+                id: data.invite.id,
+                accountId: '',
+                username: data.account.username,
+                memberName: data.account.memberName,
+                token,
+                createdAt: data.invite.createdAt,
+                expiresAt: data.invite.expiresAt,
+                status: data.invite.status,
+              },
+              account: {
+                id: '',
+                memberId: '',
+                memberName: data.account.memberName,
+                memberUnitId: '',
+                memberUnitName: data.account.unitName || '',
+                username: data.account.username,
+                accessArea: data.account.accessArea,
+                callingTitle: data.account.callingTitle,
+                stakeId: '',
+                status: data.account.status,
+                createdAt: data.invite.createdAt,
+                updatedAt: data.invite.createdAt,
+              },
+            });
+            setIsNotFoundError(false);
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setErrorMessage('Ocorreu um erro ao validar o convite.');
+          setIsNotFoundError(false);
+        })
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
+      return () => {
+        active = false;
+      };
     }
 
     try {
@@ -126,7 +213,7 @@ export default function AtivacaoContaPage() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     setInvalidField(null);
@@ -166,18 +253,30 @@ export default function AtivacaoContaPage() {
 
     setIsSubmitting(true);
     try {
+      if (isSupabaseBackendEnabled()) {
+        const res = await fetch('/api/auth/invites/accept', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token,
+            email: trimmedEmail,
+            password: trimmedPassword,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string; username?: string };
+        if (!res.ok) {
+          throw new Error(data.error || 'Não foi possível ativar sua conta.');
+        }
+        setEmail(trimmedEmail);
+        setIsSuccess(true);
+        toast.success('Conta criada com sucesso!');
+        return;
+      }
+
       activateAccount(token, {
         email: trimmedEmail,
         password: trimmedPassword,
       });
-
-      if (typeof window !== 'undefined' && inviteData?.account.username) {
-        try {
-          localStorage.setItem('contagem_last_login_unit', inviteData.account.username);
-        } catch {
-          // Ignora erro de localStorage
-        }
-      }
 
       setEmail(trimmedEmail);
       setIsSuccess(true);

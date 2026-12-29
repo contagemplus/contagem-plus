@@ -35,6 +35,8 @@ import { MemberAttendanceSummary } from '@/lib/analytics/member-attendance';
 import { matchesNormalizedSearch } from '@/lib/utils/member-search';
 import { getMembersWithAttendanceRecords } from '@/lib/services/attendance-filter';
 
+const MEMBERS_BATCH_SIZE = 200;
+
 export default function MembrosList() {
   const router = useRouter();
   const { user, isLoading } = useAuth();
@@ -65,10 +67,10 @@ export default function MembrosList() {
   const [pendingTrackingFilter, setPendingTrackingFilter] = useState<'todos' | 'novo_membro' | 'membro'>('todos');
   const [pendingAttendanceFilter, setPendingAttendanceFilter] = useState('todos');
 
-  const [visibleCount, setVisibleCount] = useState(30);
+  const [visibleCount, setVisibleCount] = useState(MEMBERS_BATCH_SIZE);
 
   useEffect(() => {
-    setVisibleCount(30);
+    setVisibleCount(MEMBERS_BATCH_SIZE);
   }, [searchTerm, orgFilter, listadoFilter, statusFilter, trackingFilter, attendanceFilter]);
 
   const applyFilters = () => {
@@ -410,7 +412,7 @@ export default function MembrosList() {
 
             {filteredMembers.length > visibleCount && (
               <div className="flex justify-center pt-3 pb-2">
-                <SecondaryButton onClick={() => setVisibleCount(prev => prev + 30)}>
+                <SecondaryButton onClick={() => setVisibleCount(prev => prev + MEMBERS_BATCH_SIZE)}>
                   Carregar mais ({filteredMembers.length - visibleCount} restantes)
                 </SecondaryButton>
               </div>
