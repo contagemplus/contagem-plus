@@ -338,6 +338,131 @@ export function adjustCallingTitleGender(title: string, gender?: 'M' | 'F'): str
   return title;
 }
 
+export function isSynthesizedUnitCallingTemplateId(id: string): boolean {
+  return id.startsWith('calling_tpl_') || id.startsWith('sc_tpl_');
+}
+
+function normalizeCallingTemplateSegment(value?: string): string {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[–—-]/g, '-')
+    .replace(/\s+/g, ' ');
+}
+
+function normalizeUnitCallingTemplateKey(
+  organization: string,
+  subtopic: string | undefined,
+  title: string
+): string {
+  const toAlaForm = (raw?: string) =>
+    normalizeCallingTemplateSegment(raw)
+      .replace(/\bdo ramo\b/g, 'da ala')
+      .replace(/\bde ramo\b/g, 'de ala')
+      .replace(/\bno ramo\b/g, 'na ala')
+      .replace(/\bramo\b/g, 'ala');
+
+  let normOrg = toAlaForm(organization);
+  if (
+    normOrg === 'bispado' ||
+    normOrg === 'presidencia da ala e secretarios' ||
+    normOrg === 'presidencia da ala'
+  ) {
+    normOrg = 'bispado e secretarios';
+  } else if (
+    normOrg === 'membros do sumo conselho' ||
+    normOrg === 'sumo conselho'
+  ) {
+    normOrg = 'membros do sumo';
+  }
+
+  const effectiveSubtopic =
+    subtopic && subtopic.trim()
+      ? subtopic.trim()
+      : resolveCanonicalCallingSubtopic(organization, title).canonicalSubtopic;
+  const normSub = toAlaForm(effectiveSubtopic);
+
+  let normTitle = toAlaForm(title);
+  if (
+    normOrg === 'bispado e secretarios' &&
+    (normTitle === 'presidente da ala' || normTitle === 'presidente do ramo')
+  ) {
+    normTitle = 'bispo';
+  }
+
+  return `${normOrg}:::${normSub}:::${normTitle}`;
+}
+
+/**
+ * Retorna apenas os chamados oficiais NÃO personalizados (`!isCustom`) que estão faltando
+ * na lista atual da unidade, preservando o `indexCounter` e IDs determinísticos de
+ * `seedDefaultCallingsForUnit`.
+ */
+export function mergeMissingOfficialUnitCallings(
+  unitId: string,
+  existingCallings: readonly UnitCalling[]
+): UnitCalling[] {
+  const now = new Date().toISOString();
+  const remainingExistingCount = new Map<string, number>();
+  const existingIds = new Set<string>();
+
+  for (const calling of existingCallings) {
+    existingIds.add(calling.id);
+    const key = normalizeUnitCallingTemplateKey(
+      calling.organization,
+      calling.subtopic,
+      calling.title
+    );
+    remainingExistingCount.set(key, (remainingExistingCount.get(key) || 0) + 1);
+  }
+
+  const missing: UnitCalling[] = [];
+  let indexCounter = 0;
+
+  for (const template of OFFICIAL_CALLING_TEMPLATES) {
+    const slots = template.defaultCount || 1;
+    for (let slotIndex = 0; slotIndex < slots; slotIndex++) {
+      indexCounter++;
+      if (template.isCustom) {
+        continue;
+      }
+
+      const id = `calling_tpl_${unitId}_${indexCounter}`;
+      const key = normalizeUnitCallingTemplateKey(
+        template.topic,
+        template.subtopic,
+        template.title
+      );
+      const count = remainingExistingCount.get(key) || 0;
+      if (count > 0) {
+        remainingExistingCount.set(key, count - 1);
+        continue;
+      }
+
+      if (existingIds.has(id)) {
+        continue;
+      }
+
+      missing.push({
+        id,
+        unitId,
+        organization: template.topic,
+        subtopic: template.subtopic,
+        title: template.title,
+        order: indexCounter,
+        isCustom: false,
+        sameAsBispo: template.sameAsBispo ?? false,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+
+  return missing;
+}
+
 /**
  * Cria a lista canônica padrão de chamados para uma unidade,
  * preenchendo líderes já cadastrados no Perfil da Unidade (se existirem).
@@ -387,7 +512,7 @@ export function seedDefaultCallingsForUnit(
     const slots = template.defaultCount || 1;
     for (let slotIndex = 0; slotIndex < slots; slotIndex++) {
       indexCounter++;
-      const id = `calling_${unitId}_${indexCounter}_${Date.now() + indexCounter}`;
+      const id = `calling_tpl_${unitId}_${indexCounter}`;
 
       let memberId: string | undefined = undefined;
       let memberName: string | undefined = undefined;
@@ -453,6 +578,81 @@ export interface CallingGroupHierarchical {
 /**
  * Agrupa chamados respeitando Tópicos e Subtópicos na ordem canônica.
  */
+export interface CanonicalSubtopicResolution {
+  canonicalSubtopic?: string;
+  requiresSubtopic: boolean;
+  allowedSubtopics: string[];
+}
+
+function normalizeCallingLookup(value?: string): string {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Resolve automaticamente se um chamado pertence a um subtópico canônico obrigatório.
+ * Exemplo: "Secretário da Ala" (ou qualquer secretário sob "Bispado e Secretários" /
+ * "Presidência do Ramo e Secretários") pertence sempre ao subtópico "Secretários".
+ */
+export function resolveCanonicalCallingSubtopic(
+  topic: string,
+  title: string,
+  isRamo = false
+): CanonicalSubtopicResolution {
+  const normTopic = normalizeCallingLookup(topic);
+  const normTitle = normalizeCallingLookup(title);
+
+  if (!normTopic || !normTitle) {
+    return { canonicalSubtopic: undefined, requiresSubtopic: false, allowedSubtopics: [] };
+  }
+
+  // Regra explícita: secretários do bispado / presidência do ramo ficam sempre no subtópico "Secretários".
+  if (
+    (normTopic === 'bispado e secretarios' || normTopic === 'presidencia do ramo e secretarios') &&
+    normTitle.includes('secretari')
+  ) {
+    return {
+      canonicalSubtopic: 'Secretários',
+      requiresSubtopic: true,
+      allowedSubtopics: ['Secretários'],
+    };
+  }
+
+  const matchedWithSubtopic = new Set<string>();
+  let matchedWithoutSubtopic = false;
+
+  for (const item of OFFICIAL_CALLING_TEMPLATES) {
+    const topicAla = normalizeCallingLookup(formatCallingTextForUnit(item.topic, false));
+    const topicRamo = normalizeCallingLookup(formatCallingTextForUnit(item.topic, true));
+    if (normTopic !== topicAla && normTopic !== topicRamo) continue;
+
+    const titleAla = normalizeCallingLookup(formatCallingTextForUnit(item.title, false));
+    const titleRamo = normalizeCallingLookup(formatCallingTextForUnit(item.title, true));
+    if (normTitle !== titleAla && normTitle !== titleRamo) continue;
+
+    if (item.subtopic && item.subtopic.trim()) {
+      matchedWithSubtopic.add(formatCallingTextForUnit(item.subtopic.trim(), isRamo));
+    } else {
+      matchedWithoutSubtopic = true;
+    }
+  }
+
+  if (matchedWithSubtopic.size > 0 && !matchedWithoutSubtopic) {
+    const allowedSubtopics = Array.from(matchedWithSubtopic);
+    return {
+      canonicalSubtopic: allowedSubtopics.length === 1 ? allowedSubtopics[0] : undefined,
+      requiresSubtopic: true,
+      allowedSubtopics,
+    };
+  }
+
+  return { canonicalSubtopic: undefined, requiresSubtopic: false, allowedSubtopics: [] };
+}
+
 export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroupHierarchical[] {
   // Lista de tópicos oficiais na ordem
   const topicOrderMap = new Map<string, number>();
@@ -479,12 +679,13 @@ export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroup
     }
     const topicEntry = topicMap.get(topic)!;
 
-    if (c.subtopic && c.subtopic.trim()) {
-      const subName = c.subtopic.trim();
-      if (!topicEntry.subs.has(subName)) {
-        topicEntry.subs.set(subName, []);
+    const rawSubName = c.subtopic && c.subtopic.trim() ? c.subtopic.trim() : '';
+    const inferredSubName = rawSubName || resolveCanonicalCallingSubtopic(topic, c.title).canonicalSubtopic || '';
+    if (inferredSubName) {
+      if (!topicEntry.subs.has(inferredSubName)) {
+        topicEntry.subs.set(inferredSubName, []);
       }
-      topicEntry.subs.get(subName)!.push(c);
+      topicEntry.subs.get(inferredSubName)!.push(c);
     } else {
       topicEntry.direct.push(c);
     }

@@ -8,6 +8,7 @@ import { IconButton } from '../buttons/IconButton';
 import { SkeletonList, SkeletonReveal } from '../skeletons';
 import { EmptyState } from '../EmptyState';
 import { transitions } from '@/lib/design-system/motion';
+import { useOverlayVisualViewport } from '@/lib/hooks/useMobileKeyboardScroll';
 
 const activeSheets: string[] = [];
 const CLOSED_SHEET_MARKER = '__closed__';
@@ -57,9 +58,11 @@ export function AppBottomSheet({
   bodyClassName,
 }: AppBottomSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
   const prefersReducedMotion = useReducedMotion();
+  const { isKeyboardOpen, containerStyle, panelStyle } = useOverlayVisualViewport(isOpen, bodyRef);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -128,6 +131,9 @@ export function AppBottomSheet({
       }
     }
     function handleFocusIn(event: FocusEvent) {
+      if (event.target instanceof Element && event.target.closest('[data-floating-dropdown]') !== null) {
+        return;
+      }
       if (isTop() && !higherDialogOpen() && event.target instanceof Node && !sheet.contains(event.target)) focusSheet();
     }
 
@@ -177,6 +183,7 @@ export function AppBottomSheet({
           {/* Container flex que ancora na base no mobile e centraliza no desktop */}
           <div
             key="bottom-sheet-container"
+            style={containerStyle}
             className="fixed inset-0 z-[101] flex items-end md:items-center justify-center p-0 md:p-4 pointer-events-none"
           >
             <motion.div
@@ -186,6 +193,7 @@ export function AppBottomSheet({
               aria-labelledby={titleId}
               aria-describedby={subtitle ? titleId + '-description' : undefined}
               tabIndex={-1}
+              style={panelStyle}
               initial={prefersReducedMotion ? { opacity: 1, y: 0 } : { y: '100%', opacity: 0.9 }}
               animate={{
                 y: 0,
@@ -200,7 +208,8 @@ export function AppBottomSheet({
               className={cn(
                 'pointer-events-auto w-full md:max-w-xl bg-surface shadow-modal flex flex-col max-h-[90dvh]',
                 'rounded-t-3xl md:rounded-2xl border-t md:border border-outline-variant/60',
-                'pb-[max(env(safe-area-inset-bottom),16px)] md:pb-0 overflow-hidden',
+                isKeyboardOpen ? 'pb-0' : 'pb-[max(env(safe-area-inset-bottom),16px)] md:pb-0',
+                'overflow-hidden',
                 className
               )}
               onClick={(e) => e.stopPropagation()}
@@ -230,7 +239,7 @@ export function AppBottomSheet({
               </div>
 
               {/* Conteúdo com rolagem interna normal e revelação suave via SkeletonReveal */}
-              <div className={cn('p-4 sm:p-6 overflow-y-auto overscroll-y-contain flex-1 touch-pan-y', bodyClassName)}>
+              <div ref={bodyRef} className={cn('p-4 sm:p-6 overflow-y-auto overscroll-y-contain flex-1 touch-pan-y', bodyClassName)}>
                 <SkeletonReveal
                   isLoading={isLoading}
                   skeleton={

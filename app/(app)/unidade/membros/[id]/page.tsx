@@ -1,5 +1,5 @@
 "use client";
-import { MaterialSymbol, toast } from '@/components/design-system';
+import { MaterialSymbol, StatusChip, toast } from '@/components/design-system';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
 import { useEffect, useState, useRef, useMemo } from 'react';
@@ -12,7 +12,7 @@ import { SecondaryButton } from '@/components/design-system/buttons/SecondaryBut
 
 import { useRouter, useParams } from 'next/navigation';
 import { Member, Gender, AgeRange, Address } from '@/lib/types';
-import { calculateMemberStatus, getMemberBaptismDate, getNewMemberDurationText } from '@/lib/analytics/member-status';
+import { calculateMemberStatus, formatMembershipDurationLabel, getMemberBaptismDate, getNewMemberDurationText } from '@/lib/analytics/member-status';
 import { parseMemberBirthData, calculateAge, formatAge, getAgeRangeFromAge, getGoogleMapsUrl, normalizarTelefoneBrasil, formatarTelefoneBrasil, resolveMemberAttendanceGroup, formatarMascaraData, validarDataBatismo, formatBrazilianPersonName } from '@/lib/utils';
 import Link from 'next/link';
 import { searchMembers } from '@/lib/utils/member-search';
@@ -101,6 +101,14 @@ export default function MembroForm() {
       baptismDate: baptismDateStr,
     }) === 'novo_membro';
   }, [formData, baptismDateStr]);
+
+  const baptismDurationLabel = useMemo(() => {
+    if (formData.isFriendOfChurch) return null;
+    if (!baptismDateStr || !baptismDateStr.trim()) return null;
+    const val = validarDataBatismo(baptismDateStr);
+    if (!val.isValid) return null;
+    return formatMembershipDurationLabel(baptismDateStr);
+  }, [formData.isFriendOfChurch, baptismDateStr]);
 
   // Informação auxiliar da organização determinada automaticamente por idade e gênero
   const autoOrgHelperText = useMemo(() => {
@@ -693,16 +701,28 @@ export default function MembroForm() {
             </Select>
 
             {!formData.isFriendOfChurch && (
-              <DateInput 
-                id="baptismDate" 
-                name="baptismDate" 
-                label="Data de Batismo"
-                inputMode="numeric"
-                placeholder="DD/MM/AAAA"
-                value={baptismDateStr} 
-                onChange={handleBaptismDateStringChange}
-                description="Obrigatório DD/MM/AAAA. Usada para calcular o acompanhamento de recém-conversos."
-              />
+              <div className="flex flex-col gap-2">
+                <DateInput 
+                  id="baptismDate" 
+                  name="baptismDate" 
+                  label="Data de Batismo"
+                  inputMode="numeric"
+                  placeholder="DD/MM/AAAA"
+                  value={baptismDateStr} 
+                  onChange={handleBaptismDateStringChange}
+                  description="Obrigatório DD/MM/AAAA. Usada para calcular o acompanhamento de recém-conversos."
+                />
+                {baptismDurationLabel && (
+                  <div className="flex items-center">
+                    <StatusChip
+                      variant="info"
+                      size="sm"
+                      icon="water_drop"
+                      label={baptismDurationLabel}
+                    />
+                  </div>
+                )}
+              </div>
             )}
 
             {!formData.isFriendOfChurch && isRecentConvertMale && (

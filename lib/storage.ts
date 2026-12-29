@@ -18,12 +18,17 @@ import {
 } from './utils/name-formatting';
 import { 
   seedDefaultCallingsForUnit, 
+  mergeMissingOfficialUnitCallings,
+  isSynthesizedUnitCallingTemplateId,
   ensureMembrosDoSumoGroup, 
   syncCallingToLeadership, 
   syncLeadershipToCallings,
   SyncLeadershipToCallingsOptions,
 } from './services/callings';
-import { seedDefaultStakeCallings } from './services/stake-leadership-callings-seed';
+import {
+  seedDefaultStakeCallings,
+  mergeMissingOfficialStakeCallings,
+} from './services/stake-leadership-callings-seed';
 import { CONTAGEM_STAKE_ID } from './services/stakes';
 import {
   activateGroup as activateGroupEntity,
@@ -832,6 +837,7 @@ class LocalStorageDB {
     // Sincronização bidirecional com a lista de chamados, telefone dos membros e contas vinculadas
     if (cleanProfile.leadership) {
       const callings = this.getUnitCallings(cleanProfile.unitId);
+      const previousById = new Map(callings.map(c => [c.id, c]));
       const members = this.getMembers(cleanProfile.unitId);
       const { updatedCallings, modifiedMembers } = syncLeadershipToCallings(
         cleanProfile.leadership,
@@ -879,7 +885,9 @@ class LocalStorageDB {
         latestData.unitCallings.push(...updatedCallings);
         this.data = latestData;
         for (const c of updatedCallings) {
-          emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'unit' });
+          if (this.shouldEmitCallingListMutation(previousById.get(c.id), c)) {
+            emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'unit' });
+          }
         }
       }
     }
@@ -951,61 +959,58 @@ class LocalStorageDB {
       d.unitCallings = [];
     }
     let callings = d.unitCallings.filter(c => c.unitId === unitId);
-    const hasSubtopics = callings.some(c => Boolean(c.subtopic));
 
     if (callings.length === 0) {
       const profile = this.getUnitProfile(unitId);
       const members = this.getMembers(unitId);
       const seeded = seedDefaultCallingsForUnit(unitId, profile, members);
 
-      // Preserva designações existentes por título/organização
-      const existingAssignments = new Map<string, { memberId?: string; memberName?: string; dateAssigned?: string }>();
-      const customCallings: UnitCalling[] = [];
-
-      for (const old of callings) {
-        if (old.memberName) {
-          const key = `${old.organization.toLowerCase()}:::${old.title.toLowerCase()}`;
-          existingAssignments.set(key, {
-            memberId: old.memberId,
-            memberName: old.memberName,
-            dateAssigned: old.dateAssigned
-          });
-          existingAssignments.set(`title:::${old.title.toLowerCase()}`, {
-            memberId: old.memberId,
-            memberName: old.memberName,
-            dateAssigned: old.dateAssigned
-          });
-        }
-        if (old.isCustom) {
-          customCallings.push(old);
-        }
-      }
-
-      for (const newCalling of seeded) {
-        const key = `${newCalling.organization.toLowerCase()}:::${newCalling.title.toLowerCase()}`;
-        const titleKey = `title:::${newCalling.title.toLowerCase()}`;
-        const matched = existingAssignments.get(key) || existingAssignments.get(titleKey);
-        if (matched && matched.memberName) {
-          newCalling.memberId = matched.memberId;
-          newCalling.memberName = matched.memberName;
-          newCalling.dateAssigned = matched.dateAssigned;
-        }
-      }
-
-      // Adiciona chamados personalizados prévios se houver
-      for (const custom of customCallings) {
-        if (!seeded.some(s => s.id === custom.id)) {
-          seeded.push(custom);
-        }
-      }
-
       // Remove antigos e salva novos
       d.unitCallings = d.unitCallings.filter(c => c.unitId !== unitId);
       d.unitCallings.push(...seeded);
       this.persistSilently(d);
       callings = seeded;
+    } else {
+      const missingOfficial = mergeMissingOfficialUnitCallings(unitId, callings);
+      if (missingOfficial.length > 0) {
+        d.unitCallings.push(...missingOfficial);
+        this.persistSilently(d);
+        callings = [...callings, ...missingOfficial];
+      }
     }
     return callings;
+  }
+
+  private shouldEmitCallingListMutation(
+    prev: UnitCalling | undefined,
+    next: UnitCalling
+  ): boolean {
+    if (!prev) return true;
+    const normPrev = this.normalizeCallingForStorage(prev);
+    const normNext = this.normalizeCallingForStorage(next);
+    if (
+      normPrev.organization !== normNext.organization ||
+      (normPrev.subtopic || '') !== (normNext.subtopic || '') ||
+      normPrev.title !== normNext.title ||
+      (normPrev.memberId || '') !== (normNext.memberId || '') ||
+      (normPrev.memberName || '') !== (normNext.memberName || '') ||
+      (normPrev.memberUnitId || '') !== (normNext.memberUnitId || '') ||
+      (normPrev.memberUnitName || '') !== (normNext.memberUnitName || '') ||
+      (normPrev.dateAssigned || '') !== (normNext.dateAssigned || '') ||
+      Boolean(normPrev.isCustom) !== Boolean(normNext.isCustom) ||
+      Boolean(normPrev.sameAsBispo) !== Boolean(normNext.sameAsBispo) ||
+      (normPrev.designation || '') !== (normNext.designation || '')
+    ) {
+      return true;
+    }
+    if ((normPrev.order ?? 0) !== (normNext.order ?? 0)) {
+      return Boolean(
+        normNext.memberId ||
+          normNext.memberName?.trim() ||
+          !isSynthesizedUnitCallingTemplateId(normNext.id)
+      );
+    }
+    return false;
   }
 
   private normalizeCallingForStorage(calling: UnitCalling): UnitCalling {
@@ -1026,15 +1031,20 @@ class LocalStorageDB {
     if (!d.unitCallings) {
       d.unitCallings = [];
     }
+    const previousById = new Map(
+      d.unitCallings.filter(c => c.unitId === unitId).map(c => [c.id, c])
+    );
     const normalizedCallings = callings.map(c => this.normalizeCallingForStorage(c));
     d.unitCallings = d.unitCallings.filter(c => c.unitId !== unitId);
     d.unitCallings.push(...normalizedCallings);
     this.data = d;
 
-    // Sincroniza chamados com o perfil da liderança da unidade
+    // Sincroniza apenas chamados novos ou efetivamente alterados
     for (const c of normalizedCallings) {
-      emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'unit' });
-      this.syncCallingWithProfile(c);
+      if (this.shouldEmitCallingListMutation(previousById.get(c.id), c)) {
+        emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'unit' });
+        this.syncCallingWithProfile(c);
+      }
     }
   }
 
@@ -1095,6 +1105,13 @@ class LocalStorageDB {
       d.stakeLeadershipCallings.push(...seeded);
       this.persistSilently(d);
       callings = seeded;
+    } else {
+      const missingOfficial = mergeMissingOfficialStakeCallings(stakeId, callings);
+      if (missingOfficial.length > 0) {
+        d.stakeLeadershipCallings.push(...missingOfficial);
+        this.persistSilently(d);
+        callings = [...callings, ...missingOfficial];
+      }
     }
     return callings;
   }
@@ -1104,12 +1121,19 @@ class LocalStorageDB {
     if (!d.stakeLeadershipCallings) {
       d.stakeLeadershipCallings = [];
     }
+    const previousById = new Map(
+      d.stakeLeadershipCallings
+        .filter(c => !c.unitId || c.unitId === stakeId)
+        .map(c => [c.id, c])
+    );
     const normalized = callings.map(c => this.normalizeCallingForStorage(c));
     d.stakeLeadershipCallings = d.stakeLeadershipCallings.filter(c => c.unitId && c.unitId !== stakeId);
     d.stakeLeadershipCallings.push(...normalized);
     this.data = d;
     for (const c of normalized) {
-      emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'stake' });
+      if (this.shouldEmitCallingListMutation(previousById.get(c.id), c)) {
+        emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'stake' });
+      }
     }
   }
 

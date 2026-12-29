@@ -11,7 +11,7 @@ import {
   Card
 } from '@/components/design-system';
 import { MemberAutocomplete } from '@/components/unit/member-autocomplete';
-import { CallingAutocomplete } from '@/components/unit/calling-autocomplete';
+import { CallingAutocomplete, type CallingSuggestionItem } from '@/components/unit/calling-autocomplete';
 import { Member, UnitCalling } from '@/lib/types';
 import { generateId } from '@/lib/utils/id';
 import { formatBrazilianPersonName, formatCallingTitle } from '@/lib/utils/name-formatting';
@@ -22,6 +22,7 @@ import {
   adjustCallingTitleGender,
   formatCallingTextForUnit,
   isSumoCallingTopic,
+  resolveCanonicalCallingSubtopic,
 } from '@/lib/services/callings';
 
 interface CallingEditSheetProps {
@@ -120,16 +121,41 @@ export function CallingEditSheet({
     setMemberGender(gender === 'F' ? 'F' : gender === 'M' ? 'M' : undefined);
   };
 
+  const finalTopic = formatCallingTitle(topic === '__novo__' ? customTopicName : topic);
+  const finalSubtopic = formatCallingTitle(subtopic === '__novo__' ? customSubtopicName : subtopic);
+
+  const canonicalSubtopicInfo = useMemo(
+    () => resolveCanonicalCallingSubtopic(finalTopic, title, isRamo),
+    [finalTopic, title, isRamo]
+  );
+
+  const handleSelectSuggestion = (item: CallingSuggestionItem) => {
+    const nextTopic = item.topic || finalTopic;
+    if (item.topic) {
+      setTopic(item.topic);
+    }
+    const inferred = resolveCanonicalCallingSubtopic(nextTopic, item.title, isRamo);
+    const nextSub = item.subtopic || inferred.canonicalSubtopic || '';
+    if (nextSub) {
+      setSubtopic(nextSub);
+      setCustomSubtopicName('');
+    }
+    setInsertBelowCalling(item.existingCalling ?? null);
+    setError(null);
+  };
+
   const handleSelectExistingCalling = (existing: UnitCalling) => {
     setInsertBelowCalling(existing);
     if (existing.organization) {
       setTopic(existing.organization);
     }
-    setSubtopic(existing.subtopic || '');
+    const inferred = resolveCanonicalCallingSubtopic(
+      existing.organization || finalTopic,
+      existing.title,
+      isRamo
+    );
+    setSubtopic(existing.subtopic || inferred.canonicalSubtopic || '');
   };
-
-  const finalTopic = formatCallingTitle(topic === '__novo__' ? customTopicName : topic);
-  const finalSubtopic = formatCallingTitle(subtopic === '__novo__' ? customSubtopicName : subtopic);
 
   // Título ajustado com gênero para visualização em tempo real
   const genderAdjustedTitle = useMemo(() => {
@@ -153,6 +179,29 @@ export function CallingEditSheet({
       setError('Por favor, informe o nome do chamado.');
       return;
     }
+
+    const canonical = resolveCanonicalCallingSubtopic(finalTopic, finalTitle, isRamo);
+    if (!finalSubtopic && canonical.canonicalSubtopic) {
+      setSubtopic(canonical.canonicalSubtopic);
+      setError(
+        `O chamado "${finalTitle}" pertence ao subtópico "${canonical.canonicalSubtopic}" e não pode ser salvo sem subtópico.`
+      );
+      return;
+    }
+    if (!finalSubtopic && canonical.requiresSubtopic) {
+      setError(`Selecione um subtópico para organizar o chamado "${finalTitle}".`);
+      return;
+    }
+
+    const validInsertBelowId =
+      insertBelowCalling &&
+      (
+        insertBelowCalling.subtopic ||
+        resolveCanonicalCallingSubtopic(insertBelowCalling.organization, insertBelowCalling.title, isRamo).canonicalSubtopic ||
+        ''
+      ).toLowerCase() === (finalSubtopic || '').toLowerCase()
+        ? insertBelowCalling.id
+        : undefined;
 
     setIsSubmitting(true);
     const now = new Date().toISOString();
@@ -187,7 +236,7 @@ export function CallingEditSheet({
     };
 
     try {
-      onSave(savedCalling, insertBelowCalling?.id);
+      onSave(savedCalling, validInsertBelowId);
       onClose();
     } catch (err: any) {
       setError(err?.message || 'Erro ao salvar chamado.');
@@ -306,14 +355,26 @@ export function CallingEditSheet({
         {/* 2. SELEÇÃO DE SUBTÓPICO */}
         <div className="flex flex-col gap-1.5">
           <label className="text-sm font-semibold text-on-surface">
-            Subtópico <span className="text-xs font-normal text-on-surface-variant">(Opcional)</span>
+            Subtópico{' '}
+            {canonicalSubtopicInfo.requiresSubtopic ? (
+              <span className="text-error">*</span>
+            ) : (
+              <span className="text-xs font-normal text-on-surface-variant">(Opcional · ajuda a filtrar)</span>
+            )}
           </label>
           <Select
             value={subtopic}
-            onChange={(e) => setSubtopic(e.target.value)}
+            onChange={(e) => {
+              setSubtopic(e.target.value);
+              setError(null);
+            }}
             disabled={isCallingLocked}
           >
-            <option value="">Sem subtópico (Geral)</option>
+            <option value="" disabled={canonicalSubtopicInfo.requiresSubtopic}>
+              {canonicalSubtopicInfo.requiresSubtopic
+                ? 'Selecione um subtópico obrigatório...'
+                : 'Todos / Sem subtópico (Geral)'}
+            </option>
             {availableSubtopics.map((s) => (
               <option key={s} value={s}>
                 {formatCallingTextForUnit(s, isRamo)}
@@ -321,6 +382,16 @@ export function CallingEditSheet({
             ))}
             <option value="__novo__">+ Criar outro subtópico...</option>
           </Select>
+
+          {canonicalSubtopicInfo.canonicalSubtopic && (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-info-container text-on-info-container rounded-xl text-xs font-medium">
+              <MaterialSymbol name="folder" size={16} className="shrink-0" />
+              <span>
+                Este chamado pertence ao subtópico{' '}
+                <strong>{formatCallingTextForUnit(canonicalSubtopicInfo.canonicalSubtopic, isRamo)}</strong>.
+              </span>
+            </div>
+          )}
 
           {subtopic === '__novo__' && (
             <Input
@@ -346,7 +417,13 @@ export function CallingEditSheet({
             onChange={(v) => {
               setTitle(v);
               setInsertBelowCalling(null);
+              const inferred = resolveCanonicalCallingSubtopic(finalTopic, v, isRamo);
+              if (inferred.canonicalSubtopic && !subtopic) {
+                setSubtopic(inferred.canonicalSubtopic);
+                setCustomSubtopicName('');
+              }
             }}
+            onSelectSuggestion={handleSelectSuggestion}
             onSelectExisting={handleSelectExistingCalling}
             callings={editableCallings}
             excludeSumoTopics={true}
@@ -357,7 +434,13 @@ export function CallingEditSheet({
             disabled={isCallingLocked}
             onBlur={() => {
               if (title.trim()) {
-                setTitle(formatCallingTitle(title));
+                const formatted = formatCallingTitle(title);
+                setTitle(formatted);
+                const inferred = resolveCanonicalCallingSubtopic(finalTopic, formatted, isRamo);
+                if (inferred.canonicalSubtopic && !subtopic) {
+                  setSubtopic(inferred.canonicalSubtopic);
+                  setCustomSubtopicName('');
+                }
               }
             }}
           />

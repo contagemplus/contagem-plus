@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { IconButton } from '../buttons/IconButton';
 import { motionVariants } from '@/lib/design-system/motion';
+import { useOverlayVisualViewport } from '@/lib/hooks/useMobileKeyboardScroll';
 
 const focusableSelector =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -33,8 +34,10 @@ export function AppDialog({ isOpen, onClose, title, children, footer, className,
   const [mounted, setMounted] = useState(false);
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const prefersReducedMotion = useReducedMotion();
+  const { isKeyboardOpen, containerStyle, panelStyle } = useOverlayVisualViewport(isOpen, bodyRef);
 
   useEffect(() => {
     setMounted(true);
@@ -92,6 +95,9 @@ export function AppDialog({ isOpen, onClose, title, children, footer, className,
     };
 
     const handleFocusIn = (e: FocusEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-floating-dropdown]') !== null) {
+        return;
+      }
       if (dialog && e.target instanceof Node && !dialog.contains(e.target)) {
         focusInside();
       }
@@ -121,7 +127,13 @@ export function AppDialog({ isOpen, onClose, title, children, footer, className,
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 pb-[max(env(safe-area-inset-bottom),16px)]">
+        <div
+          style={containerStyle}
+          className={cn(
+            'fixed inset-0 z-[200] flex items-center justify-center p-4',
+            isKeyboardOpen ? 'pb-2' : 'pb-[max(env(safe-area-inset-bottom),16px)]'
+          )}
+        >
           {/* Overlay */}
           {!hideOverlay && (
             <motion.div
@@ -143,6 +155,7 @@ export function AppDialog({ isOpen, onClose, title, children, footer, className,
             aria-modal="true"
             aria-labelledby={title ? titleId : undefined}
             tabIndex={-1}
+            style={panelStyle}
             variants={prefersReducedMotion ? undefined : motionVariants.modalEnter}
             initial={prefersReducedMotion ? { opacity: 1 } : "hidden"}
             animate={prefersReducedMotion ? { opacity: 1 } : "visible"}
@@ -161,7 +174,7 @@ export function AppDialog({ isOpen, onClose, title, children, footer, className,
                 )}
               </div>
             )}
-            <div className="p-6 flex-1 overflow-y-auto overscroll-y-contain">
+            <div ref={bodyRef} className="p-6 flex-1 overflow-y-auto overscroll-y-contain">
               {children}
             </div>
             {footer && (
