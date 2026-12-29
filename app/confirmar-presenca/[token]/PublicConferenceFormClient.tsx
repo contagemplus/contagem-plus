@@ -31,7 +31,7 @@ import type {
   ConferenceConfirmationFormField,
   ConferenceFormSessionSnapshot,
 } from '@/lib/types';
-import { formatarMascaraData } from '@/lib/utils';
+import { formatarMascaraData, formatBrazilianPersonName } from '@/lib/utils';
 import { normalizeSearchString } from '@/lib/utils/member-search';
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -432,6 +432,7 @@ function PersonEntrySection({
                     required={field.required}
                     disabled={isNameBlocked}
                     autoComplete="off"
+                    autoCapitalize="words"
                     value={strValue}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -441,6 +442,17 @@ function PersonEntrySection({
                         answers: { ...prev.answers, [field.id]: val },
                       }));
                       setShowSuggestions(true);
+                    }}
+                    onBlur={() => {
+                      if (!entry.matchedMemberRef && strValue.trim()) {
+                        const formatted = formatBrazilianPersonName(strValue);
+                        if (formatted !== strValue) {
+                          onUpdateEntry(entry.localId, (prev) => ({
+                            ...prev,
+                            answers: { ...prev.answers, [field.id]: formatted },
+                          }));
+                        }
+                      }
                     }}
                     onFocus={() => {
                       if (

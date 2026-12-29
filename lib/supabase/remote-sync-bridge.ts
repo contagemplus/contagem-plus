@@ -8,6 +8,7 @@ import { normalizeAddressJson, normalizeIsoDate } from '@/lib/repositories/mappe
 import { SYNC_UPDATED_EVENT, sanitizeOutboxPayload } from '@/lib/sync/outbox-store';
 import type { StorageLike } from '@/lib/sync/types';
 import { generateId } from '@/lib/utils/id';
+import { formatBrazilianPersonName } from '@/lib/utils/name-formatting';
 import type {
   AttendanceSession,
   MissionaryCoordinationAction,
@@ -410,7 +411,7 @@ async function applyMutationToSupabase(
           stake_id: resolvedStakeId,
           unit_id: unitId,
           assigned_group_id: optionalUuid(m.assignedGroupId),
-          full_name: m.fullName,
+          full_name: formatBrazilianPersonName(m.fullName),
           gender: m.gender,
           birth_date: normalizeIsoDate(m.birthDate) || null,
           birth_day: m.birthDay ?? null,

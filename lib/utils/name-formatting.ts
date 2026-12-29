@@ -5,15 +5,6 @@ const PERSON_LOWERCASE_PREPOSITIONS = new Set([
   'do',
   'dos',
   'e',
-  'a',
-  'o',
-  'as',
-  'os',
-  'em',
-  'na',
-  'no',
-  'nas',
-  'nos',
   'del',
   'della',
   'di',
@@ -113,21 +104,23 @@ function formatApostropheToken(token: string, forceCapitalizeFirst: boolean): st
 function formatPersonSegment(segment: string, isFirstWord: boolean): string {
   if (!segment) return '';
 
-  const upper = segment.toLocaleUpperCase('pt-BR');
+  const normalizedSegment = segment.replace(/[’‘]/g, "'");
+
+  const upper = normalizedSegment.toLocaleUpperCase('pt-BR');
   if (!isFirstWord && ROMAN_NUMERALS.has(upper)) {
     return upper;
   }
 
-  const lower = segment.toLocaleLowerCase('pt-BR');
+  const lower = normalizedSegment.toLocaleLowerCase('pt-BR');
   if (!isFirstWord && PERSON_LOWERCASE_PREPOSITIONS.has(lower)) {
     return lower;
   }
 
-  if (segment.includes("'")) {
-    return formatApostropheToken(segment, true);
+  if (normalizedSegment.includes("'")) {
+    return formatApostropheToken(normalizedSegment, true);
   }
 
-  return capitalizeWordPtBr(segment);
+  return capitalizeWordPtBr(normalizedSegment);
 }
 
 /**
@@ -207,11 +200,12 @@ function formatCallingSegment(
     return lower;
   }
 
-  if (segment.includes("'")) {
-    return formatApostropheToken(segment, true);
+  const normalizedSegment = segment.replace(/[’‘]/g, "'");
+  if (normalizedSegment.includes("'")) {
+    return formatApostropheToken(normalizedSegment, true);
   }
 
-  return capitalizeWordPtBr(segment);
+  return capitalizeWordPtBr(normalizedSegment);
 }
 
 /**

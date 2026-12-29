@@ -234,9 +234,19 @@ self.addEventListener('push', (event) => {
   const targetUrl = sanitizeNotificationPath(payload.url || (payload.data && payload.data.url));
   const tag = sanitizeNotificationText(payload.tag, 120) || undefined;
 
+  const isAndroidSw =
+    typeof self !== 'undefined' &&
+    typeof self.navigator !== 'undefined' &&
+    /Android/i.test(self.navigator.userAgent || '');
+  const resolvedIcon = payload.icon
+    ? sanitizeNotificationAssetPath(payload.icon, '')
+    : isAndroidSw
+      ? ''
+      : '/icon-192.png';
+
   const options = {
     body,
-    icon: sanitizeNotificationAssetPath(payload.icon, '/icon-192.png'),
+    ...(resolvedIcon ? { icon: resolvedIcon } : {}),
     badge: sanitizeNotificationAssetPath(payload.badge, '/icon-badge-96.png'),
     tag,
     renotify: Boolean(payload.renotify),

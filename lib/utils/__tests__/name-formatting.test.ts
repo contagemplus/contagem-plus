@@ -7,7 +7,16 @@ import {
 } from '../name-formatting';
 import { db } from '../../storage';
 import { CONTAGEM_STAKE_ID } from '../../services/stakes';
-import type { Member, UnitCalling, UnitFamily, UserAccount } from '../../types';
+import {
+  createDefaultConferenceFormFields,
+  validateConferenceFormSubmission,
+} from '../../services/conference-confirmation-forms';
+import type {
+  Member,
+  UnitCalling,
+  UnitFamily,
+  UserAccount,
+} from '../../types';
 
 describe('Padronização de Nomes Pessoais, Famílias e Chamados Brasileiros', () => {
   beforeEach(() => {
@@ -35,6 +44,26 @@ describe('Padronização de Nomes Pessoais, Famílias e Chamados Brasileiros', (
     assert.equal(
       formatBrazilianPersonName("JOSÉ SANT'ANA D'ÁVILA"),
       "José Sant'Ana D'Ávila"
+    );
+    assert.equal(
+      formatBrazilianPersonName('JOSÉ SANT’ANA D’ÁVILA'),
+      "José Sant'Ana D'Ávila"
+    );
+    assert.equal(
+      formatBrazilianPersonName('JOÃO A SILVA'),
+      'João A Silva'
+    );
+    assert.equal(
+      formatBrazilianPersonName('MARIA O DOS SANTOS'),
+      'Maria O dos Santos'
+    );
+    assert.equal(
+      formatBrazilianPersonName('érico ágatha inês óscar úrsula'),
+      'Érico Ágatha Inês Óscar Úrsula'
+    );
+    assert.equal(
+      formatBrazilianPersonName('ana paula de oliveira e silva'),
+      'Ana Paula de Oliveira e Silva'
     );
     assert.equal(
       formatBrazilianPersonName('CARLOS CASTELO-BRANCO III'),
@@ -183,5 +212,39 @@ describe('Padronização de Nomes Pessoais, Famílias e Chamados Brasileiros', (
     const savedAccount = db.getUserAccount('acc_norm_test_1');
     assert.equal(savedAccount?.memberName, 'João Paulo dos Reis e Silva');
     assert.equal(savedAccount?.callingTitle, 'Secretário Executivo da Ala');
+  });
+
+  it('5. validateConferenceFormSubmission padroniza nomes em maiúsculas ou minúsculas no formulário público de conferência', () => {
+    const fields = createDefaultConferenceFormFields(['Ala Exemplo']);
+    const unitField = fields.find((f) => f.systemRole === 'unit')!;
+    const fullNameField = fields.find((f) => f.systemRole === 'full_name')!;
+    const birthDateField = fields.find((f) => f.systemRole === 'birth_date')!;
+    const orgField = fields.find((f) => f.systemRole === 'organization')!;
+
+    const form = {
+      status: 'open' as const,
+      sessionIds: ['sess_1'],
+      fields,
+    };
+
+    const resUpper = validateConferenceFormSubmission(form, ['sess_1'], {
+      [unitField.id]: 'Ala Exemplo',
+      [fullNameField.id]: 'JOÃO DA SILVA E SOUZA',
+      [birthDateField.id]: '10/05/1990',
+      [orgField.id]: 'Quórum de Élderes',
+    });
+    assert.equal(resUpper.valid, true);
+    assert.equal(resUpper.memberName, 'João da Silva e Souza');
+    assert.equal(resUpper.sanitizedAnswers[fullNameField.id], 'João da Silva e Souza');
+
+    const resLower = validateConferenceFormSubmission(form, ['sess_1'], {
+      [unitField.id]: 'Visitante / Outra unidade',
+      [fullNameField.id]: 'maria sant’ana d’ávila',
+      [birthDateField.id]: '15/08/1995',
+      [orgField.id]: 'Sociedade de Socorro',
+    });
+    assert.equal(resLower.valid, true);
+    assert.equal(resLower.memberName, "Maria Sant'Ana D'Ávila");
+    assert.equal(resLower.sanitizedAnswers[fullNameField.id], "Maria Sant'Ana D'Ávila");
   });
 });
