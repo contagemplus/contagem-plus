@@ -101,6 +101,81 @@ export const OFFICIAL_STAKE_CALLING_TEMPLATES: CallingTemplateItem[] = [
   { topic: 'Chamados Adicionais', title: 'Chamado Personalizado', isCustom: true },
 ];
 
+function normalizeStakeCallingTemplateKey(
+  organization: string,
+  subtopic: string | undefined,
+  title: string
+): string {
+  const norm = (value?: string) =>
+    (value || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[–—-]/g, '-')
+      .replace(/\s+/g, ' ');
+  return `${norm(organization)}:::${norm(subtopic)}:::${norm(title)}`;
+}
+
+/**
+ * Retorna apenas os chamados oficiais NÃO personalizados (`!isCustom`) que estão faltando
+ * na lista atual de liderança da Estaca, preservando o `indexCounter` e IDs determinísticos.
+ */
+export function mergeMissingOfficialStakeCallings(
+  stakeId: string,
+  existingCallings: readonly UnitCalling[]
+): UnitCalling[] {
+  const now = new Date().toISOString();
+  const remainingExistingCount = new Map<string, number>();
+  const existingIds = new Set<string>();
+
+  for (const calling of existingCallings) {
+    existingIds.add(calling.id);
+    const key = normalizeStakeCallingTemplateKey(
+      calling.organization,
+      calling.subtopic,
+      calling.title
+    );
+    remainingExistingCount.set(key, (remainingExistingCount.get(key) || 0) + 1);
+  }
+
+  const missing: UnitCalling[] = [];
+  let indexCounter = 0;
+
+  for (const tpl of OFFICIAL_STAKE_CALLING_TEMPLATES) {
+    indexCounter++;
+    if (tpl.isCustom) {
+      continue;
+    }
+
+    const id = `sc_tpl_${stakeId}_${indexCounter}`;
+    const key = normalizeStakeCallingTemplateKey(tpl.topic, tpl.subtopic, tpl.title);
+    const count = remainingExistingCount.get(key) || 0;
+    if (count > 0) {
+      remainingExistingCount.set(key, count - 1);
+      continue;
+    }
+
+    if (existingIds.has(id)) {
+      continue;
+    }
+
+    missing.push({
+      id,
+      unitId: stakeId,
+      organization: tpl.topic,
+      subtopic: tpl.subtopic,
+      title: tpl.title,
+      order: indexCounter,
+      isCustom: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  return missing;
+}
+
 /**
  * Cria a lista inicial padrão de chamados para a Estaca.
  */
@@ -111,7 +186,7 @@ export function seedDefaultStakeCallings(stakeId: string = CONTAGEM_STAKE_ID): U
   return OFFICIAL_STAKE_CALLING_TEMPLATES.map((tpl) => {
     indexCounter++;
     return {
-      id: `sc_${stakeId}_${indexCounter}_${Date.now() + indexCounter}`,
+      id: `sc_tpl_${stakeId}_${indexCounter}`,
       unitId: stakeId,
       organization: tpl.topic,
       subtopic: tpl.subtopic,

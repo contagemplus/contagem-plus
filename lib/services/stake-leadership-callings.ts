@@ -6,9 +6,14 @@ import { ensureDefaultLeaderAccounts } from './account-management';
 import {
   OFFICIAL_STAKE_CALLING_TEMPLATES,
   seedDefaultStakeCallings,
+  mergeMissingOfficialStakeCallings,
 } from './stake-leadership-callings-seed';
 
-export { OFFICIAL_STAKE_CALLING_TEMPLATES, seedDefaultStakeCallings };
+export {
+  OFFICIAL_STAKE_CALLING_TEMPLATES,
+  seedDefaultStakeCallings,
+  mergeMissingOfficialStakeCallings,
+};
 
 export const STAKE_ORGANIZATION_ICONS: Record<string, string> = {
   'Presidência da Estaca': 'shield',

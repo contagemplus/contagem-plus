@@ -338,6 +338,131 @@ export function adjustCallingTitleGender(title: string, gender?: 'M' | 'F'): str
   return title;
 }
 
+export function isSynthesizedUnitCallingTemplateId(id: string): boolean {
+  return id.startsWith('calling_tpl_') || id.startsWith('sc_tpl_');
+}
+
+function normalizeCallingTemplateSegment(value?: string): string {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[–—-]/g, '-')
+    .replace(/\s+/g, ' ');
+}
+
+function normalizeUnitCallingTemplateKey(
+  organization: string,
+  subtopic: string | undefined,
+  title: string
+): string {
+  const toAlaForm = (raw?: string) =>
+    normalizeCallingTemplateSegment(raw)
+      .replace(/\bdo ramo\b/g, 'da ala')
+      .replace(/\bde ramo\b/g, 'de ala')
+      .replace(/\bno ramo\b/g, 'na ala')
+      .replace(/\bramo\b/g, 'ala');
+
+  let normOrg = toAlaForm(organization);
+  if (
+    normOrg === 'bispado' ||
+    normOrg === 'presidencia da ala e secretarios' ||
+    normOrg === 'presidencia da ala'
+  ) {
+    normOrg = 'bispado e secretarios';
+  } else if (
+    normOrg === 'membros do sumo conselho' ||
+    normOrg === 'sumo conselho'
+  ) {
+    normOrg = 'membros do sumo';
+  }
+
+  const effectiveSubtopic =
+    subtopic && subtopic.trim()
+      ? subtopic.trim()
+      : resolveCanonicalCallingSubtopic(organization, title).canonicalSubtopic;
+  const normSub = toAlaForm(effectiveSubtopic);
+
+  let normTitle = toAlaForm(title);
+  if (
+    normOrg === 'bispado e secretarios' &&
+    (normTitle === 'presidente da ala' || normTitle === 'presidente do ramo')
+  ) {
+    normTitle = 'bispo';
+  }
+
+  return `${normOrg}:::${normSub}:::${normTitle}`;
+}
+
+/**
+ * Retorna apenas os chamados oficiais NÃO personalizados (`!isCustom`) que estão faltando
+ * na lista atual da unidade, preservando o `indexCounter` e IDs determinísticos de
+ * `seedDefaultCallingsForUnit`.
+ */
+export function mergeMissingOfficialUnitCallings(
+  unitId: string,
+  existingCallings: readonly UnitCalling[]
+): UnitCalling[] {
+  const now = new Date().toISOString();
+  const remainingExistingCount = new Map<string, number>();
+  const existingIds = new Set<string>();
+
+  for (const calling of existingCallings) {
+    existingIds.add(calling.id);
+    const key = normalizeUnitCallingTemplateKey(
+      calling.organization,
+      calling.subtopic,
+      calling.title
+    );
+    remainingExistingCount.set(key, (remainingExistingCount.get(key) || 0) + 1);
+  }
+
+  const missing: UnitCalling[] = [];
+  let indexCounter = 0;
+
+  for (const template of OFFICIAL_CALLING_TEMPLATES) {
+    const slots = template.defaultCount || 1;
+    for (let slotIndex = 0; slotIndex < slots; slotIndex++) {
+      indexCounter++;
+      if (template.isCustom) {
+        continue;
+      }
+
+      const id = `calling_tpl_${unitId}_${indexCounter}`;
+      const key = normalizeUnitCallingTemplateKey(
+        template.topic,
+        template.subtopic,
+        template.title
+      );
+      const count = remainingExistingCount.get(key) || 0;
+      if (count > 0) {
+        remainingExistingCount.set(key, count - 1);
+        continue;
+      }
+
+      if (existingIds.has(id)) {
+        continue;
+      }
+
+      missing.push({
+        id,
+        unitId,
+        organization: template.topic,
+        subtopic: template.subtopic,
+        title: template.title,
+        order: indexCounter,
+        isCustom: false,
+        sameAsBispo: template.sameAsBispo ?? false,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+
+  return missing;
+}
+
 /**
  * Cria a lista canônica padrão de chamados para uma unidade,
  * preenchendo líderes já cadastrados no Perfil da Unidade (se existirem).
@@ -387,7 +512,7 @@ export function seedDefaultCallingsForUnit(
     const slots = template.defaultCount || 1;
     for (let slotIndex = 0; slotIndex < slots; slotIndex++) {
       indexCounter++;
-      const id = `calling_${unitId}_${indexCounter}_${Date.now() + indexCounter}`;
+      const id = `calling_tpl_${unitId}_${indexCounter}`;
 
       let memberId: string | undefined = undefined;
       let memberName: string | undefined = undefined;
