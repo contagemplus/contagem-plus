@@ -101,7 +101,7 @@ describe('04.01 — Validação sintética de ambiente de produção vazio (sem 
       .filter((f) => f.endsWith('.sql'))
       .sort();
 
-    assert.equal(migrationFiles.length, 7, 'Devem existir exatamente 7 migrations versionadas');
+    assert.equal(migrationFiles.length, 8, 'Devem existir exatamente 8 migrations versionadas');
 
     for (const file of migrationFiles) {
       const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
@@ -113,7 +113,7 @@ describe('04.01 — Validação sintética de ambiente de produção vazio (sem 
     await db.close();
   });
 
-  it('1. supabase/verify-prod-env-04.01.sql valida segurança completa e base 100% vazia após as 7 migrations', async () => {
+  it('1. supabase/verify-prod-env-04.01.sql valida segurança completa e base 100% vazia após as 8 migrations', async () => {
     const verifySql = fs.readFileSync(VERIFY_SQL_PATH, 'utf8');
     const result = await db.query<{ prod_0401_audit_json: string }>(verifySql);
     assert.equal(result.rows.length, 1);

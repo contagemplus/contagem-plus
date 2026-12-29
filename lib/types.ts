@@ -1081,6 +1081,7 @@ export interface UserAccount {
   unitId?: string;
   highCouncilDetails?: HighCouncilDetails;
   permissions?: UserAccountPermissions;
+  isSystemAdmin?: boolean;
   email?: string;
   passwordHash?: string;
   status: AccountStatus;
