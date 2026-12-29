@@ -4,6 +4,7 @@ import './globals.css';
 import { AuthProvider } from '@/components/auth-provider';
 import { Toaster } from '@/components/design-system/Toast';
 import { HorizontalDragScrollProvider } from '@/components/design-system/HorizontalDragScrollProvider';
+import { DynamicThemeColor } from '@/components/layout/DynamicThemeColor';
 
 const roboto = Roboto({
   subsets: ['latin'],
@@ -24,7 +25,7 @@ export default function RootLayout({
         <meta name="description" content="Sistema de gestão de frequência" />
         <meta name="robots" content="noindex, nofollow" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual" />
-        <meta name="theme-color" content="#0F766E" />
+        <meta name="theme-color" content="#FFFFFF" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="Contagem+" />
@@ -41,6 +42,7 @@ export default function RootLayout({
       </head>
       <body suppressHydrationWarning className="font-sans text-on-background bg-background antialiased selection:bg-primary selection:text-on-primary">
         <AuthProvider>
+          <DynamicThemeColor />
           <HorizontalDragScrollProvider />
           {children}
           <Toaster />

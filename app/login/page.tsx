@@ -30,7 +30,7 @@ function navigateTo(path: string) {
 export default function Login() {
   const { user, isLoading, login, logout, setSessionUser } = useAuth();
   const dbTick = useDbSubscribe();
-  const [username, setUsername] = useState('barreiro');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -58,10 +58,7 @@ export default function Login() {
     }
 
     try {
-      const saved = localStorage.getItem('contagem_last_login_unit');
-      if (saved) {
-        setUsername(saved);
-      }
+      localStorage.removeItem('contagem_last_login_unit');
     } catch {
       // Ignora erro de localStorage
     }
@@ -239,7 +236,6 @@ export default function Login() {
           unitId: data.user.unitId,
         };
         if (typeof window !== 'undefined') {
-          localStorage.setItem('contagem_last_login_unit', targetUsername);
           localStorage.removeItem('contagem_stake_user');
           sessionStorage.removeItem('contagem_stake_user');
           const targetStorage = rememberMe ? localStorage : sessionStorage;
@@ -269,7 +265,6 @@ export default function Login() {
         const loggedUser = db.getUser(targetUsername);
         const userAccount = db.getUserAccountByUsername(targetUsername);
         if (typeof window !== 'undefined') {
-          localStorage.setItem('contagem_last_login_unit', targetUsername);
           if (loggedUser) {
             const targetStorage = rememberMe ? localStorage : sessionStorage;
             const otherStorage = rememberMe ? sessionStorage : localStorage;

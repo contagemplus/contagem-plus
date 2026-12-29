@@ -18,6 +18,12 @@
     scroll-margin-top: 72px;
     scroll-margin-bottom: 84px;
   }
+
+  /* Oculta o botão nativo de exibir/limpar senha do Microsoft Edge/IE para evitar ícone duplicado */
+  input[type="password"]::-ms-reveal,
+  input[type="password"]::-ms-clear {
+    display: none;
+  }
 }
 
 .ambient-shadow {

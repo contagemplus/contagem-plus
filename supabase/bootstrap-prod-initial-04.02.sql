@@ -10,7 +10,7 @@
 
 -- Passo A: Criar a estaca inicial (copie o `id` retornado para `<STAKE_UUID>`).
 INSERT INTO public.stakes (name, status)
-VALUES ('Estaca Contagem Brasil de Sião', 'active')
+VALUES ('Estaca Contagem', 'active')
 RETURNING id;
 
 -- Passo B: Vincular a conta superior oculta (substitua os placeholders antes de executar).

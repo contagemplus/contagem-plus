@@ -207,4 +207,25 @@ describe('Melhorias das Páginas de Login e Recuperação de Senha', () => {
 
     assert.match(inviteSource, /não lembre o e-mail cadastrado/i);
   });
+
+  it('8. campo de usuário inicia vazio (sem "barreiro" nem memória de última unidade) e Edge não duplica ícone de senha', () => {
+    const html = renderToStaticMarkup(<Login />);
+    assert.match(html, /id="username"[^>]*value=""/);
+    assert.doesNotMatch(html, /value="barreiro"/i);
+
+    const loginSource = fs.readFileSync(
+      path.join(rootDir, 'app', 'login', 'page.tsx'),
+      'utf8'
+    );
+    assert.doesNotMatch(loginSource, /useState\('barreiro'\)/);
+    assert.doesNotMatch(loginSource, /localStorage\.setItem\('contagem_last_login_unit'/);
+    assert.match(loginSource, /localStorage\.removeItem\('contagem_last_login_unit'\)/);
+
+    const globalsSource = fs.readFileSync(
+      path.join(rootDir, 'app', 'globals.css'),
+      'utf8'
+    );
+    assert.match(globalsSource, /input\[type="password"\]::-ms-reveal/);
+    assert.match(globalsSource, /display:\s*none;/);
+  });
 });
