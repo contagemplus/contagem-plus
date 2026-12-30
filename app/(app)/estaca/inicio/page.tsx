@@ -10,6 +10,7 @@ import {
 import { useSafeAuth } from '@/components/auth-provider';
 import { useStakeScope } from '@/components/stake/management/stake-scope-provider';
 import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
+import { resolveHomeGreetingHeader } from '@/lib/utils/home-greeting';
 import {
   canAccessGestaoModule,
   canEditStakeModuleCard,
@@ -50,6 +51,15 @@ export default function StakeHome() {
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  const greetingHeader = useMemo(() => {
+    void dbVersion;
+    return resolveHomeGreetingHeader({
+      user,
+      stakeId: stake?.id,
+      mounted,
+    });
+  }, [user, stake?.id, mounted, dbVersion]);
 
   const { summary, insights, leadershipBirthdays, hasError } = useMemo<{
     summary: StakeHomeSummary | null;
@@ -133,15 +143,22 @@ export default function StakeHome() {
       className="flex flex-col pb-8 gap-5 w-full max-w-5xl mx-auto"
       id="stake-home-container"
     >
-      {/* 1. Cabeçalho Minimalista em 1 Linha */}
+      {/* 1. Cabeçalho Minimalista Personalizado */}
       <header
-        className="flex items-baseline justify-between gap-3 pt-0.5"
+        className="flex items-start justify-between gap-3 pt-0.5"
         id="stake-home-header"
       >
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-on-surface">
-          Visão Geral
-        </h1>
-        <span className="text-xs font-medium text-on-surface-variant tabular-nums shrink-0">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-on-surface leading-tight">
+            {greetingHeader.title}
+          </h1>
+          {greetingHeader.subtitle && (
+            <p className="text-xs font-medium text-on-surface-variant leading-snug mt-0.5 break-words">
+              {greetingHeader.subtitle}
+            </p>
+          )}
+        </div>
+        <span className="text-xs font-medium text-on-surface-variant tabular-nums shrink-0 pt-1">
           Dom. {summary.targetSundayDisplay.slice(0, 5)}
         </span>
       </header>

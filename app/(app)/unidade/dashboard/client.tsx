@@ -19,12 +19,13 @@ import {
   PrimaryButton, SecondaryButton,
   MemberListItem, AppBottomSheet,
   StatusChip, ContactActionButton,
-  PageHeader, SectionHeader,
+  SectionHeader,
   FadeIn, SlideUp, EmptyState, SkeletonPage
 } from '@/components/design-system';
 
 // Utils and types
 import { getBirthdaysForWeek, getBirthdaysForMonth, parseMemberBirthData, calculateAge } from '@/lib/utils';
+import { resolveHomeGreetingHeader } from '@/lib/utils/home-greeting';
 import { Member } from '@/lib/types';
 import { groupPresentMembersByFamily } from '@/lib/services/families';
 import { evaluateNewFrequencyFlow, NewFrequencyAction, MeetingFrequencyOption } from '@/lib/attendance-new-flow';
@@ -127,6 +128,15 @@ export default function UnidadeDashboardClient() {
   const [isAtaLaunchOpen, setIsAtaLaunchOpen] = useState(false);
 
   const dbTick = useDbSubscribe();
+
+  const greetingHeader = useMemo(() => {
+    void dbTick;
+    return resolveHomeGreetingHeader({
+      user,
+      stakeId: user?.stakeId,
+      mounted: true,
+    });
+  }, [user, dbTick]);
 
   const activeGroups = user?.unitId ? db.getActiveGroupsForUnit(user.unitId) : [];
   const currentUnit = user?.unitId ? db.getUnit(user.unitId) : null;
@@ -260,12 +270,18 @@ export default function UnidadeDashboardClient() {
   return (
     <>
       <div className="flex flex-col gap-5">
-        {/* Topo: Cabeçalho com contexto de acolhimento */}
+        {/* Topo: Cabeçalho minimalista personalizado */}
         <FadeIn delay={0.05}>
-          <PageHeader 
-            title="Visão Geral" 
-            description="Acompanhe o engajamento e as reuniões da unidade." 
-          />
+          <header className="flex flex-col pt-0.5" id="unit-home-header">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-on-surface leading-tight">
+              {greetingHeader.title}
+            </h1>
+            {greetingHeader.subtitle && (
+              <p className="text-xs font-medium text-on-surface-variant leading-snug mt-0.5 break-words">
+                {greetingHeader.subtitle}
+              </p>
+            )}
+          </header>
         </FadeIn>
 
         {/* Aviso Automático de Conferência da Unidade (não bloqueia frequência) */}
