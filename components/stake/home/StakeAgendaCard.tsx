@@ -2,6 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Card, MaterialSymbol, StatusChip } from '@/components/design-system';
 import type { StakeHomeOperationalInsights } from '@/lib/services/stake-home';
+import { cn } from '@/lib/utils';
 
 interface StakeAgendaCardProps {
   council: StakeHomeOperationalInsights['councilMeeting'];
@@ -14,33 +15,106 @@ export function StakeAgendaCard({
   events,
   canManageCouncil,
 }: StakeAgendaCardProps) {
-  const unitConferencesText =
-    events && events.unitConferences.length > 0
-      ? events.unitConferences
-          .slice(0, 2)
-          .map((c) => `${c.unitName} (${c.displayDate})`)
-          .join(' · ') +
-        (events.unitConferences.length > 2
-          ? ` · +${events.unitConferences.length - 2}`
-          : '')
-      : 'Nenhuma conferência agendada';
+  const hasStakeConference = Boolean(events?.stakeConference);
+  const unitConfCount = events?.unitConferences.length ?? 0;
+  const hasUnitConferences = unitConfCount > 0;
+  const hasFourthSunday = Boolean(events?.fourthSundaySchedule);
+
+  const unitConferencesText = hasUnitConferences
+    ? events!.unitConferences
+        .slice(0, 2)
+        .map((c) => `${c.unitName} (${c.displayDate})`)
+        .join(' · ') +
+      (unitConfCount > 2 ? ` · +${unitConfCount - 2}` : '')
+    : 'Nenhuma conferência agendada';
+
+  const agendaRows: Array<{
+    key: string;
+    id?: string;
+    href: string;
+    title: string;
+    subtitle: string;
+    isScheduled: boolean;
+    trailing?: React.ReactNode;
+  }> = [
+    ...(!council
+      ? [
+          {
+            key: 'sumo_meeting',
+            id: 'card-ata-sumo',
+            href: canManageCouncil
+              ? '/estaca/sumo/reunioes/nova'
+              : '/estaca/sumo/reunioes',
+            title: 'Reunião do Sumo Conselho',
+            subtitle: 'Nenhuma reunião ou ata registrada',
+            isScheduled: false,
+            trailing: canManageCouncil ? (
+              <span className="text-xs font-semibold text-management">Agendar</span>
+            ) : undefined,
+          },
+        ]
+      : []),
+    {
+      key: 'stake_conference',
+      href: '/estaca/sumo/conferencias',
+      title: events?.stakeConference
+        ? events.stakeConference.title
+        : 'Conferência da Estaca',
+      subtitle: events?.stakeConference
+        ? events.stakeConference.dateDisplay || 'Data a definir'
+        : 'Nenhuma conferência agendada',
+      isScheduled: hasStakeConference,
+      trailing: events?.stakeConference ? (
+        <StatusChip
+          variant="info"
+          label={events.stakeConference.statusLabel}
+        />
+      ) : undefined,
+    },
+    {
+      key: 'unit_conferences',
+      href: '/estaca/sumo/conferencias-unidades',
+      title: 'Conferências de Unidade',
+      subtitle: unitConferencesText,
+      isScheduled: hasUnitConferences,
+      trailing: hasUnitConferences ? (
+        <span className="text-sm font-bold text-on-surface tabular-nums">
+          {unitConfCount}
+        </span>
+      ) : undefined,
+    },
+    {
+      key: 'fourth_sunday',
+      href: '/estaca/sumo/escalas',
+      title: 'Escala do 4º Domingo',
+      subtitle: events?.fourthSundaySchedule
+        ? `${events.fourthSundaySchedule.displayDate} · ${events.fourthSundaySchedule.statusLabel}`
+        : 'Programação mensal de oradores',
+      isScheduled: hasFourthSunday,
+      trailing: events?.fourthSundaySchedule ? (
+        <StatusChip
+          variant={
+            events.fourthSundaySchedule.filledCount >=
+            events.fourthSundaySchedule.totalCount
+              ? 'success'
+              : 'warning'
+          }
+          label={`${events.fourthSundaySchedule.filledCount}/${events.fourthSundaySchedule.totalCount}`}
+        />
+      ) : undefined,
+    },
+  ].sort((a, b) => Number(b.isScheduled) - Number(a.isScheduled));
 
   return (
     <Card
       id="card-proximos-eventos-estaca"
-      className="p-4 sm:p-5 border border-outline-variant/40 bg-surface-container-lowest flex flex-col justify-between gap-3 h-full"
+      className="p-4 sm:p-5 border border-outline-variant/35 bg-surface shadow-card flex flex-col justify-between gap-3 h-full"
     >
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base sm:text-lg font-bold text-on-surface">
             Agenda da Estaca
           </h2>
-          <Link
-            href="/estaca/sumo"
-            className="inline-flex items-center min-h-[44px] -my-2 px-2.5 rounded-lg text-xs font-semibold text-management hover:bg-management/10 transition-colors shrink-0"
-          >
-            Conselho
-          </Link>
         </div>
 
         {/* Destaque compacto da Reunião do Sumo Conselho quando ativa */}
@@ -86,7 +160,7 @@ export function StakeAgendaCard({
                 <p className="text-sm font-bold text-on-surface">
                   Reunião do Sumo Conselho
                 </p>
-                <p className="text-xs text-on-surface-variant truncate">
+                <p className="text-xs text-on-surface-variant leading-snug break-words">
                   {council.formatLabel === 'Online'
                     ? council.onlineUrl
                       ? 'Transmissão online disponível'
@@ -144,129 +218,42 @@ export function StakeAgendaCard({
         )}
 
         <div className="divide-y divide-outline-variant/25 -mx-4 sm:-mx-5 border-t border-outline-variant/20">
-          {!council && (
+          {agendaRows.map((row) => (
             <Link
-              id="card-ata-sumo"
-              href={canManageCouncil ? '/estaca/sumo/reunioes/nova' : '/estaca/sumo/reunioes'}
-              className="min-h-[56px] flex items-center justify-between gap-3 px-4 sm:px-5 py-3 hover:bg-surface-container-low/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              key={row.key}
+              id={row.id}
+              href={row.href}
+              className={cn(
+                'flex items-center justify-between gap-3 px-4 sm:px-5 hover:bg-surface-container-low/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                row.isScheduled ? 'min-h-[56px] py-3' : 'min-h-[48px] py-2.5'
+              )}
             >
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-on-surface">
-                  Reunião do Sumo Conselho
+                <p
+                  className={cn(
+                    'text-sm leading-snug break-words',
+                    row.isScheduled
+                      ? 'font-semibold text-on-surface'
+                      : 'font-medium text-on-surface-variant'
+                  )}
+                >
+                  {row.title}
                 </p>
-                <p className="text-xs text-on-surface-variant">
-                  Nenhuma reunião ou ata registrada
+                <p className="text-xs text-on-surface-variant leading-snug break-words">
+                  {row.subtitle}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {canManageCouncil && (
-                  <span className="text-xs font-semibold text-management">
-                    Agendar
-                  </span>
-                )}
+                {row.trailing}
                 <MaterialSymbol
                   name="chevron_right"
                   size={18}
                   aria-hidden="true"
-                  className="text-on-surface-variant/60"
+                  className="text-outline"
                 />
               </div>
             </Link>
-          )}
-
-          <Link
-            href="/estaca/sumo/conferencias"
-            className="min-h-[56px] flex items-center justify-between gap-3 px-4 sm:px-5 py-3 hover:bg-surface-container-low/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-on-surface truncate">
-                {events?.stakeConference
-                  ? events.stakeConference.title
-                  : 'Conferência da Estaca'}
-              </p>
-              <p className="text-xs text-on-surface-variant">
-                {events?.stakeConference
-                  ? events.stakeConference.dateDisplay || 'Data a definir'
-                  : 'Nenhuma conferência agendada'}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {events?.stakeConference && (
-                <StatusChip
-                  variant="info"
-                  label={events.stakeConference.statusLabel}
-                />
-              )}
-              <MaterialSymbol
-                name="chevron_right"
-                size={18}
-                aria-hidden="true"
-                className="text-on-surface-variant/60"
-              />
-            </div>
-          </Link>
-
-          <Link
-            href="/estaca/sumo/conferencias-unidades"
-            className="min-h-[56px] flex items-center justify-between gap-3 px-4 sm:px-5 py-3 hover:bg-surface-container-low/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-on-surface">
-                Conferências de Unidade
-              </p>
-              <p className="text-xs text-on-surface-variant leading-snug">
-                {unitConferencesText}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {events && events.unitConferences.length > 0 && (
-                <span className="text-sm font-bold text-on-surface tabular-nums">
-                  {events.unitConferences.length}
-                </span>
-              )}
-              <MaterialSymbol
-                name="chevron_right"
-                size={18}
-                aria-hidden="true"
-                className="text-on-surface-variant/60"
-              />
-            </div>
-          </Link>
-
-          <Link
-            href="/estaca/sumo/escalas"
-            className="min-h-[56px] flex items-center justify-between gap-3 px-4 sm:px-5 py-3 hover:bg-surface-container-low/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-on-surface">
-                Escala do 4º Domingo
-              </p>
-              <p className="text-xs text-on-surface-variant">
-                {events?.fourthSundaySchedule
-                  ? `${events.fourthSundaySchedule.displayDate} · ${events.fourthSundaySchedule.statusLabel}`
-                  : 'Programação mensal de oradores'}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {events?.fourthSundaySchedule && (
-                <StatusChip
-                  variant={
-                    events.fourthSundaySchedule.filledCount >=
-                    events.fourthSundaySchedule.totalCount
-                      ? 'success'
-                      : 'warning'
-                  }
-                  label={`${events.fourthSundaySchedule.filledCount}/${events.fourthSundaySchedule.totalCount}`}
-                />
-              )}
-              <MaterialSymbol
-                name="chevron_right"
-                size={18}
-                aria-hidden="true"
-                className="text-on-surface-variant/60"
-              />
-            </div>
-          </Link>
+          ))}
         </div>
       </div>
     </Card>

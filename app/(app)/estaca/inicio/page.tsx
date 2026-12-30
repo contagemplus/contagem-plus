@@ -98,7 +98,7 @@ export default function StakeHome() {
     return (
       <div className="flex flex-col pb-8 gap-5 w-full max-w-5xl mx-auto" id="stake-home-error">
         <ErrorState
-          title="Erro ao carregar a Visão Geral"
+          title="Erro ao carregar a página inicial"
           description="Não foi possível consolidar os indicadores da Estaca neste momento."
           onRetry={() => setRetryCount((prev) => prev + 1)}
         />
@@ -126,10 +126,6 @@ export default function StakeHome() {
   const allUnitsLaunched =
     summary.totalUnitsCount > 0 &&
     summary.launchedUnitsCount === summary.totalUnitsCount;
-  const launchProgressPercent =
-    summary.totalUnitsCount > 0
-      ? Math.round((summary.launchedUnitsCount / summary.totalUnitsCount) * 100)
-      : 0;
 
   const canAccessGestao =
     !user || canAccessGestaoModule(user, stake?.id);
@@ -144,23 +140,15 @@ export default function StakeHome() {
       id="stake-home-container"
     >
       {/* 1. Cabeçalho Minimalista Personalizado */}
-      <header
-        className="flex items-start justify-between gap-3 pt-0.5"
-        id="stake-home-header"
-      >
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-on-surface leading-tight">
-            {greetingHeader.title}
-          </h1>
-          {greetingHeader.subtitle && (
-            <p className="text-xs font-medium text-on-surface-variant leading-snug mt-0.5 break-words">
-              {greetingHeader.subtitle}
-            </p>
-          )}
-        </div>
-        <span className="text-xs font-medium text-on-surface-variant tabular-nums shrink-0 pt-1">
-          Dom. {summary.targetSundayDisplay.slice(0, 5)}
-        </span>
+      <header className="flex flex-col pt-0.5" id="stake-home-header">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-on-surface leading-tight">
+          {greetingHeader.title}
+        </h1>
+        {greetingHeader.subtitle && (
+          <p className="text-xs font-medium text-on-surface-variant leading-snug mt-0.5 break-words">
+            {greetingHeader.subtitle}
+          </p>
+        )}
       </header>
 
       {/* 2. Alerta Prioritário de Domingo Concluído ou Pendência */}
@@ -212,12 +200,11 @@ export default function StakeHome() {
                 em {summary.targetSundayDisplay.slice(0, 5)}
               </h2>
               <p className="text-xs text-on-surface mt-0.5 leading-relaxed">
-                {pendingLastSunday.map((u) => u.unitName).join(', ')}
                 {backlogUnits.length > 0
-                  ? ` · Acúmulo (4 sem.): ${backlogUnits
+                  ? `Acúmulo nas últimas 4 semanas: ${backlogUnits
                       .map((u) => `${u.unitName} (${u.pendingSundaysCount})`)
-                      .join(', ')}`
-                  : ''}
+                      .join(' · ')}`
+                  : 'Envio da frequência ainda não concluído neste domingo.'}
               </p>
             </div>
             {canAccessGestao && (
@@ -238,14 +225,10 @@ export default function StakeHome() {
         </section>
       )}
 
-      {/* 3. Participação Consolidada + Grade de Unidades (side-by-side no desktop, empilhado no mobile) */}
+      {/* 3. Participação Consolidada + Lista Comparativa de Unidades */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div className="lg:col-span-7">
-          <StakeParticipationHero
-            summary={summary}
-            allUnitsLaunched={allUnitsLaunched}
-            launchProgressPercent={launchProgressPercent}
-          />
+          <StakeParticipationHero summary={summary} />
         </div>
         <div className="lg:col-span-5">
           <StakeUnitsSection

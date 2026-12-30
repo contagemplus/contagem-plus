@@ -98,9 +98,11 @@ export function StakeFollowUpSection({
                   bucket: card.bucket,
                 })
               }
-              aria-label={`${card.title}: ${totalCount} ${
-                totalCount === 1 ? 'pessoa' : 'pessoas'
-              } em ${affectedUnitsCount} ${unitLabel}. Tocar para detalhar por unidade.`}
+              aria-label={`${card.title} (${card.windowHint}): ${
+                totalCount === 0
+                  ? card.emptyPreview
+                  : `${totalCount} ${totalCount === 1 ? 'pessoa' : 'pessoas'} em ${affectedUnitsCount} ${unitLabel}`
+              }. Tocar para detalhar por unidade.`}
               className={cn(
                 'w-full text-left rounded-xl bg-surface border border-outline-variant/35 shadow-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 group transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.99]',
                 card.hoverClass
@@ -117,7 +119,7 @@ export function StakeFollowUpSection({
                   >
                     <MaterialSymbol name={card.icon} size={18} aria-hidden="true" />
                   </span>
-                  <h3 className="text-sm font-bold text-on-surface leading-snug truncate">
+                  <h3 className="text-sm font-bold text-on-surface leading-snug">
                     {card.title}
                   </h3>
                 </div>
@@ -125,17 +127,19 @@ export function StakeFollowUpSection({
                   name="chevron_right"
                   size={18}
                   aria-hidden="true"
-                  className="text-on-surface-variant/60 shrink-0 group-hover:translate-x-0.5 transition-transform"
+                  className="text-outline shrink-0 group-hover:translate-x-0.5 transition-transform"
                 />
               </div>
 
               {/* Linha 2: Número + Escopo e janela */}
               <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
                 <p className="text-2xl font-bold text-on-surface tabular-nums leading-none">
-                  {totalCount}{' '}
-                  <span className="text-xs font-medium text-on-surface-variant">
-                    em {affectedUnitsCount} {unitLabel}
-                  </span>
+                  {totalCount}
+                  {totalCount > 0 && (
+                    <span className="text-xs font-medium text-on-surface-variant ml-1.5">
+                      em {affectedUnitsCount} {unitLabel}
+                    </span>
+                  )}
                 </p>
                 <span className="text-xs text-on-surface-variant">
                   {card.windowHint}

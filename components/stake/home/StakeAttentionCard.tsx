@@ -1,5 +1,4 @@
 import React from 'react';
-import Link from 'next/link';
 import { Card, MaterialSymbol, StatusChip } from '@/components/design-system';
 import type { StakeHomeOperationalInsights } from '@/lib/services/stake-home';
 import type { ActiveDetailSheet } from './types';
@@ -13,19 +12,13 @@ export function StakeAttentionCard({ radar, onOpenSheet }: StakeAttentionCardPro
   return (
     <Card
       id="card-radar-unidades"
-      className="p-4 sm:p-5 border border-outline-variant/40 bg-surface-container-lowest flex flex-col justify-between gap-3 h-full"
+      className="p-4 sm:p-5 border border-outline-variant/35 bg-surface shadow-card flex flex-col justify-between gap-3 h-full"
     >
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base sm:text-lg font-bold text-on-surface">
             Pontos de atenção
           </h2>
-          <Link
-            href="/estaca/dados"
-            className="inline-flex items-center min-h-[44px] -my-2 px-2.5 rounded-lg text-xs font-semibold text-management hover:bg-management/10 transition-colors shrink-0"
-          >
-            Indicadores
-          </Link>
         </div>
 
         {radar ? (
@@ -70,7 +63,7 @@ export function StakeAttentionCard({ radar, onOpenSheet }: StakeAttentionCardPro
                   name="chevron_right"
                   size={18}
                   aria-hidden="true"
-                  className="text-on-surface-variant/60"
+                  className="text-outline"
                 />
               </div>
             </button>
@@ -107,7 +100,7 @@ export function StakeAttentionCard({ radar, onOpenSheet }: StakeAttentionCardPro
                   name="chevron_right"
                   size={18}
                   aria-hidden="true"
-                  className="text-on-surface-variant/60"
+                  className="text-outline"
                 />
               </div>
             </button>
@@ -146,7 +139,7 @@ export function StakeAttentionCard({ radar, onOpenSheet }: StakeAttentionCardPro
                   name="chevron_right"
                   size={18}
                   aria-hidden="true"
-                  className="text-on-surface-variant/60"
+                  className="text-outline"
                 />
               </div>
             </button>
@@ -177,7 +170,9 @@ export function StakeAttentionCard({ radar, onOpenSheet }: StakeAttentionCardPro
                 {radar.missionaryCoordination.pendingCount > 0 ? (
                   <StatusChip
                     variant="warning"
-                    label={`${radar.missionaryCoordination.pendingCount} pend.`}
+                    label={`${radar.missionaryCoordination.pendingCount} ${
+                      radar.missionaryCoordination.pendingCount === 1 ? 'pendente' : 'pendentes'
+                    }`}
                   />
                 ) : (
                   <span className="text-xs font-semibold text-on-success-container">
@@ -188,7 +183,7 @@ export function StakeAttentionCard({ radar, onOpenSheet }: StakeAttentionCardPro
                   name="chevron_right"
                   size={18}
                   aria-hidden="true"
-                  className="text-on-surface-variant/60"
+                  className="text-outline"
                 />
               </div>
             </button>
