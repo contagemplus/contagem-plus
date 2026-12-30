@@ -25,21 +25,34 @@ import { useSafeAuth } from '@/components/auth-provider';
 import { useLayoutControls } from '@/components/layout/layout-context';
 import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
 import {
+  CONFERENCE_SECTOR_PRESETS,
   CONFERENCE_VISITORS_UNIT_ID,
   DEFAULT_UNIT_STICKER_COLORS,
-  applyStakeConferenceAttendanceDeltas,
   canManageStakeConference,
   canRecordStakeConferenceAttendance,
   findDuplicateUnitColors,
   getStakeConferenceDetail,
-  syncSundayConferenceAttendance,
+  recordStakeConferenceAttendanceBatch,
+  resyncSundayConferenceAttendanceServer,
+  summarizeConferenceSessionContributions,
   updateStakeConference,
 } from '@/lib/services/stake-conferences';
 import { db } from '@/lib/storage';
+import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
+import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
+import { refreshConferenceAttendanceFromSupabase } from '@/lib/supabase/client-hydrator';
+import {
+  CONFERENCE_ATTENDANCE_SYNCED_EVENT,
+  flushRemoteMutationQueue,
+  getPendingConferenceBatchCount,
+  toSupabaseUuid,
+} from '@/lib/supabase/remote-sync-bridge';
+import { SYNC_UPDATED_EVENT } from '@/lib/sync/outbox-store';
 import { cn } from '@/lib/utils';
 
 type ViewMode = 'aisle' | 'list';
 type ModalityFilter = 'sede' | 'transmission' | 'all';
+type RealtimeConnectionState = 'local' | 'connecting' | 'live' | 'reconnecting' | 'offline';
 
 interface UndoEntry {
   unitId: string;
@@ -52,17 +65,21 @@ interface WakeLockSentinelLike {
   release: () => Promise<void>;
 }
 
-const DRAFT_STORAGE_PREFIX = 'conf_att_draft_';
+const DRAFT_STORAGE_PREFIX = 'conf_att_draft_v2_';
+const LEGACY_DRAFT_STORAGE_PREFIX = 'conf_att_draft_';
+const SECTOR_STORAGE_PREFIX = 'conf_att_sector_v1_';
 
 function getDraftKey(conferenceId: string, sessionId: string) {
   return `${DRAFT_STORAGE_PREFIX}${conferenceId}_${sessionId}`;
 }
 
-function readDraftDeltas(conferenceId: string, sessionId: string): Record<string, number> {
-  if (typeof window === 'undefined') return {};
+function getLegacyDraftKey(conferenceId: string, sessionId: string) {
+  return `${LEGACY_DRAFT_STORAGE_PREFIX}${conferenceId}_${sessionId}`;
+}
+
+function parseDraftObject(raw: string | null): Record<string, number> {
+  if (!raw) return {};
   try {
-    const raw = window.sessionStorage.getItem(getDraftKey(conferenceId, sessionId));
-    if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const clean: Record<string, number> = {};
     for (const [key, val] of Object.entries(parsed)) {
@@ -71,6 +88,26 @@ function readDraftDeltas(conferenceId: string, sessionId: string): Record<string
       }
     }
     return clean;
+  } catch {
+    return {};
+  }
+}
+
+function readDraftDeltas(conferenceId: string, sessionId: string): Record<string, number> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const durable = parseDraftObject(window.localStorage.getItem(getDraftKey(conferenceId, sessionId)));
+    if (Object.keys(durable).length > 0) return durable;
+    // Migração suave de rascunho anterior salvo em sessionStorage
+    const legacy = parseDraftObject(
+      window.sessionStorage.getItem(getLegacyDraftKey(conferenceId, sessionId))
+    );
+    if (Object.keys(legacy).length > 0) {
+      window.localStorage.setItem(getDraftKey(conferenceId, sessionId), JSON.stringify(legacy));
+      window.sessionStorage.removeItem(getLegacyDraftKey(conferenceId, sessionId));
+      return legacy;
+    }
+    return {};
   } catch {
     return {};
   }
@@ -85,12 +122,43 @@ function writeDraftDeltas(conferenceId: string, sessionId: string, deltas: Recor
     }
     const key = getDraftKey(conferenceId, sessionId);
     if (Object.keys(clean).length === 0) {
-      window.sessionStorage.removeItem(key);
+      window.localStorage.removeItem(key);
+      window.sessionStorage.removeItem(getLegacyDraftKey(conferenceId, sessionId));
     } else {
-      window.sessionStorage.setItem(key, JSON.stringify(clean));
+      window.localStorage.setItem(key, JSON.stringify(clean));
     }
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+function readSavedSector(userId?: string): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(`${SECTOR_STORAGE_PREFIX}${userId || 'anon'}`) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function writeSavedSector(userId: string | undefined, sector: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = `${SECTOR_STORAGE_PREFIX}${userId || 'anon'}`;
+    if (!sector.trim()) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, sector.trim().slice(0, 80));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function formatContributionTime(iso: string): string {
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
   }
 }
 
@@ -107,6 +175,14 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
 
   const [mounted, setMounted] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [isSupabaseMode, setIsSupabaseMode] = useState(false);
+  const [remoteInitialLoading, setRemoteInitialLoading] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionState>('local');
+  const [pendingQueueCount, setPendingQueueCount] = useState(0);
+  const [contributorsOpen, setContributorsOpen] = useState(false);
+  const [selectedSectorPreset, setSelectedSectorPreset] = useState<string>('');
+  const [customSectorText, setCustomSectorText] = useState<string>('');
+  const [isResyncing, setIsResyncing] = useState(false);
 
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [viewMode, setViewMode] = useState<ViewMode>('aisle');
@@ -137,7 +213,212 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
   useEffect(() => {
     setMounted(true);
     setWakeLockSupported(typeof navigator !== 'undefined' && 'wakeLock' in navigator);
+    setIsSupabaseMode(isSupabaseBackendEnabled());
   }, []);
+
+  // Restaura setor preferido do líder para agilizar contagem em múltiplos aparelhos
+  useEffect(() => {
+    if (!mounted) return;
+    const saved = readSavedSector(user?.id);
+    if (!saved) {
+      setSelectedSectorPreset('');
+      setCustomSectorText('');
+      return;
+    }
+    const isPreset = (CONFERENCE_SECTOR_PRESETS as readonly string[]).includes(saved);
+    if (isPreset) {
+      setSelectedSectorPreset(saved);
+      setCustomSectorText('');
+    } else {
+      setSelectedSectorPreset('__custom__');
+      setCustomSectorText(saved);
+    }
+  }, [mounted, user?.id]);
+
+  const effectiveSectorLabel = useMemo(() => {
+    if (selectedSectorPreset === '__custom__') {
+      return customSectorText.trim().slice(0, 80);
+    }
+    return selectedSectorPreset.trim().slice(0, 80);
+  }, [selectedSectorPreset, customSectorText]);
+
+  const handleSectorPresetChange = useCallback(
+    (preset: string) => {
+      setSelectedSectorPreset(preset);
+      if (preset !== '__custom__') {
+        setCustomSectorText('');
+        writeSavedSector(user?.id, preset);
+      } else {
+        writeSavedSector(user?.id, customSectorText);
+      }
+    },
+    [user?.id, customSectorText]
+  );
+
+  const handleCustomSectorChange = useCallback(
+    (value: string) => {
+      const trimmed = value.slice(0, 80);
+      setCustomSectorText(trimmed);
+      writeSavedSector(user?.id, trimmed);
+    },
+    [user?.id]
+  );
+
+  const updatePendingCount = useCallback(() => {
+    if (!isSupabaseBackendEnabled()) {
+      setPendingQueueCount(0);
+      return;
+    }
+    setPendingQueueCount(getPendingConferenceBatchCount(user?.id, conferenceId));
+  }, [user?.id, conferenceId]);
+
+  // Carregamento direto por URL + assinatura Realtime (sem apagar deltas locais)
+  useEffect(() => {
+    if (!mounted || !conferenceId || !isSupabaseMode) {
+      setRealtimeStatus('local');
+      setPendingQueueCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    let debounceTimer: number | null = null;
+    let fallbackPollTimer: number | null = null;
+    let currentChannelState: RealtimeConnectionState =
+      typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'offline'
+        : 'connecting';
+
+    const client = createSupabaseBrowserClient();
+    const resolvedConferenceUuid = toSupabaseUuid(conferenceId);
+
+    const hasLocalConference = Boolean(getStakeConferenceDetail(conferenceId).conference);
+    if (!hasLocalConference) {
+      setRemoteInitialLoading(true);
+    }
+
+    const performRemoteRefresh = async (clearInitialLoader = false) => {
+      if (cancelled) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setRealtimeStatus('offline');
+        if (clearInitialLoader) setRemoteInitialLoading(false);
+        return;
+      }
+      const res = await refreshConferenceAttendanceFromSupabase(conferenceId, client);
+      if (!cancelled) {
+        if (res.ok) {
+          setRefreshKey((k) => k + 1);
+        }
+        if (clearInitialLoader) {
+          setRemoteInitialLoading(false);
+        }
+      }
+    };
+
+    const scheduleDebouncedRefresh = () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        void performRemoteRefresh(false);
+      }, 300);
+    };
+
+    setRealtimeStatus(currentChannelState);
+    updatePendingCount();
+    void performRemoteRefresh(true);
+
+    const channel = client
+      .channel(`conference-attendance:${resolvedConferenceUuid}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'conference_attendance_entries',
+          filter: `conference_id=eq.${resolvedConferenceUuid}`,
+        },
+        () => {
+          scheduleDebouncedRefresh();
+        }
+      )
+      .subscribe((status) => {
+        if (cancelled) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          currentChannelState = 'offline';
+        } else if (status === 'SUBSCRIBED') {
+          currentChannelState = 'live';
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          currentChannelState = 'reconnecting';
+        } else {
+          currentChannelState = 'connecting';
+        }
+        setRealtimeStatus(currentChannelState);
+      });
+
+    // Polling de segurança apenas quando não estiver em tempo real ativo
+    fallbackPollTimer = window.setInterval(() => {
+      if (cancelled) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (currentChannelState !== 'live') {
+        void performRemoteRefresh(false);
+      }
+    }, 20000);
+
+    const handleOnline = () => {
+      if (cancelled) return;
+      setRealtimeStatus('reconnecting');
+      void flushRemoteMutationQueue(user?.id).finally(() => {
+        updatePendingCount();
+        void performRemoteRefresh(false);
+      });
+    };
+
+    const handleOffline = () => {
+      if (cancelled) return;
+      currentChannelState = 'offline';
+      setRealtimeStatus('offline');
+      updatePendingCount();
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        updatePendingCount();
+        void performRemoteRefresh(false);
+      }
+    };
+
+    const handleSyncUpdated = () => {
+      updatePendingCount();
+    };
+
+    const handleBatchSynced = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ conferenceId?: string }>).detail;
+      if (!detail?.conferenceId || detail.conferenceId === conferenceId) {
+        updatePendingCount();
+        scheduleDebouncedRefresh();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener(SYNC_UPDATED_EVENT, handleSyncUpdated);
+    window.addEventListener(CONFERENCE_ATTENDANCE_SYNCED_EVENT, handleBatchSynced);
+
+    return () => {
+      cancelled = true;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      if (fallbackPollTimer !== null) window.clearInterval(fallbackPollTimer);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener(SYNC_UPDATED_EVENT, handleSyncUpdated);
+      window.removeEventListener(CONFERENCE_ATTENDANCE_SYNCED_EVENT, handleBatchSynced);
+      void client.removeChannel(channel);
+    };
+  }, [mounted, conferenceId, isSupabaseMode, user?.id, updatePendingCount]);
 
   const canRecord = useMemo(() => {
     void dbTick;
@@ -159,6 +440,7 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
   const conference = detail?.conference;
   const allSessions = useMemo(() => detail?.sessions ?? [], [detail?.sessions]);
   const attendances = useMemo(() => detail?.attendances ?? [], [detail?.attendances]);
+  const allEntries = useMemo(() => detail?.entries ?? [], [detail?.entries]);
   const transmissions = useMemo(() => detail?.transmissions ?? [], [detail?.transmissions]);
 
   const formalSessions = useMemo(() => {
@@ -320,6 +602,16 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
   }, [deltas]);
 
   const hasPendingModifications = pendingStats.hasPending;
+
+  const activeSessionEntries = useMemo(() => {
+    if (!activeSession) return [];
+    return allEntries.filter((entry) => entry.sessionId === activeSession.id);
+  }, [allEntries, activeSession]);
+
+  const contributorSummaries = useMemo(
+    () => summarizeConferenceSessionContributions(activeSessionEntries),
+    [activeSessionEntries]
+  );
 
   // Totais salvos por sessão para exibir nas abas
   const sessionTotalsMap = useMemo(() => {
@@ -506,22 +798,38 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
         return;
       }
 
-      applyStakeConferenceAttendanceDeltas({
+      const matchedAccount = user
+        ? db
+            .getUserAccounts()
+            .find((a) => a.id === user.id || a.username === user.username)
+        : undefined;
+      const recordedByDisplayName =
+        matchedAccount?.memberName?.trim() || user?.username || 'Líder da Estaca';
+
+      const result = recordStakeConferenceAttendanceBatch({
         conferenceId,
         sessionId: activeSession.id,
         deltas: activeDeltas,
+        recordedByUserId: user?.id,
+        recordedByName: recordedByDisplayName,
+        sectorLabel: effectiveSectorLabel || undefined,
       });
 
-      if (isSundayGeneralSession) {
-        const syncResult = syncSundayConferenceAttendance(conferenceId, activeSession.id);
-        if (syncResult.synced) {
+      if (result.queuedOffline) {
+        toast.info(
+          'Salvo na fila offline — será enviado automaticamente ao recuperar sinal.'
+        );
+      } else if (isSundayGeneralSession) {
+        if (result.sundaySyncedUnits > 0) {
           toast.success(
-            `Contagem somada e integrada à frequência dominical de ${syncResult.count} unidades!`
+            `Contagem somada e integrada à frequência dominical de ${result.sundaySyncedUnits} unidades!`
+          );
+        } else if (!activeSessionIsSunday) {
+          toast.success(
+            `Contagem da ${activeSession.title} salva! (ajuste a data para um domingo para sincronizar)`
           );
         } else {
-          toast.success(
-            `Contagem da ${activeSession.title} salva! (${syncResult.reason})`
-          );
+          toast.success(`Contagem da ${activeSession.title} somada e salva!`);
         }
       } else {
         toast.success(`Frequência da ${activeSession.title} somada e salva!`);
@@ -530,6 +838,7 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
       setDeltas({});
       setUndoStack([]);
       writeDraftDeltas(conferenceId, activeSession.id, {});
+      updatePendingCount();
       setRefreshKey((k) => k + 1);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao salvar frequência.';
@@ -539,10 +848,18 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
     }
   };
 
-  const handleResyncSunday = () => {
-    if (!conferenceId || !activeSession || !canConfigureColors) return;
+  const handleResyncSunday = async () => {
+    if (!conferenceId || !activeSession || !canConfigureColors || isResyncing) return;
+    setIsResyncing(true);
     try {
-      const syncResult = syncSundayConferenceAttendance(conferenceId, activeSession.id);
+      const syncResult = await resyncSundayConferenceAttendanceServer(
+        conferenceId,
+        activeSession.id,
+        {
+          stakeId: conference?.stakeId,
+          rpcClient: isSupabaseMode ? createSupabaseBrowserClient() : undefined,
+        }
+      );
       if (syncResult.synced) {
         toast.success(
           `Frequência dominical re-sincronizada para ${syncResult.count} unidades!`
@@ -553,6 +870,8 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao sincronizar unidades.';
       toast.error(msg);
+    } finally {
+      setIsResyncing(false);
     }
   };
 
@@ -646,7 +965,7 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
 
   const showVisitorsCard = !isSundayGeneralSession || modalityFilter !== 'transmission';
 
-  if (!mounted) {
+  if (!mounted || (remoteInitialLoading && !conference)) {
     return (
       <div className="flex flex-col pb-8 gap-3.5 w-full max-w-5xl mx-auto">
         <div className="pt-1">
@@ -703,9 +1022,43 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
 
       {/* Cabeçalho compacto mobile-first */}
       <header className="pb-3 border-b border-outline-variant/30 space-y-1">
-        <span className="typography-caption font-bold uppercase tracking-wider text-management block truncate">
-          {conference.title}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="typography-caption font-bold uppercase tracking-wider text-management truncate">
+            {conference.title}
+          </span>
+          {realtimeStatus === 'live' && (
+            <StatusChip size="sm" variant="success" icon="wifi" label="Ao vivo" />
+          )}
+          {realtimeStatus === 'offline' && (
+            <StatusChip
+              size="sm"
+              variant="warning"
+              icon="wifi_off"
+              label={
+                pendingQueueCount > 0
+                  ? `Offline · ${pendingQueueCount} na fila`
+                  : 'Offline · salvo no aparelho'
+              }
+            />
+          )}
+          {(realtimeStatus === 'connecting' || realtimeStatus === 'reconnecting') && (
+            <StatusChip
+              size="sm"
+              variant="warning"
+              icon="sync"
+              label={
+                pendingQueueCount > 0
+                  ? `Reconectando · ${pendingQueueCount} na fila`
+                  : realtimeStatus === 'connecting'
+                  ? 'Conectando...'
+                  : 'Reconectando...'
+              }
+            />
+          )}
+          {realtimeStatus === 'local' && (
+            <StatusChip size="sm" variant="neutral" icon="devices" label="Modo local" />
+          )}
+        </div>
         <h1 className="typography-headline text-on-surface">
           Frequência das Sessões
         </h1>
@@ -824,10 +1177,11 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
               {canConfigureColors && !hasPendingModifications && baseSessionTotal > 0 && activeSessionIsSunday && (
                 <button
                   type="button"
-                  onClick={handleResyncSunday}
-                  className="min-h-[36px] px-3 py-1 rounded-lg bg-surface text-on-success-container border border-success-border font-bold text-xs shrink-0 hover:bg-surface-container-low cursor-pointer self-start sm:self-auto"
+                  disabled={isResyncing}
+                  onClick={() => void handleResyncSunday()}
+                  className="min-h-[44px] px-3 py-1 rounded-lg bg-surface text-on-success-container border border-success-border font-bold text-xs shrink-0 hover:bg-surface-container-low cursor-pointer disabled:opacity-50 self-start sm:self-auto"
                 >
-                  Re-sincronizar unidades
+                  {isResyncing ? 'Sincronizando...' : 'Re-sincronizar unidades'}
                 </button>
               )}
             </div>
@@ -922,7 +1276,128 @@ function ConferenceAttendanceContent({ conferenceId }: { conferenceId: string })
                 </div>
               )}
             </div>
+
+            {/* Seletor opcional de corredor/setor para evitar contagem dupla */}
+            {canRecord && (
+              <div className="pt-3 border-t border-outline-variant/25 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="typography-caption font-bold uppercase tracking-wider text-on-surface-variant">
+                    Seu setor nesta sessão (opcional)
+                  </span>
+                  {effectiveSectorLabel && (
+                    <span className="typography-caption font-semibold text-management">
+                      Identificado como: {effectiveSectorLabel}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  <FilterChip
+                    label="Sem setor"
+                    isSelected={selectedSectorPreset === ''}
+                    onClick={() => handleSectorPresetChange('')}
+                    className="min-h-[44px] shrink-0"
+                  />
+                  {CONFERENCE_SECTOR_PRESETS.map((preset) => (
+                    <FilterChip
+                      key={preset}
+                      label={preset}
+                      isSelected={selectedSectorPreset === preset}
+                      onClick={() => handleSectorPresetChange(preset)}
+                      className="min-h-[44px] shrink-0"
+                    />
+                  ))}
+                  <FilterChip
+                    label="Outro"
+                    isSelected={selectedSectorPreset === '__custom__'}
+                    onClick={() => handleSectorPresetChange('__custom__')}
+                    className="min-h-[44px] shrink-0"
+                  />
+                </div>
+
+                {selectedSectorPreset === '__custom__' && (
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={customSectorText}
+                    onChange={(e) => handleCustomSectorChange(e.target.value)}
+                    placeholder="Ex.: Mezanino, Sala de Mães, Capela..."
+                    aria-label="Nome do setor personalizado"
+                    className="w-full sm:max-w-sm min-h-[44px] px-3.5 rounded-xl border border-outline-variant bg-surface text-sm text-on-surface placeholder:text-on-surface-variant focus:border-management focus:ring-2 focus:ring-management/20 focus:outline-none"
+                  />
+                )}
+              </div>
+            )}
           </Card>
+
+          {/* Resumo expansível de quem e quais setores já contribuíram na sessão */}
+          {contributorSummaries.length > 0 && (
+            <Card className="bg-surface border border-outline-variant/40 overflow-hidden">
+              <h3 className="m-0">
+                <button
+                  type="button"
+                  aria-expanded={contributorsOpen}
+                  onClick={() => setContributorsOpen((prev) => !prev)}
+                  className="w-full min-h-[48px] px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface-container-low/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+                      <MaterialSymbol name="group" size={18} />
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-on-surface truncate">
+                      Contribuições na sessão ({contributorSummaries.length}{' '}
+                      {contributorSummaries.length === 1 ? 'registro' : 'registros'})
+                    </span>
+                  </span>
+                  <MaterialSymbol
+                    name={contributorsOpen ? 'expand_less' : 'expand_more'}
+                    size={20}
+                    className="text-on-surface-variant shrink-0"
+                  />
+                </button>
+              </h3>
+
+              {contributorsOpen && (
+                <div className="border-t border-outline-variant/25 divide-y divide-outline-variant/20">
+                  {contributorSummaries.map((item) => {
+                    const timeStr = formatContributionTime(item.lastCreatedAt);
+                    return (
+                      <div
+                        key={item.key}
+                        className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-on-surface">
+                              {item.recordedByName}
+                            </span>
+                            {item.sectorLabel && (
+                              <StatusChip size="sm" variant="info" label={item.sectorLabel} />
+                            )}
+                          </div>
+                          <p className="text-xs text-on-surface-variant tabular-nums">
+                            {item.entryCount}{' '}
+                            {item.entryCount === 1 ? 'lançamento' : 'lançamentos'}
+                            {timeStr ? ` · último às ${timeStr}` : ''}
+                          </p>
+                        </div>
+
+                        <StatusChip
+                          size="sm"
+                          variant={item.totalAdded >= 0 ? 'success' : 'error'}
+                          label={
+                            item.totalAdded > 0
+                              ? `+${item.totalAdded}`
+                              : String(item.totalAdded)
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+          )}
 
           {/* MODO CORREDOR: Grade tátil mobile-first por cor de adesivo */}
           {viewMode === 'aisle' ? (

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { db } from '@/lib/storage';
 import {
   registerStorageMutationHandler,
+  setMutationBusSuspended,
   type StorageMutationEvent,
 } from '@/lib/storage/mutation-bus';
 import { normalizeAddressJson, normalizeIsoDate } from '@/lib/repositories/mappers';
@@ -22,6 +23,8 @@ import type {
 import { createSupabaseBrowserClient } from './browser';
 
 export const REMOTE_MUTATION_QUEUE_PREFIX = 'contagem_remote_mutations_v1:';
+export const CONFERENCE_ATTENDANCE_SYNCED_EVENT = 'contagem_conference_attendance_synced';
+const CONFERENCE_VISITORS_KEY = '__conference_visitors__';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -182,6 +185,21 @@ export function getRemoteMutationQueueSummary(
     else pendingCount += 1;
   }
   return { pendingCount, failedCount, total: items.length };
+}
+
+export function getPendingConferenceBatchCount(
+  explicitUserId?: string,
+  conferenceId?: string,
+  explicitStorage?: StorageLike
+): number {
+  const userId = explicitUserId || activeContext?.userId;
+  if (!userId) return 0;
+  const items = readQueue(userId, explicitStorage ?? activeContext?.storage);
+  return items.filter(
+    (item) =>
+      item.event.type === 'record_conference_attendance_batch' &&
+      (!conferenceId || item.event.conferenceId === conferenceId)
+  ).length;
 }
 
 function isOnline(): boolean {
@@ -1125,17 +1143,107 @@ async function applyMutationToSupabase(
 
     case 'save_conference_attendance': {
       const a = event.attendance;
+      const isVisitors = !a.unitId || a.unitId === CONFERENCE_VISITORS_KEY;
       const { error } = await client.from('conference_attendances').upsert(
         {
           id: toSupabaseUuid(a.id),
           stake_id: resolvedStakeId,
           conference_id: toSupabaseUuid(a.conferenceId),
-          unit_id: optionalUuid(a.unitId),
+          unit_id: isVisitors ? null : optionalUuid(a.unitId),
           payload: { ...a },
         },
         { onConflict: 'id' }
       );
       ensureNoError(error);
+      return;
+    }
+
+    case 'save_stake_conference_transmission': {
+      const { error } = await client
+        .from('stake_conferences')
+        .update({
+          transmissions: event.transmissions,
+        })
+        .eq('id', toSupabaseUuid(event.conferenceId))
+        .eq('stake_id', resolvedStakeId);
+      ensureNoError(error);
+      return;
+    }
+
+    case 'record_conference_attendance_batch': {
+      const rpcEntries = event.entries.map((entry) => {
+        const isVisitors = !entry.unitId || entry.unitId === CONFERENCE_VISITORS_KEY;
+        return {
+          client_operation_id: toSupabaseUuid(entry.clientOperationId),
+          unit_id: isVisitors ? CONFERENCE_VISITORS_KEY : toSupabaseUuid(entry.unitId),
+          is_visitors: isVisitors,
+          delta: entry.delta,
+        };
+      });
+
+      const { data, error } = await client.rpc('record_conference_attendance_batch', {
+        p_stake_id: resolvedStakeId,
+        p_conference_id: toSupabaseUuid(event.conferenceId),
+        p_session_id: toSupabaseUuid(event.sessionId),
+        p_batch_operation_id: toSupabaseUuid(event.batchOperationId),
+        p_recorded_by_name: event.recordedByName || '',
+        p_sector_label: event.sectorLabel || null,
+        p_entries: rpcEntries,
+      });
+      ensureNoError(error);
+
+      if (data && typeof data === 'object') {
+        const payload = data as {
+          conference_id?: string;
+          session_id?: string;
+          batch_operation_id?: string;
+          inserted_count?: number;
+          replayed_count?: number;
+          idempotent_replay?: boolean;
+          sunday_synced_units?: number;
+          totals?: Array<{ attendance_id?: string; unit_id?: string; quantity?: number }>;
+        };
+
+        if (Array.isArray(payload.totals)) {
+          const nowIso = new Date().toISOString();
+          setMutationBusSuspended(true);
+          try {
+            const existing = db.getConferenceAttendances(event.conferenceId);
+            for (const row of payload.totals) {
+              const targetUnitId = row.unit_id || CONFERENCE_VISITORS_KEY;
+              const qty = Number(row.quantity || 0);
+              const match = existing.find(
+                (a) => a.sessionId === event.sessionId && a.unitId === targetUnitId
+              );
+              db.saveConferenceAttendance({
+                id: match?.id || row.attendance_id || toSupabaseUuid(`conf_att:${event.conferenceId}:${event.sessionId}:${targetUnitId}`),
+                conferenceId: event.conferenceId,
+                sessionId: event.sessionId,
+                unitId: targetUnitId,
+                quantity: qty,
+                recordedBy: event.recordedByName || match?.recordedBy,
+                recordedAt: nowIso,
+                createdAt: match?.createdAt || nowIso,
+                updatedAt: nowIso,
+              });
+            }
+          } finally {
+            setMutationBusSuspended(false);
+          }
+        }
+
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(
+            new CustomEvent(CONFERENCE_ATTENDANCE_SYNCED_EVENT, {
+              detail: {
+                conferenceId: event.conferenceId,
+                sessionId: event.sessionId,
+                ...payload,
+              },
+            })
+          );
+        }
+      }
       return;
     }
   }

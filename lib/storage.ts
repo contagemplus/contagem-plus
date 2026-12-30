@@ -1,6 +1,6 @@
 import {
   AttendanceRecord, AttendanceSession, Member, Stake, Unit, UnitGroup, User, UnitProfile, UnitCalling,
-  StakeOrganization, StakeCalling, StakeAssignment, StakeCouncilMeeting, StakeCouncilRegularSchedule, StakeSpeakingProgram, StakeSpeakingAssignment, StakeConference, StakeConferenceSession, StakeConferenceSessionSpeaker, ConferenceAssignment, ConferenceAttendance, StakeConferenceContent, StakeConferenceTransmissionUnit, StakeMissionCoordination, StakeSumoProfile,
+  StakeOrganization, StakeCalling, StakeAssignment, StakeCouncilMeeting, StakeCouncilRegularSchedule, StakeSpeakingProgram, StakeSpeakingAssignment, StakeConference, StakeConferenceSession, StakeConferenceSessionSpeaker, ConferenceAssignment, ConferenceAttendance, ConferenceAttendanceEntry, StakeConferenceContent, StakeConferenceTransmissionUnit, StakeMissionCoordination, StakeSumoProfile,
   MissionaryCoordinationMeeting, MissionaryCoordinationStatus, MissionaryCoordinationAction, RetroactivePermission,
   UserAccount, UserInvite, PasswordResetToken,
   UnitFamily,
@@ -91,6 +91,7 @@ export interface DbData {
   stakeConferenceSessionSpeakers?: StakeConferenceSessionSpeaker[];
   conferenceAssignments?: ConferenceAssignment[];
   conferenceAttendances?: ConferenceAttendance[];
+  conferenceAttendanceEntries?: ConferenceAttendanceEntry[];
   stakeConferenceTransmissions?: StakeConferenceTransmissionUnit[];
   stakeConferenceContents?: StakeConferenceContent[];
   stakeMissionCoordinations?: StakeMissionCoordination[];
@@ -2128,6 +2129,93 @@ class LocalStorageDB {
     emitStorageMutation({ type: 'save_conference_attendance', attendance: { ...attendance } });
   }
 
+  getConferenceAttendanceEntries(conferenceId: string, sessionId?: string): ConferenceAttendanceEntry[] {
+    const list = (this.data.conferenceAttendanceEntries || []).filter(
+      (e) => e.conferenceId === conferenceId
+    );
+    return sessionId ? list.filter((e) => e.sessionId === sessionId) : list;
+  }
+
+  saveConferenceAttendanceEntries(entries: ConferenceAttendanceEntry[]): ConferenceAttendanceEntry[] {
+    if (entries.length === 0) return [];
+    this.data.conferenceAttendanceEntries = this.data.conferenceAttendanceEntries || [];
+    const existingKeys = new Set(
+      this.data.conferenceAttendanceEntries.map((e) => e.clientOperationId)
+    );
+    const inserted: ConferenceAttendanceEntry[] = [];
+    for (const entry of entries) {
+      if (!entry.clientOperationId || existingKeys.has(entry.clientOperationId)) {
+        continue;
+      }
+      existingKeys.add(entry.clientOperationId);
+      this.data.conferenceAttendanceEntries.push({ ...entry });
+      inserted.push({ ...entry });
+    }
+    if (inserted.length > 0) {
+      this.persist();
+    }
+    return inserted;
+  }
+
+  replaceConferenceSnapshot(input: {
+    conference?: StakeConference;
+    sessions?: StakeConferenceSession[];
+    attendances?: ConferenceAttendance[];
+    entries?: ConferenceAttendanceEntry[];
+    transmissions?: StakeConferenceTransmissionUnit[];
+    units?: Unit[];
+    conferenceId: string;
+  }): void {
+    setMutationBusSuspended(true);
+    try {
+      if (input.units && input.units.length > 0) {
+        const unitMap = new Map(this.data.units.map((u) => [u.id, u]));
+        for (const unit of input.units) {
+          unitMap.set(unit.id, unit);
+        }
+        this.data.units = Array.from(unitMap.values());
+      }
+
+      if (input.conference) {
+        this.data.stakeConferences = this.data.stakeConferences || [];
+        const idx = this.data.stakeConferences.findIndex((c) => c.id === input.conference!.id);
+        if (idx >= 0) this.data.stakeConferences[idx] = input.conference;
+        else this.data.stakeConferences.push(input.conference);
+      }
+
+      if (input.sessions) {
+        const others = (this.data.stakeConferenceSessions || []).filter(
+          (s) => s.conferenceId !== input.conferenceId
+        );
+        this.data.stakeConferenceSessions = [...others, ...input.sessions];
+      }
+
+      if (input.attendances) {
+        const others = (this.data.conferenceAttendances || []).filter(
+          (a) => a.conferenceId !== input.conferenceId
+        );
+        this.data.conferenceAttendances = [...others, ...input.attendances];
+      }
+
+      if (input.entries) {
+        const others = (this.data.conferenceAttendanceEntries || []).filter(
+          (e) => e.conferenceId !== input.conferenceId
+        );
+        this.data.conferenceAttendanceEntries = [...others, ...input.entries];
+      }
+
+      if (input.transmissions) {
+        const others = (this.data.stakeConferenceTransmissions || []).filter(
+          (t) => t.conferenceId !== input.conferenceId
+        );
+        this.data.stakeConferenceTransmissions = [...others, ...input.transmissions];
+      }
+
+      this.persist();
+    } finally {
+      setMutationBusSuspended(false);
+    }
+  }
 
   getStakeConferenceTransmissions(conferenceId: string): StakeConferenceTransmissionUnit[] {
     return (this.data.stakeConferenceTransmissions || []).filter(t => t.conferenceId === conferenceId);
@@ -2139,6 +2227,12 @@ class LocalStorageDB {
     if (index >= 0) this.data.stakeConferenceTransmissions[index] = item;
     else this.data.stakeConferenceTransmissions.push(item);
     this.persist();
+    const list = this.getStakeConferenceTransmissions(item.conferenceId).map((t) => ({ ...t }));
+    emitStorageMutation({
+      type: 'save_stake_conference_transmission',
+      conferenceId: item.conferenceId,
+      transmissions: list,
+    });
   }
 
   deleteStakeConference(id: string): void {

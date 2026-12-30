@@ -6,6 +6,7 @@ import type {
   AttendanceSession,
   ConferenceAssignment,
   ConferenceAttendance,
+  ConferenceAttendanceEntry,
   CouncilCallingAction,
   CouncilMeetingScheduleItem,
   CouncilMeetingTopicItem,
@@ -25,6 +26,7 @@ import type {
   StakeCalling,
   StakeConference,
   StakeConferenceSession,
+  StakeConferenceTransmissionUnit,
   StakeCouncilMeeting,
   StakeCouncilRegularSchedule,
   StakeIndicatorSettings,
@@ -467,6 +469,7 @@ interface StakeConferenceRowRaw {
   conference_month: number;
   semester: number | null;
   unit_colors: Record<string, string> | null;
+  transmissions?: unknown;
   status: 'draft' | 'active' | 'completed' | 'archived';
   created_at: string;
   updated_at: string;
@@ -491,6 +494,23 @@ interface ConferencePayloadRowRaw {
   conference_id: string;
   unit_id: string | null;
   payload: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ConferenceAttendanceEntryRowRaw {
+  id: string;
+  stake_id: string;
+  conference_id: string;
+  session_id: string;
+  unit_id: string | null;
+  is_visitors: boolean;
+  recorded_by_user_id: string | null;
+  recorded_by_name: string | null;
+  sector_label: string | null;
+  delta: number;
+  client_operation_id: string;
+  batch_operation_id: string;
   created_at: string;
   updated_at: string;
 }
@@ -527,6 +547,7 @@ export interface SupabaseHydrationRows {
   stakeConferenceSessions?: StakeConferenceSessionRowRaw[];
   conferenceAssignments?: ConferencePayloadRowRaw[];
   conferenceAttendances?: ConferencePayloadRowRaw[];
+  conferenceAttendanceEntries?: ConferenceAttendanceEntryRowRaw[];
 }
 
 const STAKE_COLUMNS = 'id, name, status, created_at, updated_at';
@@ -577,10 +598,64 @@ const STAKE_SUMO_PROFILE_COLUMNS =
 const STAKE_ASSIGNMENT_COLUMNS =
   'id, stake_id, member_id, title, responsibility_type, related_unit_ids, related_organization_id, start_date, end_date, status, created_at, updated_at';
 const STAKE_CONFERENCE_COLUMNS =
-  'id, stake_id, title, conference_year, conference_month, semester, unit_colors, status, created_at, updated_at';
+  'id, stake_id, title, conference_year, conference_month, semester, unit_colors, transmissions, status, created_at, updated_at';
 const STAKE_CONFERENCE_SESSION_COLUMNS =
   'id, stake_id, conference_id, session_type, title, session_date, start_time, payload, created_at, updated_at';
 const CONFERENCE_PAYLOAD_COLUMNS = 'id, stake_id, conference_id, unit_id, payload, created_at, updated_at';
+const CONFERENCE_ATTENDANCE_ENTRY_COLUMNS =
+  'id, stake_id, conference_id, session_id, unit_id, is_visitors, recorded_by_user_id, recorded_by_name, sector_label, delta, client_operation_id, batch_operation_id, created_at, updated_at';
+const CONFERENCE_VISITORS_UNIT_KEY = '__conference_visitors__';
+
+function mapConferenceTransmissionsFromRaw(
+  raw: unknown,
+  conferenceId: string,
+  nowIso: string
+): StakeConferenceTransmissionUnit[] {
+  if (!Array.isArray(raw)) return [];
+  const result: StakeConferenceTransmissionUnit[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const unitId = typeof obj.unitId === 'string' ? obj.unitId.trim() : '';
+    if (!unitId) continue;
+    result.push({
+      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : `conf_trans_${conferenceId}_${unitId}`,
+      conferenceId,
+      sessionId: typeof obj.sessionId === 'string' ? obj.sessionId : undefined,
+      unitId,
+      isTransmission: Boolean(obj.isTransmission),
+      responsibleLeaderId:
+        typeof obj.responsibleLeaderId === 'string' ? obj.responsibleLeaderId : undefined,
+      responsibleLeaderName:
+        typeof obj.responsibleLeaderName === 'string' ? obj.responsibleLeaderName : undefined,
+      createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : nowIso,
+      updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : nowIso,
+    });
+  }
+  return result;
+}
+
+function mapConferenceAttendanceEntryRow(
+  row: ConferenceAttendanceEntryRowRaw,
+  nowIso: string
+): ConferenceAttendanceEntry {
+  return {
+    id: row.id,
+    stakeId: row.stake_id,
+    conferenceId: row.conference_id,
+    sessionId: row.session_id,
+    unitId: row.is_visitors || !row.unit_id ? CONFERENCE_VISITORS_UNIT_KEY : row.unit_id,
+    isVisitors: Boolean(row.is_visitors),
+    recordedByUserId: row.recorded_by_user_id || undefined,
+    recordedByName: row.recorded_by_name || 'Líder da Estaca',
+    sectorLabel: row.sector_label || undefined,
+    delta: Number(row.delta || 0),
+    clientOperationId: row.client_operation_id,
+    batchOperationId: row.batch_operation_id,
+    createdAt: row.created_at || nowIso,
+    updatedAt: row.updated_at || nowIso,
+  };
+}
 
 function mapWeekBoolean(completed: boolean): MissionaryCoordinationWeekStatus {
   return completed ? 'completed' : 'not_informed';
@@ -1246,17 +1321,26 @@ export function buildDbDataFromSupabaseRows(
   const conferenceAttendances: ConferenceAttendance[] = (rows.conferenceAttendances || []).map(
     (row) => {
       const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+      const payloadUnitId = typeof payload.unitId === 'string' ? payload.unitId.trim() : '';
       return {
         ...(payload as Partial<ConferenceAttendance>),
         id: row.id,
         conferenceId: row.conference_id,
-        unitId: row.unit_id || '',
+        unitId: row.unit_id || payloadUnitId || CONFERENCE_VISITORS_UNIT_KEY,
         quantity: Number(payload.quantity || 0),
         createdAt: row.created_at || nowIso,
         updatedAt: row.updated_at || nowIso,
       };
     }
   );
+
+  const conferenceAttendanceEntries: ConferenceAttendanceEntry[] = (
+    rows.conferenceAttendanceEntries || []
+  ).map((row) => mapConferenceAttendanceEntryRow(row, nowIso));
+
+  const stakeConferenceTransmissions: StakeConferenceTransmissionUnit[] = (
+    rows.stakeConferences || []
+  ).flatMap((row) => mapConferenceTransmissionsFromRaw(row.transmissions, row.id, nowIso));
 
   const userInvites: UserInvite[] = (rows.userInvites || []).map((row) => {
     const acc = accountsById.get(row.profile_id);
@@ -1294,7 +1378,8 @@ export function buildDbDataFromSupabaseRows(
     stakeConferenceSessionSpeakers: [],
     conferenceAssignments,
     conferenceAttendances,
-    stakeConferenceTransmissions: [],
+    conferenceAttendanceEntries,
+    stakeConferenceTransmissions,
     stakeConferenceContents: [],
     stakeMissionCoordinations: [],
     stakeSumoProfiles,
@@ -1485,6 +1570,7 @@ export async function hydrateLocalStoreFromSupabase(
         stakeConferenceSessions,
         conferenceAssignments,
         conferenceAttendances,
+        conferenceAttendanceEntries,
       ] = await Promise.all([
         client
           .from('stakes')
@@ -1718,6 +1804,14 @@ export async function hydrateLocalStoreFromSupabase(
             .eq('stake_id', session.stakeId)
             .order('id', { ascending: true })
         ),
+        fetchPaginatedSecondaryRows<ConferenceAttendanceEntryRowRaw>(() =>
+          client
+            .from('conference_attendance_entries')
+            .select(CONFERENCE_ATTENDANCE_ENTRY_COLUMNS)
+            .eq('stake_id', session.stakeId)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+        ),
       ]);
 
       if (stakesRes.error) {
@@ -1783,6 +1877,7 @@ export async function hydrateLocalStoreFromSupabase(
         stakeConferenceSessions,
         conferenceAssignments,
         conferenceAttendances,
+        conferenceAttendanceEntries,
       });
 
       const store = options?.store ?? db;
@@ -1834,4 +1929,146 @@ export async function hydrateLocalStoreFromSupabase(
   inFlightHydrationKey = key;
   inFlightHydrationPromise = promise;
   return promise;
+}
+
+/**
+ * Atualização leve e direcionada de uma conferência específica (carregamento direto por URL
+ * em um segundo dispositivo, reconexão ou evento Realtime em tempo real).
+ * Não interfere em deltas pendentes locais no aparelho.
+ */
+export async function refreshConferenceAttendanceFromSupabase(
+  conferenceId: string,
+  client: SupabaseClient
+): Promise<{ ok: true; stakeId: string } | { ok: false; error: string }> {
+  if (!conferenceId?.trim()) {
+    return { ok: false, error: 'Conferência inválida.' };
+  }
+
+  try {
+    const nowIso = new Date().toISOString();
+    const confRes = await client
+      .from('stake_conferences')
+      .select(STAKE_CONFERENCE_COLUMNS)
+      .eq('id', conferenceId)
+      .maybeSingle();
+
+    if (confRes.error || !confRes.data) {
+      return {
+        ok: false,
+        error: confRes.error
+          ? 'Não foi possível carregar os dados desta conferência.'
+          : 'Conferência não encontrada no servidor.',
+      };
+    }
+
+    const confRow = confRes.data as unknown as StakeConferenceRowRaw;
+    const [unitsRes, sessionsRows, attendancesRows, entriesRows] = await Promise.all([
+      client
+        .from('units')
+        .select(UNIT_COLUMNS)
+        .eq('stake_id', confRow.stake_id)
+        .order('name', { ascending: true }),
+      fetchSecondaryRows<StakeConferenceSessionRowRaw>(
+        client
+          .from('stake_conference_sessions')
+          .select(STAKE_CONFERENCE_SESSION_COLUMNS)
+          .eq('conference_id', confRow.id)
+      ),
+      fetchPaginatedSecondaryRows<ConferencePayloadRowRaw>(() =>
+        client
+          .from('conference_attendances')
+          .select(CONFERENCE_PAYLOAD_COLUMNS)
+          .eq('conference_id', confRow.id)
+          .order('id', { ascending: true })
+      ),
+      fetchPaginatedSecondaryRows<ConferenceAttendanceEntryRowRaw>(() =>
+        client
+          .from('conference_attendance_entries')
+          .select(CONFERENCE_ATTENDANCE_ENTRY_COLUMNS)
+          .eq('conference_id', confRow.id)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+      ),
+    ]);
+
+    const conference: StakeConference = {
+      id: confRow.id,
+      stakeId: confRow.stake_id,
+      title: confRow.title,
+      year: confRow.conference_year,
+      month: confRow.conference_month,
+      semester:
+        confRow.semester === 1 ? 'first' : confRow.semester === 2 ? 'second' : undefined,
+      unitColors:
+        confRow.unit_colors && typeof confRow.unit_colors === 'object'
+          ? confRow.unit_colors
+          : undefined,
+      status: mapStakeConferenceStatusFromDb(confRow.status),
+      createdAt: confRow.created_at || nowIso,
+      updatedAt: confRow.updated_at || nowIso,
+    };
+
+    const sessions: StakeConferenceSession[] = sessionsRows.map((row) => {
+      const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+      return {
+        ...(payload as Partial<StakeConferenceSession>),
+        id: row.id,
+        conferenceId: row.conference_id,
+        type: row.session_type,
+        title: row.title,
+        date: normalizeIsoDate(row.session_date) || '',
+        startTime: row.start_time || undefined,
+        createdAt: row.created_at || nowIso,
+        updatedAt: row.updated_at || nowIso,
+      };
+    });
+
+    const attendances: ConferenceAttendance[] = attendancesRows.map((row) => {
+      const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+      const payloadUnitId = typeof payload.unitId === 'string' ? payload.unitId.trim() : '';
+      return {
+        ...(payload as Partial<ConferenceAttendance>),
+        id: row.id,
+        conferenceId: row.conference_id,
+        unitId: row.unit_id || payloadUnitId || CONFERENCE_VISITORS_UNIT_KEY,
+        quantity: Number(payload.quantity || 0),
+        createdAt: row.created_at || nowIso,
+        updatedAt: row.updated_at || nowIso,
+      };
+    });
+
+    const entries: ConferenceAttendanceEntry[] = entriesRows.map((row) =>
+      mapConferenceAttendanceEntryRow(row, nowIso)
+    );
+
+    const transmissions = mapConferenceTransmissionsFromRaw(
+      confRow.transmissions,
+      confRow.id,
+      nowIso
+    );
+
+    const units: Unit[] = ((unitsRes.data || []) as unknown as UnitRowRaw[]).map((u) => ({
+      id: u.id,
+      stakeId: u.stake_id,
+      name: u.name,
+      active: u.active,
+    }));
+
+    db.replaceConferenceSnapshot({
+      conferenceId: confRow.id,
+      conference,
+      sessions,
+      attendances,
+      entries,
+      transmissions,
+      units,
+    });
+
+    return { ok: true, stakeId: confRow.stake_id };
+  } catch {
+    return {
+      ok: false,
+      error: 'Falha de conexão ao atualizar frequência da conferência.',
+    };
+  }
 }

@@ -106,6 +106,7 @@ const ORDERED_BACKUP_TABLES = [
   'public.stake_conference_sessions',
   'public.conference_assignments',
   'public.conference_attendances',
+  'public.conference_attendance_entries',
   'public.conference_confirmation_forms',
   'public.conference_confirmation_responses',
   'public.notification_preferences',
@@ -268,8 +269,8 @@ describe('Etapa 03.06 — Ensaio Real de Backup e Restauração Isolada (Postgre
     assert.deepEqual(restoredMetrics.tableCounts, sourceMetrics.tableCounts);
     assert.deepEqual(restoredMetrics.attendanceTotals, sourceMetrics.attendanceTotals);
     assert.deepEqual(restoredMetrics.securityMeta, sourceMetrics.securityMeta);
-    assert.equal(restoredMetrics.securityMeta.public_tables, '45');
-    assert.equal(restoredMetrics.securityMeta.force_rls_tables, '45');
+    assert.equal(restoredMetrics.securityMeta.public_tables, '46');
+    assert.equal(restoredMetrics.securityMeta.force_rls_tables, '46');
 
     // 5. Segurança RLS, triggers e RPCs funcionais após restauração
     await assert.rejects(

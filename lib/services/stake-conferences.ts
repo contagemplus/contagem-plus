@@ -1,4 +1,9 @@
 import { db } from '../storage';
+import {
+  emitStorageMutation,
+  setMutationBusSuspended,
+} from '../storage/mutation-bus';
+import { isSupabaseBackendEnabled } from '../supabase/config';
 import { Policies } from '../auth/permissions';
 import {
   StakeConference,
@@ -10,6 +15,10 @@ import {
   StakeConferenceTransmissionUnit,
   ConferenceAssignment,
   ConferenceAttendance,
+  ConferenceAttendanceEntry,
+  ConferenceSessionContributorSummary,
+  RecordConferenceAttendanceBatchInput,
+  RecordConferenceAttendanceBatchResult,
   AttendanceSession,
   User,
 } from '../types';
@@ -29,7 +38,26 @@ function generateId(prefix: string) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function generateUuidV4(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 export const CONFERENCE_VISITORS_UNIT_ID = '__conference_visitors__';
+
+export const CONFERENCE_SECTOR_PRESETS = [
+  'Corredor Esquerdo',
+  'Corredor Direito',
+  'Galeria',
+  'Salão Cultural',
+  'Transmissão',
+] as const;
 
 export interface StickerColorOption {
   name: string;
@@ -177,6 +205,7 @@ export function getStakeConferenceDetail(conferenceId: string) {
   });
   const assignments = db.getConferenceAssignments(conferenceId);
   const attendances = db.getConferenceAttendances(conferenceId);
+  const entries = db.getConferenceAttendanceEntries(conferenceId);
   const transmissions = db.getStakeConferenceTransmissions(conferenceId);
 
   return {
@@ -184,6 +213,7 @@ export function getStakeConferenceDetail(conferenceId: string) {
     sessions,
     assignments,
     attendances,
+    entries,
     transmissions,
   };
 }
@@ -467,47 +497,297 @@ export function saveStakeConferenceAttendance(input: {
 }
 
 /**
+ * Consolida quem/quais setores já enviaram contagens na sessão,
+ * ajudando os líderes a evitar contar o mesmo corredor duas vezes.
+ */
+export function summarizeConferenceSessionContributions(
+  entries: ConferenceAttendanceEntry[]
+): ConferenceSessionContributorSummary[] {
+  const byKey = new Map<string, ConferenceSessionContributorSummary>();
+
+  for (const entry of entries) {
+    const name = (entry.recordedByName || 'Líder da Estaca').trim() || 'Líder da Estaca';
+    const sector = (entry.sectorLabel || '').trim() || undefined;
+    const key = `${name.toLowerCase()}::${(sector || '').toLowerCase()}`;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.totalAdded += entry.delta;
+      existing.entryCount += 1;
+      if (entry.createdAt > existing.lastCreatedAt) {
+        existing.lastCreatedAt = entry.createdAt;
+      }
+    } else {
+      byKey.set(key, {
+        key,
+        recordedByName: name,
+        sectorLabel: sector,
+        totalAdded: entry.delta,
+        entryCount: 1,
+        lastCreatedAt: entry.createdAt,
+      });
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) =>
+    b.lastCreatedAt.localeCompare(a.lastCreatedAt)
+  );
+}
+
+/**
+ * REGISTRO AUDITÁVEL E IDEMPOTENTE EM LOTE:
+ * - Cria entradas individuais imutáveis (`ConferenceAttendanceEntry`) com `clientOperationId` único.
+ * - Soma deltas de forma aditiva sem jamais sobrescrever ou apagar contagens de outros líderes.
+ * - Em modo Supabase: emite um único evento `record_conference_attendance_batch` para a RPC
+ *   atômica server-side (e atualiza localmente o cache dominical sem gerar corrida OCC).
+ * - Em modo local: executa `syncSundayConferenceAttendance` diretamente.
+ */
+export function recordStakeConferenceAttendanceBatch(
+  input: RecordConferenceAttendanceBatchInput
+): RecordConferenceAttendanceBatchResult {
+  const now = new Date().toISOString();
+  const batchOperationId = input.batchOperationId?.trim() || generateUuidV4();
+  const recordedByName = (input.recordedByName || '').trim() || 'Líder da Estaca';
+  const sectorLabel = (input.sectorLabel || '').trim().slice(0, 80) || undefined;
+  const conference = db.getStakeConferenceById(input.conferenceId);
+
+  const normalizedItems = Array.isArray(input.deltas)
+    ? input.deltas
+    : Object.entries(input.deltas).map(([unitId, delta]) => ({
+        unitId,
+        delta,
+        clientOperationId: undefined,
+      }));
+
+  const existingEntries = db.getConferenceAttendanceEntries(input.conferenceId, input.sessionId);
+  const existingOpIds = new Set(existingEntries.map((e) => e.clientOperationId));
+  const currentAttendances = db
+    .getConferenceAttendances(input.conferenceId)
+    .filter((item) => item.sessionId === input.sessionId);
+
+  const runningTotals = new Map<string, number>();
+  for (const att of currentAttendances) {
+    runningTotals.set(att.unitId, Math.max(0, att.quantity || 0));
+  }
+
+  const newEntries: ConferenceAttendanceEntry[] = [];
+  const rpcEntries: Array<{ clientOperationId: string; unitId: string; delta: number }> = [];
+  let replayedCount = 0;
+
+  for (const item of normalizedItems) {
+    const rawDelta = Math.trunc(Number(item.delta || 0));
+    if (!Number.isFinite(rawDelta) || rawDelta === 0) continue;
+
+    const unitId = item.unitId;
+    if (!unitId) continue;
+
+    const clientOperationId = item.clientOperationId?.trim() || generateUuidV4();
+    if (existingOpIds.has(clientOperationId)) {
+      replayedCount += 1;
+      continue;
+    }
+
+    const currentQty = runningTotals.get(unitId) || 0;
+    const effectiveDelta = rawDelta < 0 ? Math.max(rawDelta, -currentQty) : rawDelta;
+    if (effectiveDelta === 0) continue;
+
+    existingOpIds.add(clientOperationId);
+    runningTotals.set(unitId, Math.max(0, currentQty + effectiveDelta));
+
+    const entry: ConferenceAttendanceEntry = {
+      id: generateId('conf_entry'),
+      stakeId: conference?.stakeId,
+      conferenceId: input.conferenceId,
+      sessionId: input.sessionId,
+      unitId,
+      isVisitors: unitId === CONFERENCE_VISITORS_UNIT_ID,
+      recordedByUserId: input.recordedByUserId,
+      recordedByName,
+      sectorLabel,
+      delta: effectiveDelta,
+      clientOperationId,
+      batchOperationId,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    newEntries.push(entry);
+    rpcEntries.push({
+      clientOperationId,
+      unitId,
+      delta: effectiveDelta,
+    });
+  }
+
+  const totals: Record<string, number> = {};
+  let sundaySyncedUnits = 0;
+  const supabaseMode = isSupabaseBackendEnabled();
+
+  if (newEntries.length > 0) {
+    setMutationBusSuspended(true);
+    try {
+      db.saveConferenceAttendanceEntries(newEntries);
+
+      for (const entry of newEntries) {
+        const unitId = entry.unitId;
+        const nextQty = runningTotals.get(unitId) || 0;
+        const existing = db
+          .getConferenceAttendances(input.conferenceId)
+          .find((item) => item.unitId === unitId && item.sessionId === input.sessionId);
+
+        const attendance: ConferenceAttendance = existing
+          ? {
+              ...existing,
+              quantity: nextQty,
+              recordedBy: recordedByName,
+              recordedAt: now,
+              updatedAt: now,
+            }
+          : {
+              id: generateId('conf_att'),
+              conferenceId: input.conferenceId,
+              sessionId: input.sessionId,
+              unitId,
+              quantity: nextQty,
+              recordedBy: recordedByName,
+              recordedAt: now,
+              createdAt: now,
+              updatedAt: now,
+            };
+
+        db.saveConferenceAttendance(attendance);
+        totals[unitId] = nextQty;
+      }
+
+      if (supabaseMode) {
+        // Atualização otimista local da Sessão Geral de domingo sem emitir save_session (evita corrida OCC)
+        try {
+          const syncLocal = syncSundayConferenceAttendance(input.conferenceId, input.sessionId);
+          if (syncLocal.synced) {
+            sundaySyncedUnits = syncLocal.count;
+          }
+        } catch {
+          // A RPC server-side garantirá a sincronização atômica
+        }
+      }
+    } finally {
+      setMutationBusSuspended(false);
+    }
+
+    emitStorageMutation({
+      type: 'record_conference_attendance_batch',
+      conferenceId: input.conferenceId,
+      sessionId: input.sessionId,
+      batchOperationId,
+      recordedByName,
+      sectorLabel,
+      entries: rpcEntries,
+    });
+
+    if (!supabaseMode) {
+      try {
+        const syncLocal = syncSundayConferenceAttendance(input.conferenceId, input.sessionId);
+        if (syncLocal.synced) {
+          sundaySyncedUnits = syncLocal.count;
+        }
+      } catch {
+        // Ignora caso sessão ainda não seja elegível para sincronização dominical
+      }
+    }
+  }
+
+  const queuedOffline =
+    supabaseMode &&
+    newEntries.length > 0 &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false;
+
+  return {
+    batchOperationId,
+    totals,
+    entries: newEntries,
+    insertedCount: newEntries.length,
+    replayedCount,
+    queuedOffline,
+    sundaySyncedUnits,
+  };
+}
+
+/**
  * APLICA MODIFICAÇÕES (DELTAS) DE FORMA COLABORATIVA:
- * Permite que mais de um líder realize a frequência em dispositivos diferentes
- * ao mesmo tempo. Ex: se um líder colocou 3 pessoas e o outro 6 pessoas em
- * alas coincidentes, os acréscimos são somados no salvamento sem sobrescrita.
+ * Mantém compatibilidade delegando ao fluxo auditável e idempotente em lote.
  */
 export function applyStakeConferenceAttendanceDeltas(input: {
   conferenceId: string;
   sessionId: string;
   deltas: Record<string, number>;
+  recordedByName?: string;
+  recordedByUserId?: string;
+  sectorLabel?: string;
 }): Record<string, number> {
-  const resultValues: Record<string, number> = {};
-  const now = new Date().toISOString();
+  return recordStakeConferenceAttendanceBatch(input).totals;
+}
 
-  for (const [unitId, delta] of Object.entries(input.deltas)) {
-    if (delta === 0) continue;
-
-    // Busca o registro mais recente no instante do salvamento
-    const existing = db
-      .getConferenceAttendances(input.conferenceId)
-      .find((item) => item.unitId === unitId && item.sessionId === input.sessionId);
-
-    const currentQty = existing?.quantity || 0;
-    const newQty = Math.max(0, currentQty + delta);
-
-    const attendance: ConferenceAttendance = existing
-      ? { ...existing, quantity: newQty, updatedAt: now }
-      : {
-          id: generateId('conf_att'),
-          conferenceId: input.conferenceId,
-          sessionId: input.sessionId,
-          unitId,
-          quantity: newQty,
-          createdAt: now,
-          updatedAt: now,
-        };
-
-    db.saveConferenceAttendance(attendance);
-    resultValues[unitId] = newQty;
+/**
+ * Re-sincroniza a frequência dominical no servidor (modo Supabase) via RPC atômica,
+ * ou localmente no modo demonstração/local.
+ */
+export async function resyncSundayConferenceAttendanceServer(
+  conferenceId: string,
+  sessionId: string,
+  options?: {
+    stakeId?: string;
+    rpcClient?: {
+      rpc: (
+        fn: string,
+        args: Record<string, unknown>
+      ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+    };
+  }
+): Promise<{ synced: boolean; count: number; reason?: string; sessionDate?: string }> {
+  if (!isSupabaseBackendEnabled() || !options?.rpcClient) {
+    return syncSundayConferenceAttendance(conferenceId, sessionId);
   }
 
-  return resultValues;
+  const conference = db.getStakeConferenceById(conferenceId);
+  const stakeId = options.stakeId || conference?.stakeId;
+  if (!stakeId) {
+    return { synced: false, count: 0, reason: 'Estaca não encontrada para sincronização.' };
+  }
+
+  const { data, error } = await options.rpcClient.rpc('resync_conference_sunday_attendance', {
+    p_stake_id: stakeId,
+    p_conference_id: conferenceId,
+    p_session_id: sessionId,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Não foi possível re-sincronizar as unidades no servidor.');
+  }
+
+  const payload = (data && typeof data === 'object' ? data : {}) as {
+    synced?: boolean;
+    synced_units?: number;
+    reason?: string;
+    session_date?: string;
+  };
+
+  if (payload.synced) {
+    setMutationBusSuspended(true);
+    try {
+      syncSundayConferenceAttendance(conferenceId, sessionId);
+    } catch {
+      // Cache local já será atualizado na próxima hidratação
+    } finally {
+      setMutationBusSuspended(false);
+    }
+  }
+
+  return {
+    synced: Boolean(payload.synced),
+    count: Number(payload.synced_units || 0),
+    reason: payload.reason,
+    sessionDate: payload.session_date,
+  };
 }
 
 /**
