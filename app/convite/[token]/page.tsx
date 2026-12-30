@@ -18,9 +18,9 @@ import { LoginHeroPanel } from '@/components/auth/LoginHeroPanel';
 import { useMobileKeyboardScroll } from '@/lib/hooks/useMobileKeyboardScroll';
 import { db } from '@/lib/storage';
 import { activateAccount, getInviteByToken } from '@/lib/services/account-management';
-import { validatePasswordStrength } from '@/lib/security/password-policy';
+import { MIN_PASSWORD_LENGTH, validatePasswordStrength } from '@/lib/security/password-policy';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
-import { UserAccount, UserInvite } from '@/lib/types';
+import { UnitAccessScope, UserAccount, UserInvite } from '@/lib/types';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -95,6 +95,12 @@ export default function AtivacaoContaPage() {
               accessArea: 'estaca' | 'unidade';
               unitName: string | null;
               status: 'pending' | 'active' | 'inactive';
+              unitAccessScope?: UnitAccessScope | null;
+              highCouncilDetails?: {
+                responsibleUnitName?: string;
+                assignmentType: 'unidade' | 'quorum_elderes';
+                responsibilities: string[];
+              } | null;
             };
           };
           if (!active) return;
@@ -140,6 +146,29 @@ export default function AtivacaoContaPage() {
                 callingTitle: data.account.callingTitle,
                 stakeId: '',
                 status: data.account.status,
+                ...(data.account.unitAccessScope
+                  ? {
+                      permissions: {
+                        accessMode: 'restrito' as const,
+                        modules: { conselho: {}, gestao: {} },
+                        unitFullAccess: data.account.unitAccessScope === 'full',
+                        unitAccessScope: data.account.unitAccessScope,
+                      },
+                    }
+                  : {}),
+                ...(data.account.highCouncilDetails
+                  ? {
+                      highCouncilDetails: {
+                        responsibleUnitId: '',
+                        responsibleUnitName: data.account.highCouncilDetails.responsibleUnitName || '',
+                        assignmentType: data.account.highCouncilDetails.assignmentType,
+                        responsibleCounselorTitle: '',
+                        responsibleCounselorName: '',
+                        responsibilities: data.account.highCouncilDetails.responsibilities || [],
+                        isAuditor: false,
+                      },
+                    }
+                  : {}),
                 createdAt: data.invite.createdAt,
                 updatedAt: data.invite.createdAt,
               },
@@ -303,9 +332,17 @@ export default function AtivacaoContaPage() {
         ? 'success'
         : 'form';
 
-  const trimmedPasswordLength = password.trim().length;
+  const trimmedPassword = password.trim();
+  const trimmedPasswordLength = trimmedPassword.length;
+  const hasMinLength = trimmedPasswordLength >= MIN_PASSWORD_LENGTH;
+  const passwordCharClasses =
+    (/[a-z]/.test(trimmedPassword) ? 1 : 0) +
+    (/[A-Z]/.test(trimmedPassword) ? 1 : 0) +
+    (/[0-9]/.test(trimmedPassword) ? 1 : 0) +
+    (/[^a-zA-Z0-9]/.test(trimmedPassword) ? 1 : 0);
+  const hasEnoughClasses = passwordCharClasses >= 3;
   const passwordsMatch =
-    trimmedPasswordLength > 0 && password.trim() === confirmPassword.trim();
+    trimmedPasswordLength > 0 && trimmedPassword === confirmPassword.trim();
 
   return (
     <main
@@ -349,10 +386,21 @@ export default function AtivacaoContaPage() {
 
                 {isNotFoundError && (
                   <div className="rounded-xl border border-info-border/70 bg-info-container/45 p-3.5 text-left text-xs text-on-surface-variant leading-relaxed">
-                    <strong className="text-on-info-container block mb-1">
-                      Nota sobre acesso local
-                    </strong>
-                    Como o aplicativo ainda opera com armazenamento local, links gerados em outro navegador ou dispositivo não ficam visíveis aqui. Caso precise de um novo convite ou apoio para entrar, contate um líder da Presidência da Estaca.
+                    {isSupabaseBackendEnabled() ? (
+                      <>
+                        <strong className="text-on-info-container block mb-1">
+                          Verifique o link recebido
+                        </strong>
+                        Verifique se o endereço do convite foi copiado por completo (sem cortes no final). Se necessário, solicite um novo convite a um líder da Presidência da Estaca.
+                      </>
+                    ) : (
+                      <>
+                        <strong className="text-on-info-container block mb-1">
+                          Nota sobre acesso local
+                        </strong>
+                        Como o aplicativo ainda opera com armazenamento local, links gerados em outro navegador ou dispositivo não ficam visíveis aqui. Caso precise de um novo convite ou apoio para entrar, contate um líder da Presidência da Estaca.
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -479,14 +527,32 @@ export default function AtivacaoContaPage() {
                         )}
 
                       {inviteData.account.highCouncilDetails && (
-                        <div className="sm:col-span-2 pt-2 border-t border-outline-variant/25">
-                          <span className="text-on-surface-variant block font-medium">
-                            Responsabilidades
-                          </span>
-                          <strong className="text-on-surface">
-                            {inviteData.account.highCouncilDetails.responsibilities.join(', ')}
-                          </strong>
-                        </div>
+                        <>
+                          {inviteData.account.highCouncilDetails.responsibleUnitName && (
+                            <div className="sm:col-span-2 pt-2 border-t border-outline-variant/25">
+                              <span className="text-on-surface-variant block font-medium">
+                                Unidade responsável
+                              </span>
+                              <strong className="text-on-surface">
+                                {inviteData.account.highCouncilDetails.responsibleUnitName}
+                                {' — '}
+                                {inviteData.account.highCouncilDetails.assignmentType === 'quorum_elderes'
+                                  ? 'Quórum de Élderes'
+                                  : 'Unidade (Ala/Ramo)'}
+                              </strong>
+                            </div>
+                          )}
+                          {inviteData.account.highCouncilDetails.responsibilities.length > 0 && (
+                            <div className="sm:col-span-2 pt-2 border-t border-outline-variant/25">
+                              <span className="text-on-surface-variant block font-medium">
+                                Responsabilidades
+                              </span>
+                              <strong className="text-on-surface">
+                                {inviteData.account.highCouncilDetails.responsibilities.join(', ')}
+                              </strong>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -550,7 +616,7 @@ export default function AtivacaoContaPage() {
                       enterKeyHint="next"
                       required
                       aria-invalid={invalidField === 'password' || undefined}
-                      placeholder="Mínimo 6 caracteres"
+                      placeholder={`Mínimo ${MIN_PASSWORD_LENGTH} caracteres`}
                       value={password}
                       onFocus={handleFieldFocus}
                       onBlur={handleFieldBlur}
@@ -630,14 +696,25 @@ export default function AtivacaoContaPage() {
                     <ul className="space-y-1">
                       <li
                         className={`flex items-center gap-2 ${
-                          trimmedPasswordLength >= 6 ? 'text-on-success-container font-semibold' : ''
+                          hasMinLength ? 'text-on-success-container font-semibold' : ''
                         }`}
                       >
                         <MaterialSymbol
-                          name={trimmedPasswordLength >= 6 ? 'check_circle' : 'radio_button_unchecked'}
+                          name={hasMinLength ? 'check_circle' : 'radio_button_unchecked'}
                           size={15}
                         />
-                        <span>No mínimo 6 caracteres</span>
+                        <span>No mínimo {MIN_PASSWORD_LENGTH} caracteres</span>
+                      </li>
+                      <li
+                        className={`flex items-center gap-2 ${
+                          hasEnoughClasses ? 'text-on-success-container font-semibold' : ''
+                        }`}
+                      >
+                        <MaterialSymbol
+                          name={hasEnoughClasses ? 'check_circle' : 'radio_button_unchecked'}
+                          size={15}
+                        />
+                        <span>Combinar pelo menos 3 tipos: maiúsculas, minúsculas, números ou símbolos</span>
                       </li>
                       <li
                         className={`flex items-center gap-2 ${

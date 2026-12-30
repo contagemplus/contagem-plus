@@ -52,7 +52,9 @@ export function computeKeyboardMetrics(snapshot: ViewportSnapshot): KeyboardMetr
   if (visualInset >= KEYBOARD_OPEN_THRESHOLD) {
     return {
       keyboardInset: visualInset,
-      scrollPaddingInset: visualInset,
+      // No modo interactive-widget=resizes-visual, o navegador já permite rolar
+      // até o final real do documento acima do teclado sem padding artificial.
+      scrollPaddingInset: 0,
       isKeyboardOpen: true,
     };
   }
@@ -185,14 +187,17 @@ export function useMobileKeyboardScroll() {
       }
 
       const vv = window.visualViewport;
+      const visibleTop = vv ? vv.offsetTop : 0;
       const visibleHeight = vv ? vv.height : window.innerHeight;
-      const viewportTop = vv ? vv.offsetTop : 0;
+      const visibleBottom = visibleTop + visibleHeight;
       const rect = el.getBoundingClientRect();
-      const desiredTop = viewportTop + Math.max(56, Math.round(visibleHeight * 0.25));
-      const deltaY = rect.top - desiredTop;
 
-      if (Math.abs(deltaY) > 12) {
-        window.scrollBy({ top: deltaY, behavior: getPreferredScrollBehavior() });
+      if (rect.bottom > visibleBottom - 24 || rect.top < visibleTop + 48) {
+        el.scrollIntoView({
+          behavior: getPreferredScrollBehavior(),
+          block: 'center',
+          inline: 'nearest',
+        });
       }
     },
     [readCurrentMetrics]

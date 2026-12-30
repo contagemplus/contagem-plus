@@ -88,6 +88,12 @@ export interface AuthHandlerDeps extends AuthGuardDeps {
       accessArea: 'estaca' | 'unidade';
       unitName: string | null;
       status: 'pending' | 'active' | 'inactive';
+      unitAccessScope?: 'full' | 'missionary_coordination' | null;
+      highCouncilDetails?: {
+        responsibleUnitName?: string;
+        assignmentType: 'unidade' | 'quorum_elderes';
+        responsibilities: string[];
+      } | null;
     };
   } | null>;
   acceptInvite?: (params: {
@@ -727,20 +733,66 @@ export async function handleInspectInvite(
 
       const { data: profile } = await admin
         .from('user_profiles')
-        .select('id, member_id, unit_id, username, calling_title, role, status, is_system_admin')
+        .select('id, stake_id, member_id, unit_id, username, calling_title, role, unit_access_scope, status, is_system_admin')
         .eq('id', invite.profile_id)
         .maybeSingle();
 
       if (!profile || profile.is_system_admin === true) return null;
 
-      const [memberRes, unitRes] = await Promise.all([
+      const isHighCouncilor =
+        profile.role === 'estaca' &&
+        profile.calling_title === 'Sumo Conselheiro' &&
+        Boolean(profile.member_id);
+
+      const [memberRes, unitRes, sumoRes] = await Promise.all([
         profile.member_id
           ? admin.from('members').select('full_name').eq('id', profile.member_id).maybeSingle()
           : Promise.resolve({ data: null }),
         profile.unit_id
           ? admin.from('units').select('name').eq('id', profile.unit_id).maybeSingle()
           : Promise.resolve({ data: null }),
+        isHighCouncilor
+          ? admin
+              .from('stake_sumo_profiles')
+              .select('unit_id, quorum_type, responsibilities')
+              .eq('stake_id', profile.stake_id)
+              .eq('member_id', profile.member_id)
+              .order('updated_at', { ascending: false })
+              .limit(1)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
       ]);
+
+      let responsibleUnitName: string | undefined;
+      if (sumoRes.data?.unit_id) {
+        const { data: respUnit } = await admin
+          .from('units')
+          .select('name')
+          .eq('id', sumoRes.data.unit_id)
+          .maybeSingle();
+        if (respUnit?.name) {
+          responsibleUnitName = String(respUnit.name);
+        }
+      }
+
+      const highCouncilDetails = sumoRes.data
+        ? {
+            responsibleUnitName,
+            assignmentType:
+              sumoRes.data.quorum_type === 'quorum_elderes'
+                ? ('quorum_elderes' as const)
+                : ('unidade' as const),
+            responsibilities: Array.isArray(sumoRes.data.responsibilities)
+              ? sumoRes.data.responsibilities.filter((r): r is string => typeof r === 'string')
+              : [],
+          }
+        : null;
+
+      const unitAccessScope =
+        profile.role === 'unidade' &&
+        (profile.unit_access_scope === 'full' || profile.unit_access_scope === 'missionary_coordination')
+          ? (profile.unit_access_scope as 'full' | 'missionary_coordination')
+          : null;
 
       const rawStatus = invite.status as 'Pendente' | 'Utilizado' | 'Expirado' | 'Cancelado';
       const isExpired =
@@ -761,6 +813,8 @@ export async function handleInspectInvite(
           accessArea: profile.role === 'estaca' ? 'estaca' as const : 'unidade' as const,
           unitName: unitRes.data?.name ? String(unitRes.data.name) : null,
           status: profile.status as 'pending' | 'active' | 'inactive',
+          unitAccessScope,
+          highCouncilDetails,
         },
       };
     });
