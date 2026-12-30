@@ -1,5 +1,9 @@
 import type { Member, StakeSumoProfile, Unit, UnitCalling, UnitProfile, UserAccount } from '../types';
-import { ensureMembrosDoSumoGroup, resolveUnitSumoAssignmentsFromData } from '../services/callings';
+import {
+  ensureStandardLeadershipGroups,
+  resolveUnitSumoAssignmentsFromData,
+  syncCallingToLeadership,
+} from '../services/callings';
 import { formatBrazilianPersonName } from '../utils/name-formatting';
 import { isFakeOrPlaceholderPhone, normalizarTelefoneBrasil } from '../utils/phone';
 
@@ -18,7 +22,7 @@ export function hydrateUnitProfileLeadership(
 ): UnitProfile {
   if (!profile.leadership) return profile;
 
-  profile.leadership = ensureMembrosDoSumoGroup(profile.leadership, unitId);
+  profile.leadership = ensureStandardLeadershipGroups(profile.leadership, unitId);
 
   const unit = context.units?.find((u) => u.id === unitId);
   if (unit?.stakeId) {
@@ -135,6 +139,26 @@ export function hydrateUnitProfileLeadership(
   }
 
   const unitCallings = context.unitCallings?.filter((c) => c.unitId === unitId) || [];
+
+  // Reaplica os chamados locais (exceto Membros do Sumo, já resolvidos acima) sobre a liderança
+  // do perfil para garantir sincronização mesmo após reload do Supabase (`unit_profiles` sem coluna `leadership`).
+  // Ordenação crítica: chamados em aberto rodam primeiro e preenchidos por último, evitando que
+  // um template/duplicata aberta sobrescreva um chamado efetivamente preenchido.
+  const nonSumoCallings = unitCallings.filter((c) => {
+    const org = (c.organization || '').trim().toLowerCase();
+    return (
+      org !== 'membros do sumo' &&
+      org !== 'membros do sumo conselho' &&
+      org !== 'sumo conselho'
+    );
+  });
+  const orderedCallings = [
+    ...nonSumoCallings.filter((c) => !c.memberName?.trim()),
+    ...nonSumoCallings.filter((c) => Boolean(c.memberName?.trim())),
+  ];
+  for (const calling of orderedCallings) {
+    syncCallingToLeadership(calling, profile.leadership, context.members);
+  }
 
   profile.leadership.forEach((group) => {
     if (!group.positions) return;

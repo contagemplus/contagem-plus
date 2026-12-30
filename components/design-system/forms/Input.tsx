@@ -49,9 +49,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         )}
         <div className="relative w-full">
           {iconLeft && (
-            <div className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant flex items-center justify-center pointer-events-none">
+            <div className="absolute left-3 inset-y-0 text-on-surface-variant flex items-center justify-center leading-none pointer-events-none">
               {typeof iconLeft === 'string' ? (
-                <MaterialSymbol name={iconLeft} size={20} />
+                <MaterialSymbol name={iconLeft} size={20} className="leading-none" />
               ) : (
                 iconLeft
               )}
@@ -79,11 +79,11 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           />
           {iconRight && (
             <div className={cn(
-              "absolute right-2 top-0 bottom-0 flex items-center justify-center text-on-surface-variant z-10",
+              "absolute right-1.5 inset-y-0 flex items-center justify-center leading-none text-on-surface-variant z-10",
               typeof iconRight === 'string' ? "pointer-events-none" : "pointer-events-auto"
             )}>
               {typeof iconRight === 'string' ? (
-                <MaterialSymbol name={iconRight} size={20} />
+                <MaterialSymbol name={iconRight} size={20} className="leading-none" />
               ) : (
                 iconRight
               )}

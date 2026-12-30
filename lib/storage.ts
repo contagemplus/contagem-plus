@@ -20,7 +20,8 @@ import {
   seedDefaultCallingsForUnit, 
   mergeMissingOfficialUnitCallings,
   isSynthesizedUnitCallingTemplateId,
-  ensureMembrosDoSumoGroup, 
+  ensureMembrosDoSumoGroup,
+  ensureStandardLeadershipGroups,
   syncCallingToLeadership, 
   syncLeadershipToCallings,
   SyncLeadershipToCallingsOptions,
@@ -1174,9 +1175,25 @@ class LocalStorageDB {
     const profile = this.getUnitProfile(calling.unitId);
     if (!profile || !profile.leadership) return;
 
-    profile.leadership = ensureMembrosDoSumoGroup(profile.leadership, calling.unitId);
+    profile.leadership = ensureStandardLeadershipGroups(profile.leadership, calling.unitId);
     const members = this.getMembers(calling.unitId);
-    const modified = syncCallingToLeadership(calling, profile.leadership, members);
+    let modified = syncCallingToLeadership(calling, profile.leadership, members);
+
+    // Se o chamado ficou vago, reaplica os demais chamados preenchidos da unidade
+    // para evitar limpar uma posição que ainda está ocupada por outro registro (ex.: duplicata).
+    if (modified && !calling.memberName?.trim()) {
+      const otherFilled = (this.data.unitCallings || []).filter(
+        (c) =>
+          c.unitId === calling.unitId &&
+          c.id !== calling.id &&
+          Boolean(c.memberName?.trim())
+      );
+      for (const other of otherFilled) {
+        if (syncCallingToLeadership(other, profile.leadership, members)) {
+          modified = true;
+        }
+      }
+    }
 
     if (modified) {
       const d = this.data;

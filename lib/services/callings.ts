@@ -943,6 +943,80 @@ export function ensureMembrosDoSumoGroup(leadership: LeadershipGroup[], unitId?:
   return list;
 }
 
+/**
+ * Garante o esqueleto canônico de liderança da unidade quando o perfil ainda não
+ * possui nenhum grupo local (ex.: perfil recém-criado ou hidratado do Supabase
+ * com `leadership: []`). Preserva intactos perfis que já definem grupos próprios.
+ */
+export function ensureStandardLeadershipGroups(
+  leadership: LeadershipGroup[],
+  unitId?: string
+): LeadershipGroup[] {
+  const list = ensureMembrosDoSumoGroup(leadership, unitId);
+  const uid = unitId || 'default';
+
+  const hasNonSumoGroup = list.some((g) => {
+    const n = (g.groupName || '').trim().toLowerCase();
+    return (
+      n !== 'membros do sumo' &&
+      n !== 'membros do sumo conselho' &&
+      n !== 'sumo conselho'
+    );
+  });
+
+  if (!hasNonSumoGroup) {
+    list.push(
+      {
+        id: `lg_${uid}_bispado`,
+        groupName: 'Bispado',
+        positions: [
+          { id: `pos_${uid}_bispo`, title: 'Bispo', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_cons_1`, title: 'Primeiro Conselheiro', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_cons_2`, title: 'Segundo Conselheiro', name: '', phone: '', isOpen: true },
+        ],
+      },
+      {
+        id: `lg_${uid}_secretarios`,
+        groupName: 'Secretários',
+        positions: [],
+      },
+      {
+        id: `lg_${uid}_quorum_elderes`,
+        groupName: 'Quórum de Élderes',
+        positions: [
+          { id: `pos_${uid}_qe_pres`, title: 'Presidente', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_qe_cons_1`, title: 'Primeiro Conselheiro', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_qe_cons_2`, title: 'Segundo Conselheiro', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_qe_sec`, title: 'Secretário', name: '', phone: '', isOpen: true },
+        ],
+      },
+      {
+        id: `lg_${uid}_conselho_da_ala`,
+        groupName: 'Conselho da Ala',
+        positions: [
+          { id: `pos_${uid}_ca_ss`, title: 'Presidente da Sociedade de Socorro', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_ca_mocas`, title: 'Presidente das Moças', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_ca_primaria`, title: 'Presidente da Primária', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_ca_ed`, title: 'Presidente da Escola Dominical', name: '', phone: '', isOpen: true },
+          { id: `pos_${uid}_ca_missao`, title: 'Líder da Missão da Ala', name: '', phone: '', isOpen: true },
+        ],
+      }
+    );
+  }
+
+  return list;
+}
+
+function normalizeSecretaryPositionTitle(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+(da ala|do ramo|do grupo)$/g, '')
+    .replace(/\s+/g, ' ');
+}
+
 export interface ResolvedUnitSumoSlot {
   memberId?: string;
   memberName: string;
@@ -1085,6 +1159,8 @@ export function syncCallingToLeadership(
 ): boolean {
   const org = calling.organization.trim().toLowerCase();
   const title = calling.title.trim().toLowerCase();
+  const subtopic = (calling.subtopic || '').trim().toLowerCase();
+  const isAssigned = Boolean(calling.memberName?.trim());
 
   let targetGroupName: string | null = null;
   let targetTitle = calling.title;
@@ -1098,7 +1174,10 @@ export function syncCallingToLeadership(
     org.includes('presidência do ramo') ||
     org.includes('presidencia do ramo')
   ) {
-    if (title === 'bispo' || title === 'presidente do ramo') {
+    if (subtopic.includes('secret') || title.includes('secretário') || title.includes('secretario')) {
+      targetGroupName = 'Secretários';
+      targetTitle = calling.title;
+    } else if (title === 'bispo' || title === 'presidente do ramo' || title === 'presidente') {
       targetGroupName = 'Bispado';
       targetTitle = 'Bispo';
     } else if (title.includes('primeiro conselheiro')) {
@@ -1107,34 +1186,52 @@ export function syncCallingToLeadership(
     } else if (title.includes('segundo conselheiro')) {
       targetGroupName = 'Bispado';
       targetTitle = 'Segundo Conselheiro';
-    } else if (title.includes('secretário') || title.includes('secretario')) {
-      targetGroupName = 'Secretários';
-      targetTitle = calling.title;
     }
   } else if (org === 'secretaria' || org === 'secretários' || org === 'secretarios' || org === 'secretarias') {
     targetGroupName = 'Secretários';
     targetTitle = calling.title;
   } else if (org === 'quórum de élderes' || org === 'quorum de elderes') {
+    if (
+      subtopic.includes('professor') ||
+      subtopic.includes('atividade') ||
+      subtopic.includes('serviço') ||
+      subtopic.includes('servico') ||
+      subtopic.includes('ministra')
+    ) {
+      return false;
+    }
     targetGroupName = 'Quórum de Élderes';
     if (title.includes('primeiro conselheiro')) targetTitle = 'Primeiro Conselheiro';
     else if (title.includes('segundo conselheiro')) targetTitle = 'Segundo Conselheiro';
-    else if ((title.includes('secretário') || title.includes('secretario')) && !title.includes('assistente')) targetTitle = 'Secretário';
-    else if (title === 'presidente' || title.includes('presidente do quórum') || title.includes('presidente do quorum')) targetTitle = 'Presidente';
-    else return false;
-  } else if (org === 'sociedade de socorro' && title.includes('presidente')) {
+    else if (
+      (title.includes('secretário') || title.includes('secretario')) &&
+      !title.includes('assistente') &&
+      !title.includes('ministra')
+    ) {
+      targetTitle = 'Secretário';
+    } else if (
+      title === 'presidente' ||
+      title.includes('presidente do quórum') ||
+      title.includes('presidente do quorum')
+    ) {
+      targetTitle = 'Presidente';
+    } else {
+      return false;
+    }
+  } else if (org === 'sociedade de socorro' && title.includes('presidente') && !subtopic) {
     targetGroupName = 'Conselho da Ala';
     targetTitle = 'Presidente da Sociedade de Socorro';
   } else if (
     (org === 'moças' || org === 'mocas') &&
     title.includes('presidente') &&
-    (!calling.subtopic || calling.subtopic.toLowerCase().includes('presidência das moças') || calling.subtopic.toLowerCase().includes('presidencia das mocas'))
+    (!subtopic || subtopic.includes('presidência das moças') || subtopic.includes('presidencia das mocas'))
   ) {
     targetGroupName = 'Conselho da Ala';
     targetTitle = 'Presidente das Moças';
-  } else if ((org === 'primária' || org === 'primaria') && title.includes('presidente')) {
+  } else if ((org === 'primária' || org === 'primaria') && title.includes('presidente') && !subtopic) {
     targetGroupName = 'Conselho da Ala';
     targetTitle = 'Presidente da Primária';
-  } else if (org === 'escola dominical' && title.includes('presidente')) {
+  } else if (org === 'escola dominical' && title.includes('presidente') && !subtopic) {
     targetGroupName = 'Conselho da Ala';
     targetTitle = 'Presidente da Escola Dominical';
   } else if (
@@ -1148,10 +1245,23 @@ export function syncCallingToLeadership(
 
   if (!targetGroupName) return false;
 
-  let group = leadership.find(g => 
-    g.groupName.toLowerCase() === targetGroupName!.toLowerCase() ||
-    (targetGroupName === 'Secretários' && (g.groupName === 'Secretarias' || g.groupName === 'Secretaria'))
-  );
+  let group = leadership.find((g) => {
+    const gn = g.groupName.trim().toLowerCase();
+    if (gn === targetGroupName!.toLowerCase()) return true;
+    if (targetGroupName === 'Bispado') {
+      return gn === 'presidência do ramo' || gn === 'presidencia do ramo';
+    }
+    if (targetGroupName === 'Secretários') {
+      return gn === 'secretarias' || gn === 'secretaria' || gn === 'secretarios';
+    }
+    if (targetGroupName === 'Quórum de Élderes') {
+      return gn === 'quorum de elderes';
+    }
+    if (targetGroupName === 'Conselho da Ala') {
+      return gn === 'conselho do ramo' || gn === 'conselho do grupo' || gn === 'obra missionária';
+    }
+    return false;
+  });
 
   if (!group && targetGroupName === 'Membros do Sumo') {
     leadership.unshift({
@@ -1163,19 +1273,58 @@ export function syncCallingToLeadership(
       ]
     });
     group = leadership[0];
+  } else if (!group && isAssigned) {
+    const newGroupId = `lg_${calling.unitId}_${targetGroupName
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, '_')}`;
+    group = {
+      id: newGroupId,
+      groupName: targetGroupName,
+      positions: [],
+    };
+    leadership.push(group);
   }
 
   if (!group) return false;
 
-  let pos = group.positions.find(p => p.title.toLowerCase() === targetTitle.toLowerCase());
-  if (!pos && targetGroupName === 'Secretários' && calling.memberName?.trim()) {
-    pos = { id: `pos_sec_${Date.now()}`, title: targetTitle, name: '', phone: '', isOpen: false };
+  let pos =
+    targetGroupName === 'Secretários'
+      ? group.positions.find(
+          (p) =>
+            normalizeSecretaryPositionTitle(p.title) ===
+            normalizeSecretaryPositionTitle(targetTitle)
+        )
+      : group.positions.find((p) => p.title.toLowerCase() === targetTitle.toLowerCase());
+
+  if (!pos && targetGroupName === 'Secretários' && isAssigned) {
+    pos = {
+      id: `pos_sec_${calling.id}`,
+      title: targetTitle,
+      name: '',
+      phone: '',
+      isOpen: false,
+    };
+    group.positions.push(pos);
+  } else if (!pos && isAssigned) {
+    const slug = targetTitle
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_');
+    pos = {
+      id: `pos_${calling.unitId}_${slug}`,
+      title: targetTitle,
+      name: '',
+      phone: '',
+      isOpen: false,
+    };
     group.positions.push(pos);
   }
 
   if (!pos) return false;
 
-  const isAssigned = Boolean(calling.memberName?.trim());
   const nextName = isAssigned ? calling.memberName!.trim() : '';
   const nextMemberId = isAssigned ? calling.memberId : undefined;
   const prevName = pos.isOpen ? '' : (pos.name?.trim() || '');
@@ -1237,6 +1386,7 @@ export function syncLeadershipToCallings(
   const now = new Date().toISOString();
   const preserveCallingAssignments = Boolean(options?.preserveCallingAssignments);
   const allowClearMemberPhone = Boolean(options?.allowClearMemberPhone);
+  const assignedCallingIds = new Set<string>();
 
   for (const group of leadership) {
     const groupNameNorm = group.groupName.trim().toLowerCase();
@@ -1348,6 +1498,7 @@ export function syncLeadershipToCallings(
             matchedCalling.updatedAt = now;
           }
         } else if (isAssigned) {
+          assignedCallingIds.add(matchedCalling.id);
           matchedCalling.memberName = pos.name!.trim();
           matchedCalling.memberId = effectiveMemberId;
           matchedCalling.designation = pos.designation?.trim() || undefined;
@@ -1355,7 +1506,7 @@ export function syncLeadershipToCallings(
             matchedCalling.dateAssigned = formatLocalDate(new Date());
           }
           matchedCalling.updatedAt = now;
-        } else {
+        } else if (!assignedCallingIds.has(matchedCalling.id)) {
           matchedCalling.memberName = undefined;
           matchedCalling.memberId = undefined;
           matchedCalling.dateAssigned = undefined;

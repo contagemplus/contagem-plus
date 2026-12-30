@@ -377,10 +377,10 @@ export default function MordomiasEDesignacoesPage() {
                   <button
                     type="button"
                     onClick={() => setSearchTerm('')}
-                    className="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                    className="w-9 h-9 inline-flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors leading-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     aria-label="Limpar busca"
                   >
-                    <MaterialSymbol name="close" size={18} />
+                    <MaterialSymbol name="close" size={18} className="leading-none" />
                   </button>
                 ) : undefined
               }
