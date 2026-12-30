@@ -43,6 +43,7 @@ export interface AuthHandlerDeps extends AuthGuardDeps {
     error?: string;
   }>;
   signOutGlobal?: () => Promise<void>;
+  checkMfaRequirement?: () => Promise<{ mfaRequired: boolean; factorId: string | null }>;
   lookupEmailByUsername?: (username: string) => Promise<string | null>;
   loadProfileByUserId?: (userId: string) => Promise<{
     id: string;
@@ -297,6 +298,37 @@ export async function handleAuthLogin(
         { error: 'Esta conta está desativada ou pendente de ativação.' },
         { status: 403, headers: NO_STORE_HEADERS }
       );
+    }
+
+    if (deps?.checkMfaRequirement || !deps?.signInWithPassword) {
+      const checkMfa =
+        deps?.checkMfaRequirement ??
+        (async () => {
+          const supabase = await createSupabaseServerClient();
+          const [{ data: aal }, { data: factors }] = await Promise.all([
+            supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+            supabase.auth.mfa.listFactors(),
+          ]);
+          const verifiedTotp = factors?.totp?.find((f) => f.status === 'verified');
+          if (aal?.nextLevel === 'aal2' && aal?.currentLevel !== 'aal2' && verifiedTotp?.id) {
+            return { mfaRequired: true, factorId: verifiedTotp.id };
+          }
+          return { mfaRequired: false, factorId: null };
+        });
+
+      const mfaState = await checkMfa().catch(() => ({ mfaRequired: false, factorId: null }));
+      if (mfaState.mfaRequired && mfaState.factorId) {
+        return NextResponse.json(
+          {
+            ok: true,
+            backend: 'supabase',
+            rememberMe,
+            mfaRequired: true,
+            factorId: mfaState.factorId,
+          },
+          { headers: NO_STORE_HEADERS }
+        );
+      }
     }
 
     return NextResponse.json(
