@@ -627,9 +627,9 @@ export default function EditarUsuarioPage() {
       }
 
       const counselorName =
-        selectedCounselorTitle === "Primeiro Conselheiro da Estaca"
+        selectedCounselorTitle === counselors.firstCounselor.title
           ? counselors.firstCounselor.name
-          : selectedCounselorTitle === "Segundo Conselheiro da Estaca"
+          : selectedCounselorTitle === counselors.secondCounselor.title
           ? counselors.secondCounselor.name
           : "";
 
@@ -684,6 +684,8 @@ export default function EditarUsuarioPage() {
             accessArea: editAccessArea,
             unitId: editAccessArea === "unidade" ? editUnitId : undefined,
             unitAccessScope: editAccessArea === "unidade" ? editUnitAccessScope : undefined,
+            phone: phone.trim(),
+            supportDate: supportDate.trim(),
             callingTitle: normalizedCallingTitle,
             highCouncilDetails: payload.updatedHc,
           }),
@@ -781,11 +783,24 @@ export default function EditarUsuarioPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "reactivate" }),
         });
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          status?: "pending" | "active";
+        };
         if (!res.ok) {
           toast.error(data.error || "Não foi possível reativar a conta no servidor.");
           return;
         }
+        const serverStatus: "pending" | "active" =
+          data.status === "active" ? "active" : "pending";
+        db.saveUserAccount({
+          ...accountToReactivate,
+          status: serverStatus,
+          updatedAt: new Date().toISOString(),
+        });
+        toast.success(`Acesso de ${accountToReactivate.memberName} reativado com sucesso!`);
+        loadData();
+        return;
       }
 
       const success = reactivateUserAccount(accountToReactivate.id);

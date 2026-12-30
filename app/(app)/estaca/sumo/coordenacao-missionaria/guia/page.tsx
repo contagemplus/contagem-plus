@@ -325,21 +325,21 @@ export default function GuiaCoordenacaoMissionariaPage() {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Buscar por palavra-chave (ex.: meta, calendário, bispo)..."
-            className="w-full pl-9 pr-8 text-xs sm:text-sm"
+            className="w-full text-xs sm:text-sm"
+            iconLeft={<MaterialSymbol name="search" size={18} className="leading-none" />}
+            iconRight={
+              searchTerm ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors leading-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  aria-label="Limpar busca"
+                >
+                  <MaterialSymbol name="close" size={16} className="leading-none" />
+                </button>
+              ) : undefined
+            }
           />
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none">
-            <MaterialSymbol name="search" size={18} />
-          </span>
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-on-surface-variant hover:text-on-surface rounded-full transition cursor-pointer"
-              aria-label="Limpar busca"
-            >
-              <MaterialSymbol name="close" size={16} />
-            </button>
-          )}
         </div>
 
         <div className="flex items-center gap-2 justify-end shrink-0">

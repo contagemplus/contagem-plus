@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import { db } from '../../storage';
 import { UnitCalling, UnitProfile, Member, Unit } from '../../types';
 import { 
-  ensureMembrosDoSumoGroup, 
+  ensureMembrosDoSumoGroup,
+  ensureStandardLeadershipGroups,
   syncCallingToLeadership, 
   syncLeadershipToCallings,
   OFFICIAL_CALLING_TEMPLATES
 } from '../callings';
+import { hydrateUnitProfileLeadership } from '../../storage/profile-sync';
+import { getStakeUnitProfileOverview } from '../stake-home';
+import { CONTAGEM_STAKE_ID } from '../stakes';
 import { getLeadershipGroupName, getLeadershipPositionTitle, shouldDisplayLeadershipPosition } from '../../utils/unit-labels';
 
 describe('Perfil da Unidade - Membros do Sumo, Sincronização Bidirecional e Subtítulos', () => {
@@ -283,5 +287,170 @@ describe('Perfil da Unidade - Membros do Sumo, Sincronização Bidirecional e Su
     assert.equal(shouldDisplayLeadershipPosition('Conselho da Ala', { title: 'Presidente da Escola Dominical', isOpen: true }), false);
 
     assert.equal(shouldDisplayLeadershipPosition('Conselho da Ala', { title: 'Presidente da Sociedade de Socorro', name: 'Ana Presidente', isOpen: false }), true);
+  });
+
+  // 7. Hidratação Supabase (leadership: []) a partir de unitCallings
+  it('7. deve hidratar Perfil da Unidade a partir de unitCallings mesmo com leadership vazio (reload Supabase)', () => {
+    const unitId = 'unit_test_supabase_hydration';
+    const members: Member[] = [
+      { id: 'syn_m1', unitId, fullName: 'Bruno Sintético Um', phone: '31990001001', gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m2', unitId, fullName: 'Diego Sintético Dois', phone: '31990001002', gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m3', unitId, fullName: 'Eduarda Sintética Três', phone: '31990001003', gender: 'F', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m4', unitId, fullName: 'Fábio Sintético Quatro', phone: '31990001004', gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m5', unitId, fullName: 'Gabriel Sintético Cinco', phone: '31990001005', gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m6', unitId, fullName: 'Helena Sintética Seis', phone: '31990001006', gender: 'F', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m7', unitId, fullName: 'Igor Sintético Sete', phone: '31990001007', gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m8', unitId, fullName: 'Júlia Sintética Oito', phone: '31990001008', gender: 'F', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m9', unitId, fullName: 'Lucas Sintético Nove', phone: '31990001009', gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m10', unitId, fullName: 'Mariana Sintética Dez', phone: '31990001010', gender: 'F', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m11', unitId, fullName: 'Natan Sintético Onze', phone: '31990001011', gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+      { id: 'syn_m12', unitId, fullName: 'Otávio Sintético Doze', phone: '31990001012', gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '' },
+    ];
+
+    const unitCallings: UnitCalling[] = [
+      // Bispado
+      { id: 'c_b', unitId, organization: 'Bispado e Secretários', title: 'Bispo', memberId: 'syn_m1', memberName: 'Bruno Sintético Um', createdAt: '', updatedAt: '' },
+      { id: 'c_c1', unitId, organization: 'Bispado e Secretários', title: 'Primeiro Conselheiro no Bispado', memberId: 'syn_m2', memberName: 'Diego Sintético Dois', createdAt: '', updatedAt: '' },
+      // Segundo conselheiro em aberto -> deve continuar aparecendo como aberto
+      { id: 'c_c2_open', unitId, organization: 'Bispado e Secretários', title: 'Segundo Conselheiro no Bispado', createdAt: '', updatedAt: '' },
+      // Secretários: duplicata preenchida + aberta para validar ordenação (preenchida prevalece)
+      { id: 'c_sec_exec_filled', unitId, organization: 'Bispado e Secretários', subtopic: 'Secretários', title: 'Secretário Executivo da Ala', isCustom: true, memberId: 'syn_m4', memberName: 'Fábio Sintético Quatro', createdAt: '', updatedAt: '' },
+      { id: 'c_sec_exec_open', unitId, organization: 'Bispado e Secretários', subtopic: 'Secretários', title: 'Secretário Executivo da Ala', createdAt: '', updatedAt: '' },
+      { id: 'c_sec_asst', unitId, organization: 'Bispado e Secretários', subtopic: 'Secretários', title: 'Secretário Executivo Assistente da Ala', isCustom: true, memberId: 'syn_m5', memberName: 'Gabriel Sintético Cinco', createdAt: '', updatedAt: '' },
+      { id: 'c_sec_fin_open', unitId, organization: 'Bispado e Secretários', subtopic: 'Secretários', title: 'Secretário Adjunto Financeiro da Ala', createdAt: '', updatedAt: '' },
+      // Quórum de Élderes: Secretário de Ministração NÃO pode sobrescrever Secretário do Quórum
+      { id: 'c_qe_pres', unitId, organization: 'Quórum de Élderes', title: 'Presidente do Quórum de Élderes', memberId: 'syn_m7', memberName: 'Igor Sintético Sete', createdAt: '', updatedAt: '' },
+      { id: 'c_qe_sec', unitId, organization: 'Quórum de Élderes', title: 'Secretário do Quórum de Élderes', memberId: 'syn_m9', memberName: 'Lucas Sintético Nove', createdAt: '', updatedAt: '' },
+      { id: 'c_qe_min_sec', unitId, organization: 'Quórum de Élderes', subtopic: 'Ministrar como o Salvador', title: 'Secretário de Ministração do Quórum de Élderes', memberId: 'syn_m12', memberName: 'Otávio Sintético Doze', createdAt: '', updatedAt: '' },
+      // Conselho da Ala: líderes oficiais entram; classes das Moças NÃO entram
+      { id: 'c_ss', unitId, organization: 'Sociedade de Socorro', title: 'Presidente', memberId: 'syn_m3', memberName: 'Eduarda Sintética Três', createdAt: '', updatedAt: '' },
+      { id: 'c_mocas_pres', unitId, organization: 'Moças', subtopic: 'Presidência das Moças', title: 'Presidente', memberId: 'syn_m6', memberName: 'Helena Sintética Seis', createdAt: '', updatedAt: '' },
+      { id: 'c_mocas_classe', unitId, organization: 'Moças', subtopic: 'Guardiãs da Luz', title: 'Presidente', memberId: 'syn_m8', memberName: 'Júlia Sintética Oito', createdAt: '', updatedAt: '' },
+      { id: 'c_missao', unitId, organization: 'Missionários de Ala', title: 'Líder da Missão da Ala', memberId: 'syn_m11', memberName: 'Natan Sintético Onze', createdAt: '', updatedAt: '' },
+      // Chamados que NÃO devem aparecer no Perfil da Unidade
+      { id: 'c_musica', unitId, organization: 'Música', title: 'Organista', memberId: 'syn_m10', memberName: 'Mariana Sintética Dez', createdAt: '', updatedAt: '' },
+      { id: 'c_ed_prof', unitId, organization: 'Escola Dominical', subtopic: 'Doutrina Evangelho Casados', title: 'Professor(a) da Escola Dominical', memberId: 'syn_m10', memberName: 'Mariana Sintética Dez', createdAt: '', updatedAt: '' },
+      { id: 'c_recep', unitId, organization: 'Recepcionista', title: 'Recepcionista da Ala', memberId: 'syn_m10', memberName: 'Mariana Sintética Dez', createdAt: '', updatedAt: '' },
+    ];
+
+    const emptyProfile: UnitProfile = {
+      unitId,
+      unitType: 'ala',
+      location: {},
+      sacramentMeeting: { dayOfWeek: 'Domingo', time: '09:00' },
+      otherMeetings: [],
+      leadership: [],
+      updatedAt: new Date().toISOString(),
+    };
+
+    const hydrated = hydrateUnitProfileLeadership(emptyProfile, unitId, {
+      units: [{ id: unitId, name: 'Ala Sintética Hidratação', stakeId: CONTAGEM_STAKE_ID, active: true }],
+      members,
+      unitCallings,
+    });
+
+    const groups = hydrated.leadership;
+    assert.equal(groups[0].groupName, 'Membros do Sumo');
+
+    const bispado = groups.find(g => g.groupName === 'Bispado');
+    assert.equal(bispado?.positions.find(p => p.title === 'Bispo')?.name, 'Bruno Sintético Um');
+    assert.equal(bispado?.positions.find(p => p.title === 'Bispo')?.phone, '31990001001');
+    assert.equal(bispado?.positions.find(p => p.title === 'Primeiro Conselheiro')?.name, 'Diego Sintético Dois');
+    assert.equal(bispado?.positions.find(p => p.title === 'Segundo Conselheiro')?.isOpen, true);
+
+    const secretarios = groups.find(g => g.groupName === 'Secretários');
+    const secVisible = (secretarios?.positions || []).filter(p => shouldDisplayLeadershipPosition('Secretários', p));
+    assert.equal(secVisible.length, 2, 'Somente os 2 secretários preenchidos devem ficar visíveis');
+    assert.equal(secVisible.find(p => p.title === 'Secretário Executivo da Ala')?.name, 'Fábio Sintético Quatro');
+    assert.equal(secVisible.find(p => p.title === 'Secretário Executivo Assistente da Ala')?.name, 'Gabriel Sintético Cinco');
+
+    const qe = groups.find(g => g.groupName === 'Quórum de Élderes');
+    assert.equal(qe?.positions.find(p => p.title === 'Presidente')?.name, 'Igor Sintético Sete');
+    assert.equal(qe?.positions.find(p => p.title === 'Secretário')?.name, 'Lucas Sintético Nove');
+
+    const conselho = groups.find(g => g.groupName === 'Conselho da Ala');
+    assert.equal(conselho?.positions.find(p => p.title === 'Presidente da Sociedade de Socorro')?.name, 'Eduarda Sintética Três');
+    assert.equal(conselho?.positions.find(p => p.title === 'Presidente das Moças')?.name, 'Helena Sintética Seis');
+    assert.equal(conselho?.positions.find(p => p.title === 'Líder da Missão da Ala')?.name, 'Natan Sintético Onze');
+    assert.equal(conselho?.positions.find(p => p.title === 'Presidente da Primária')?.isOpen, true);
+    assert.equal(conselho?.positions.find(p => p.title === 'Presidente da Escola Dominical')?.isOpen, true);
+
+    // Chamados fora do perfil não devem gerar grupos ou posições extras
+    assert.ok(!groups.some(g => g.groupName === 'Música' || g.groupName === 'Recepcionista'));
+    assert.ok(!groups.flatMap(g => g.positions).some(p => p.name === 'Mariana Sintética Dez'));
+  });
+
+  // 8. Visão da Estaca (getStakeUnitProfileOverview) e Ramo com leadership vazio no banco
+  it('8. deve exibir liderança hidratada de unitCallings em getStakeUnitProfileOverview (Ramo e Ala)', () => {
+    const unitId = 'unit_test_ramo_overview';
+    const unit: Unit = { id: unitId, name: 'Ramo Sintético Norte', stakeId: CONTAGEM_STAKE_ID, active: true };
+    db.saveUnit(unit);
+    db.saveMember({
+      id: 'syn_r1', unitId, fullName: 'Paulo Sintético Pres', phone: '31988880001',
+      gender: 'M', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '',
+    });
+    db.saveMember({
+      id: 'syn_r2', unitId, fullName: 'Renata Sintética Silva', phone: '31988880002',
+      gender: 'F', address: '', participatesInAttendance: true, createdAt: '', updatedAt: '',
+    });
+
+    // Simula perfil vindo do Supabase com leadership vazio
+    db.saveUnitProfile({
+      unitId,
+      unitType: 'ramo',
+      location: { street: 'Rua Sintética', number: '10' },
+      sacramentMeeting: { dayOfWeek: 'Domingo', time: '09:00' },
+      otherMeetings: [],
+      leadership: [],
+      updatedAt: new Date().toISOString(),
+    });
+
+    db.saveUnitCalling({
+      id: 'call_ramo_pres',
+      unitId,
+      organization: 'Presidência do Ramo e Secretários',
+      title: 'Presidente do Ramo',
+      memberId: 'syn_r1',
+      memberName: 'Paulo Sintético Pres',
+      createdAt: '',
+      updatedAt: '',
+    });
+    db.saveUnitCalling({
+      id: 'call_ramo_ss',
+      unitId,
+      organization: 'Sociedade de Socorro',
+      title: 'Presidente',
+      memberId: 'syn_r2',
+      memberName: 'Renata Sintética Silva',
+      createdAt: '',
+      updatedAt: '',
+    });
+
+    const overview = getStakeUnitProfileOverview(unitId, { stakeId: CONTAGEM_STAKE_ID });
+    assert.equal(overview.leadership.leader?.title, 'Presidente do Ramo');
+    assert.equal(overview.leadership.leader?.name, 'Paulo Sintético Pres');
+    assert.equal(overview.leadership.wardCouncil.length, 1);
+    assert.equal(overview.leadership.wardCouncil[0].name, 'Renata Sintética Silva');
+
+    // Agora deixa o chamado da Sociedade de Socorro vago e confirma que some do Conselho do Ramo
+    db.saveUnitCalling({
+      id: 'call_ramo_ss',
+      unitId,
+      organization: 'Sociedade de Socorro',
+      title: 'Presidente',
+      memberId: undefined,
+      memberName: undefined,
+      createdAt: '',
+      updatedAt: '',
+    });
+    const afterVacant = getStakeUnitProfileOverview(unitId, { stakeId: CONTAGEM_STAKE_ID });
+    assert.equal(afterVacant.leadership.wardCouncil.length, 0);
+
+    // E confirma que ensureStandardLeadershipGroups gera os 5 grupos canônicos para leadership vazio
+    const skeleton = ensureStandardLeadershipGroups([], 'unit_skel');
+    assert.deepEqual(
+      skeleton.map(g => g.groupName),
+      ['Membros do Sumo', 'Bispado', 'Secretários', 'Quórum de Élderes', 'Conselho da Ala']
+    );
   });
 });

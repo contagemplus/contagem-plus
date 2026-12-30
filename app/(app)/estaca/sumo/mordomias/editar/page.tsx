@@ -496,9 +496,9 @@ export default function EditarMordomiasEGuiaPage() {
                         type="button"
                         onClick={() => setAssignmentSearch('')}
                         aria-label="Limpar filtro"
-                        className="p-1 rounded-full text-on-surface-variant hover:text-on-surface"
+                        className="w-9 h-9 inline-flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors leading-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
-                        <MaterialSymbol name="close" size={16} />
+                        <MaterialSymbol name="close" size={16} className="leading-none" />
                       </button>
                     ) : undefined
                   }

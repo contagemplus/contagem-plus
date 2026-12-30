@@ -194,19 +194,21 @@ export function WardFriendsPickerDialog({
             label="Pesquisar membros da ala"
             placeholder="Digite o nome de um membro..."
             iconLeft="search"
+            iconRight={
+              searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpar pesquisa"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors leading-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <MaterialSymbol name="close" size={18} className="leading-none" />
+                </button>
+              ) : undefined
+            }
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
           />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Limpar pesquisa"
-              className="absolute right-1.5 bottom-1.5 w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition cursor-pointer"
-            >
-              <MaterialSymbol name="close" size={18} />
-            </button>
-          )}
         </div>
 
         {/* Lista multi-seleção no fluxo único do sheet (sem barra de rolagem interna duplicada) */}

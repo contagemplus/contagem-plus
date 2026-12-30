@@ -99,7 +99,7 @@ describe('Melhorias das Páginas de Login e Recuperação de Senha', () => {
       { keyboardInset: 0, scrollPaddingInset: 0, isKeyboardOpen: false }
     );
 
-    // resizes-visual: apenas visualViewport.height diminui (mesmo se houver offsetTop no navegador)
+    // resizes-visual: apenas visualViewport.height diminui (não adiciona padding artificial abaixo do rodapé)
     assert.deepEqual(
       computeKeyboardMetrics({
         innerHeight: 800,
@@ -108,8 +108,9 @@ describe('Melhorias das Páginas de Login e Recuperação de Senha', () => {
         virtualKeyboardHeight: 0,
         baselineHeight: 800,
       }),
-      { keyboardInset: 300, scrollPaddingInset: 300, isKeyboardOpen: true }
+      { keyboardInset: 300, scrollPaddingInset: 0, isKeyboardOpen: true }
     );
+    assert.equal(getKeyboardPaddingStyle(0), undefined);
 
     // Pinch-zoom (scale > 1.05) não deve ser tratado como teclado aberto
     assert.deepEqual(
@@ -157,7 +158,7 @@ describe('Melhorias das Páginas de Login e Recuperação de Senha', () => {
     });
     assert.deepEqual(closed, { keyboardInset: 0, scrollPaddingInset: 0, isKeyboardOpen: false });
     assert.equal(getKeyboardPaddingStyle(closed.scrollPaddingInset), undefined);
-    assert.deepEqual(getKeyboardPaddingStyle(300), { paddingBottom: '332px' });
+    assert.deepEqual(getKeyboardPaddingStyle(280), { paddingBottom: '312px' });
   });
 
   it('6. login aplica containerStyle na folha branca (bg-surface) e layout usa interactive-widget=resizes-visual', () => {
@@ -206,6 +207,14 @@ describe('Melhorias das Páginas de Login e Recuperação de Senha', () => {
     }
 
     assert.match(inviteSource, /não lembre o e-mail cadastrado/i);
+    assert.match(inviteSource, /MIN_PASSWORD_LENGTH/);
+    assert.match(resetSource, /MIN_PASSWORD_LENGTH/);
+    assert.doesNotMatch(inviteSource, /Mínimo 6 caracteres/);
+    assert.doesNotMatch(resetSource, /Mínimo 6 caracteres/);
+    assert.doesNotMatch(inviteSource, /trimmedPasswordLength >= 6/);
+    assert.doesNotMatch(resetSource, /trimmedPasswordLength >= 6/);
+    assert.match(inviteSource, /isSupabaseBackendEnabled\(\)/);
+    assert.match(resetSource, /isSupabaseBackendEnabled\(\)/);
   });
 
   it('8. campo de usuário inicia vazio (sem "barreiro" nem memória de última unidade) e Edge não duplica ícone de senha', () => {

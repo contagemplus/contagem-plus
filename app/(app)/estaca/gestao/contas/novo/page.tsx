@@ -536,6 +536,8 @@ export default function NovoUsuarioPage() {
           body: JSON.stringify({
             memberId: selectedMember.id,
             username: username.trim().toLowerCase(),
+            phone: phone.trim() || undefined,
+            supportDate: supportDate.trim() || undefined,
             accessArea: accessArea as "estaca" | "unidade",
             callingTitle: normalizedCallingTitle,
             unitId: accessArea === "unidade" ? selectedUnitId : undefined,
@@ -713,9 +715,15 @@ export default function NovoUsuarioPage() {
             <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
               Envie este convite somente para o líder selecionado. Este link é pessoal e não deve ser compartilhado com outras pessoas. O convite ficará disponível por 2 horas ou até que a conta seja criada.
             </p>
-            <p className="text-xs text-on-surface-variant leading-relaxed">
-              <strong className="text-on-surface">Armazenamento local:</strong> nesta fase em <code className="font-mono">localStorage</code>, teste o link no mesmo navegador e dispositivo em que o convite foi gerado.
-            </p>
+            {isSupabaseBackendEnabled() ? (
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                <strong className="text-on-surface">Pronto para envio:</strong> envie este link ao líder para ele definir sua própria senha em qualquer dispositivo.
+              </p>
+            ) : (
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                <strong className="text-on-surface">Armazenamento local:</strong> nesta fase em <code className="font-mono">localStorage</code>, teste o link no mesmo navegador e dispositivo em que o convite foi gerado.
+              </p>
+            )}
 
             <div className="pt-2 border-t border-outline-variant/30 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-on-surface-variant">
