@@ -101,7 +101,7 @@ describe('04.01 — Validação sintética de ambiente de produção vazio (sem 
       .filter((f) => f.endsWith('.sql'))
       .sort();
 
-    assert.equal(migrationFiles.length, 8, 'Devem existir exatamente 8 migrations versionadas');
+    assert.equal(migrationFiles.length, 9, 'Devem existir exatamente 9 migrations versionadas');
 
     for (const file of migrationFiles) {
       const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
@@ -123,7 +123,7 @@ describe('04.01 — Validação sintética de ambiente de produção vazio (sem 
     assert.equal(audit.stage, '04.01');
     assert.equal(audit.all_checks_ok, true);
 
-    assert.equal(audit.schema_security.public_tables, 45);
+    assert.equal(audit.schema_security.public_tables, 46);
     assert.equal(audit.schema_security.tables_without_rls, 0);
     assert.equal(audit.schema_security.tables_without_force_rls, 0);
     assert.equal(audit.schema_security.anon_public_table_grants, 0);

@@ -747,8 +747,62 @@ export interface ConferenceAttendance {
   sessionId?: string;
   unitId: string;
   quantity: number;
+  recordedBy?: string;
+  recordedAt?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ConferenceAttendanceEntry {
+  id: string;
+  stakeId?: string;
+  conferenceId: string;
+  sessionId: string;
+  unitId: string; // unitId real ou CONFERENCE_VISITORS_UNIT_ID
+  isVisitors?: boolean;
+  recordedByUserId?: string;
+  recordedByName: string;
+  sectorLabel?: string;
+  delta: number;
+  clientOperationId: string;
+  batchOperationId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConferenceAttendanceBatchDeltaItem {
+  unitId: string;
+  delta: number;
+  clientOperationId?: string;
+}
+
+export interface RecordConferenceAttendanceBatchInput {
+  conferenceId: string;
+  sessionId: string;
+  deltas: Record<string, number> | ConferenceAttendanceBatchDeltaItem[];
+  recordedByUserId?: string;
+  recordedByName?: string;
+  sectorLabel?: string;
+  batchOperationId?: string;
+}
+
+export interface RecordConferenceAttendanceBatchResult {
+  batchOperationId: string;
+  totals: Record<string, number>;
+  entries: ConferenceAttendanceEntry[];
+  insertedCount: number;
+  replayedCount: number;
+  queuedOffline: boolean;
+  sundaySyncedUnits: number;
+}
+
+export interface ConferenceSessionContributorSummary {
+  key: string;
+  recordedByName: string;
+  sectorLabel?: string;
+  totalAdded: number;
+  entryCount: number;
+  lastCreatedAt: string;
 }
 
 export interface StakeSpeakingProgram {

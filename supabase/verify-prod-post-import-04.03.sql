@@ -215,7 +215,7 @@ SELECT jsonb_pretty(
   jsonb_build_object(
     'stage', '04.03',
     'all_checks_ok', (
-      sr.public_tables = 45
+      sr.public_tables = 46
       AND sr.tables_without_rls = 0
       AND sr.tables_without_force_rls = 0
       AND sr.anon_public_table_grants = 0

@@ -3,6 +3,7 @@ import type {
   AttendanceSession,
   ConferenceAssignment,
   ConferenceAttendance,
+  StakeConferenceTransmissionUnit,
   Member,
   MissionaryCoordinationAction,
   MissionaryCoordinationMeeting,
@@ -68,7 +69,25 @@ export type StorageMutationEvent =
   | { type: 'delete_stake_conference_session'; sessionId: string }
   | { type: 'save_conference_assignment'; assignment: ConferenceAssignment }
   | { type: 'delete_conference_assignment'; assignmentId: string }
-  | { type: 'save_conference_attendance'; attendance: ConferenceAttendance };
+  | { type: 'save_conference_attendance'; attendance: ConferenceAttendance }
+  | {
+      type: 'record_conference_attendance_batch';
+      conferenceId: string;
+      sessionId: string;
+      batchOperationId: string;
+      recordedByName: string;
+      sectorLabel?: string;
+      entries: Array<{
+        clientOperationId: string;
+        unitId: string;
+        delta: number;
+      }>;
+    }
+  | {
+      type: 'save_stake_conference_transmission';
+      conferenceId: string;
+      transmissions: StakeConferenceTransmissionUnit[];
+    };
 
 type StorageMutationHandler = (event: StorageMutationEvent) => void;
 
