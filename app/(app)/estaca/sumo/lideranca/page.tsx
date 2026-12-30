@@ -8,7 +8,7 @@ import { useSafeAuth } from '@/components/auth-provider';
 import { useDbSubscribe } from '@/lib/hooks/useDbSubscribe';
 import { canEditStakeModuleCard } from '@/lib/services/account-permissions';
 import { db } from '@/lib/storage';
-import { Member, Unit, UnitCalling } from '@/lib/types';
+import { Member, Unit, UnitCalling, UserAccount } from '@/lib/types';
 import {
   BackButton,
   PrimaryButton,
@@ -45,6 +45,7 @@ export default function StakeLeadershipPage() {
   const [callings, setCallings] = useState<UnitCalling[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
+  const [accounts, setAccounts] = useState<UserAccount[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [mounted, setMounted] = useState(false);
 
@@ -84,6 +85,7 @@ export default function StakeLeadershipPage() {
       setCallings(stakeLeadershipList);
       setMembers(db.getMembers());
       setUnits(db.getUnits());
+      setAccounts(db.getUserAccounts());
     } catch (err: any) {
       console.error('Erro ao carregar dados da liderança da estaca:', err);
     }
@@ -117,6 +119,40 @@ export default function StakeLeadershipPage() {
     return map;
   }, [units]);
 
+  // Lookup rápido de contas da Gestão para detalhar Sumo Conselheiros
+  const accountsById = useMemo(() => {
+    const map = new Map<string, UserAccount>();
+    for (const acc of accounts) {
+      map.set(acc.id, acc);
+    }
+    return map;
+  }, [accounts]);
+
+  const accountsByMemberId = useMemo(() => {
+    const map = new Map<string, UserAccount>();
+    for (const acc of accounts) {
+      if (acc.memberId && acc.status !== 'inactive') {
+        map.set(acc.memberId, acc);
+      }
+    }
+    return map;
+  }, [accounts]);
+
+  const resolveLinkedAccount = useCallback(
+    (calling: UnitCalling): UserAccount | undefined => {
+      if (calling.id.startsWith('gestao_')) {
+        const maybeId = calling.id.slice('gestao_'.length);
+        const byId = accountsById.get(maybeId);
+        if (byId) return byId;
+      }
+      if (calling.memberId) {
+        return accountsByMemberId.get(calling.memberId);
+      }
+      return undefined;
+    },
+    [accountsById, accountsByMemberId]
+  );
+
   // Agrupa chamados por Tópico e Subtópico
   const callingGroups = useMemo(() => {
     return groupStakeCallingsHierarchical(callings, stakeId);
@@ -137,6 +173,7 @@ export default function StakeLeadershipPage() {
             c.title.toLowerCase().includes(query) ||
             (c.memberName && c.memberName.toLowerCase().includes(query)) ||
             (c.memberUnitName && c.memberUnitName.toLowerCase().includes(query)) ||
+            (c.designation && c.designation.toLowerCase().includes(query)) ||
             (c.subtopic && c.subtopic.toLowerCase().includes(query)) ||
             topicMatches
         );
@@ -355,6 +392,17 @@ export default function StakeLeadershipPage() {
 
     // Responsabilidades do Sumo Conselho (guardadas no subtopic ou extra)
     const isHighCouncil = calling.organization === 'Sumo Conselho';
+    const linkedAccount = isHighCouncil ? resolveLinkedAccount(calling) : undefined;
+    const hcDetails = linkedAccount?.highCouncilDetails;
+    const responsibleUnitName =
+      hcDetails?.responsibleUnitName ||
+      (hcDetails?.responsibleUnitId ? unitsMap.get(hcDetails.responsibleUnitId) : undefined);
+    const assignmentTypeLabel =
+      hcDetails?.assignmentType === 'quorum_elderes'
+        ? 'Quórum de Élderes'
+        : hcDetails?.responsibleUnitId
+        ? 'Unidade (Ala/Ramo)'
+        : undefined;
     const responsibilitiesString = isHighCouncil ? calling.subtopic : undefined;
     const responsibilitiesList = responsibilitiesString
       ? responsibilitiesString.split(',').map((r) => r.trim()).filter(Boolean)
@@ -416,10 +464,22 @@ export default function StakeLeadershipPage() {
               </span>
 
               <div className="flex flex-wrap items-center sm:justify-end gap-x-2 gap-y-0.5 text-[11px] text-on-surface-variant">
-                {unitName && (
+                {isHighCouncil && responsibleUnitName ? (
                   <span className="inline-flex items-center gap-1 font-medium text-primary">
                     <MaterialSymbol name="apartment" size={13} className="shrink-0" />
-                    <span>{unitName}</span>
+                    <span>Resp.: {responsibleUnitName}</span>
+                  </span>
+                ) : (
+                  unitName && (
+                    <span className="inline-flex items-center gap-1 font-medium text-primary">
+                      <MaterialSymbol name="apartment" size={13} className="shrink-0" />
+                      <span>{unitName}</span>
+                    </span>
+                  )
+                )}
+                {isHighCouncil && assignmentTypeLabel && (
+                  <span className="inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full bg-neutral-container text-on-neutral-container">
+                    {assignmentTypeLabel}
                   </span>
                 )}
                 {formattedDate && (
@@ -732,106 +792,152 @@ export default function StakeLeadershipPage() {
       )}
 
       {/* Bottom Sheet Informativo para Líderes da Gestão (Presidência e Sumo Conselho) */}
-      {canEdit && gestaoLeaderSheet.isOpen && gestaoLeaderSheet.calling && (
-        <AppBottomSheet
-          isOpen={gestaoLeaderSheet.isOpen}
-          onClose={() => setGestaoLeaderSheet({ isOpen: false, calling: null })}
-          title={`Detalhes — ${gestaoLeaderSheet.calling.title}`}
-          actions={
-            <div className="flex items-center justify-between w-full gap-2">
-              <SecondaryButton onClick={() => setGestaoLeaderSheet({ isOpen: false, calling: null })}>
-                Fechar
-              </SecondaryButton>
-              <PrimaryButton
-                iconLeft="admin_panel_settings"
-                onClick={() => {
-                  setGestaoLeaderSheet({ isOpen: false, calling: null });
-                  if (gestaoLeaderSheet.calling?.memberName) {
-                    router.push('/estaca/gestao/contas');
-                  } else {
-                    router.push('/estaca/gestao/contas/novo');
-                  }
-                }}
-              >
-                {gestaoLeaderSheet.calling?.memberName ? 'Gerenciar na Gestão' : 'Cadastrar na Gestão'}
-              </PrimaryButton>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <Card className="p-4 bg-management/5 border border-management/20 rounded-2xl flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-management-container text-on-management-container flex items-center justify-center shrink-0 mt-0.5">
-                <MaterialSymbol name="admin_panel_settings" size={24} />
-              </div>
-              <div className="space-y-1 min-w-0 flex-1">
-                <h4 className="text-base font-bold text-on-surface">
-                  {gestaoLeaderSheet.calling.title}
-                </h4>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  Os chamados da <strong>Presidência da Estaca</strong> e do <strong>Sumo Conselho</strong> são vinculados diretamente às contas de acesso da página de Gestão.
-                </p>
-              </div>
-            </Card>
+      {canEdit && gestaoLeaderSheet.isOpen && gestaoLeaderSheet.calling && (() => {
+        const activeCalling = gestaoLeaderSheet.calling;
+        const matchedAccount = resolveLinkedAccount(activeCalling);
+        const hc = matchedAccount?.highCouncilDetails;
+        const respUnitName =
+          hc?.responsibleUnitName ||
+          (hc?.responsibleUnitId ? unitsMap.get(hc.responsibleUnitId) : undefined);
+        const originUnitName =
+          activeCalling.memberUnitName ||
+          (activeCalling.memberUnitId ? unitsMap.get(activeCalling.memberUnitId) : undefined) ||
+          matchedAccount?.memberUnitName ||
+          (matchedAccount?.memberUnitId ? unitsMap.get(matchedAccount.memberUnitId) : undefined);
+        const scopeLabel =
+          hc?.assignmentType === 'quorum_elderes'
+            ? 'Responsável pelo Quórum de Élderes'
+            : hc?.responsibleUnitId
+            ? 'Responsável pela Unidade (Ala/Ramo)'
+            : undefined;
+        const sheetDate = activeCalling.dateAssigned || matchedAccount?.supportDate;
 
-            <div className="space-y-2 bg-surface-container-low p-4 rounded-xl border border-outline-variant/30">
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-on-surface-variant font-medium">Situação:</span>
-                {gestaoLeaderSheet.calling.memberName ? (
-                  <span className="font-semibold text-on-success-container bg-success-container px-2.5 py-0.5 rounded-full">
-                    Ativo na Gestão
-                  </span>
-                ) : (
-                  <span className="font-semibold text-info-deep bg-info-container px-2 py-0.5 rounded-full">
-                    Posição em Aberto
-                  </span>
-                )}
+        return (
+          <AppBottomSheet
+            isOpen={gestaoLeaderSheet.isOpen}
+            onClose={() => setGestaoLeaderSheet({ isOpen: false, calling: null })}
+            title={`Detalhes — ${activeCalling.title}`}
+            actions={
+              <div className="flex items-center justify-between w-full gap-2">
+                <SecondaryButton onClick={() => setGestaoLeaderSheet({ isOpen: false, calling: null })}>
+                  Fechar
+                </SecondaryButton>
+                <PrimaryButton
+                  iconLeft="admin_panel_settings"
+                  onClick={() => {
+                    setGestaoLeaderSheet({ isOpen: false, calling: null });
+                    if (matchedAccount?.id) {
+                      router.push(`/estaca/gestao/contas/editar?accountId=${matchedAccount.id}`);
+                    } else if (activeCalling.memberName) {
+                      router.push('/estaca/gestao/contas');
+                    } else {
+                      router.push('/estaca/gestao/contas/novo');
+                    }
+                  }}
+                >
+                  {activeCalling.memberName ? 'Gerenciar na Gestão' : 'Cadastrar na Gestão'}
+                </PrimaryButton>
               </div>
+            }
+          >
+            <div className="space-y-4">
+              <Card className="p-4 bg-management/5 border border-management/20 rounded-2xl flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-management-container text-on-management-container flex items-center justify-center shrink-0 mt-0.5">
+                  <MaterialSymbol name="admin_panel_settings" size={24} />
+                </div>
+                <div className="space-y-1 min-w-0 flex-1">
+                  <h4 className="text-base font-bold text-on-surface">
+                    {activeCalling.title}
+                  </h4>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    Os chamados da <strong>Presidência da Estaca</strong> e do <strong>Sumo Conselho</strong> são vinculados diretamente às contas de acesso da página de Gestão.
+                  </p>
+                </div>
+              </Card>
 
-              {gestaoLeaderSheet.calling.memberName && (
-                <>
-                  <div className="flex justify-between items-center text-xs pt-1 border-t border-outline-variant/20">
-                    <span className="text-on-surface-variant font-medium">Líder Designado:</span>
-                    <strong className="text-on-surface text-sm">{gestaoLeaderSheet.calling.memberName}</strong>
-                  </div>
-
-                  {gestaoLeaderSheet.calling.memberUnitName && (
-                    <div className="flex justify-between items-center text-xs pt-1 border-t border-outline-variant/20">
-                      <span className="text-on-surface-variant font-medium">Unidade de Origem:</span>
-                      <strong className="text-primary">{gestaoLeaderSheet.calling.memberUnitName}</strong>
-                    </div>
+              <div className="space-y-2 bg-surface-container-low p-4 rounded-xl border border-outline-variant/30">
+                <div className="flex justify-between items-center text-xs gap-2">
+                  <span className="text-on-surface-variant font-medium">Situação:</span>
+                  {activeCalling.memberName ? (
+                    <span className="font-semibold text-on-success-container bg-success-container px-2.5 py-0.5 rounded-full">
+                      Ativo na Gestão
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-info-deep bg-info-container px-2 py-0.5 rounded-full">
+                      Posição em Aberto
+                    </span>
                   )}
+                </div>
 
-                  {gestaoLeaderSheet.calling.dateAssigned && (
-                    <div className="flex justify-between items-center text-xs pt-1 border-t border-outline-variant/20">
-                      <span className="text-on-surface-variant font-medium">Data de Apoio:</span>
-                      <span className="text-on-surface">{gestaoLeaderSheet.calling.dateAssigned}</span>
+                {activeCalling.memberName && (
+                  <>
+                    <div className="flex justify-between items-center text-xs gap-2 pt-1.5 border-t border-outline-variant/20">
+                      <span className="text-on-surface-variant font-medium">Líder Designado:</span>
+                      <strong className="text-on-surface text-sm text-right">{activeCalling.memberName}</strong>
                     </div>
-                  )}
 
-                  {gestaoLeaderSheet.calling.organization === 'Sumo Conselho' &&
-                    gestaoLeaderSheet.calling.subtopic && (
-                      <div className="pt-2 border-t border-outline-variant/20">
-                        <span className="text-xs font-semibold text-on-surface-variant block mb-1">
-                          Responsabilidades Designadas:
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {gestaoLeaderSheet.calling.subtopic.split(',').map((resp, idx) => (
-                            <span
-                              key={idx}
-                              className="text-xs font-semibold px-2 py-0.5 rounded-full bg-info-container text-on-info-container border border-info-border"
-                            >
-                              {resp.trim()}
-                            </span>
-                          ))}
-                        </div>
+                    {originUnitName && (
+                      <div className="flex justify-between items-center text-xs gap-2 pt-1.5 border-t border-outline-variant/20">
+                        <span className="text-on-surface-variant font-medium">Unidade de Origem:</span>
+                        <strong className="text-primary text-right">{originUnitName}</strong>
                       </div>
                     )}
-                </>
-              )}
+
+                    {activeCalling.organization === 'Sumo Conselho' && respUnitName && (
+                      <div className="flex justify-between items-center text-xs gap-2 pt-1.5 border-t border-outline-variant/20">
+                        <span className="text-on-surface-variant font-medium">Unidade Responsável:</span>
+                        <strong className="text-on-surface text-right">{respUnitName}</strong>
+                      </div>
+                    )}
+
+                    {activeCalling.organization === 'Sumo Conselho' && scopeLabel && (
+                      <div className="flex justify-between items-center text-xs gap-2 pt-1.5 border-t border-outline-variant/20">
+                        <span className="text-on-surface-variant font-medium">Designação na Unidade:</span>
+                        <strong className="text-on-info-container bg-info-container px-2.5 py-0.5 rounded-full text-right">
+                          {scopeLabel}
+                        </strong>
+                      </div>
+                    )}
+
+                    {activeCalling.organization === 'Sumo Conselho' && hc?.responsibleCounselorTitle && (
+                      <div className="flex justify-between items-center text-xs gap-2 pt-1.5 border-t border-outline-variant/20">
+                        <span className="text-on-surface-variant font-medium">Conselheiro Responsável:</span>
+                        <span className="text-on-surface text-right">{hc.responsibleCounselorTitle}</span>
+                      </div>
+                    )}
+
+                    {sheetDate && (
+                      <div className="flex justify-between items-center text-xs gap-2 pt-1.5 border-t border-outline-variant/20">
+                        <span className="text-on-surface-variant font-medium">Data de Apoio:</span>
+                        <span className="text-on-surface">{sheetDate}</span>
+                      </div>
+                    )}
+
+                    {activeCalling.organization === 'Sumo Conselho' &&
+                      activeCalling.subtopic && (
+                        <div className="pt-2 border-t border-outline-variant/20">
+                          <span className="text-xs font-semibold text-on-surface-variant block mb-1">
+                            Responsabilidades Designadas:
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {activeCalling.subtopic.split(',').map((resp, idx) => (
+                              <span
+                                key={idx}
+                                className="text-xs font-semibold px-2 py-0.5 rounded-full bg-info-container text-on-info-container border border-info-border"
+                              >
+                                {resp.trim()}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        </AppBottomSheet>
-      )}
+          </AppBottomSheet>
+        );
+      })()}
     </div>
   );
 }

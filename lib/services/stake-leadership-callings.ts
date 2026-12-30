@@ -218,6 +218,18 @@ export function getGestaoPresidencyAndCouncil(stakeId: string = CONTAGEM_STAKE_I
       // Serializa as responsabilidades (ex: VA1, RT4, Obra Missionária)
       const resps = acc.highCouncilDetails?.responsibilities || [];
       const respString = resps.join(', ');
+      const respUnitName =
+        acc.highCouncilDetails?.responsibleUnitName ||
+        (acc.highCouncilDetails?.responsibleUnitId
+          ? unitMap.get(acc.highCouncilDetails.responsibleUnitId)
+          : undefined);
+      const roleScopeLabel =
+        acc.highCouncilDetails?.assignmentType === 'quorum_elderes'
+          ? 'Quórum de Élderes'
+          : 'Unidade';
+      const designationSummary = respUnitName
+        ? `${respUnitName} · ${roleScopeLabel}`
+        : undefined;
 
       highCouncilCallings.push({
         id: `gestao_${acc.id}`,
@@ -231,6 +243,7 @@ export function getGestaoPresidencyAndCouncil(stakeId: string = CONTAGEM_STAKE_I
         dateAssigned: acc.supportDate,
         order: slot + 1,
         isCustom: false,
+        designation: designationSummary,
         // Guardamos as responsabilidades no subtopic ou extra
         subtopic: respString || undefined,
         createdAt: acc.createdAt,

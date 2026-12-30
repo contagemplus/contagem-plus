@@ -627,9 +627,9 @@ export default function EditarUsuarioPage() {
       }
 
       const counselorName =
-        selectedCounselorTitle === "Primeiro Conselheiro da Estaca"
+        selectedCounselorTitle === counselors.firstCounselor.title
           ? counselors.firstCounselor.name
-          : selectedCounselorTitle === "Segundo Conselheiro da Estaca"
+          : selectedCounselorTitle === counselors.secondCounselor.title
           ? counselors.secondCounselor.name
           : "";
 
@@ -684,6 +684,8 @@ export default function EditarUsuarioPage() {
             accessArea: editAccessArea,
             unitId: editAccessArea === "unidade" ? editUnitId : undefined,
             unitAccessScope: editAccessArea === "unidade" ? editUnitAccessScope : undefined,
+            phone: phone.trim(),
+            supportDate: supportDate.trim(),
             callingTitle: normalizedCallingTitle,
             highCouncilDetails: payload.updatedHc,
           }),

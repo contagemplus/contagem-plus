@@ -123,6 +123,35 @@ export interface LeaderAccountsStore {
     tokenHash: string;
     expiresAt: string;
   }) => Promise<{ ok: true; id: string; createdAt: string } | { ok: false; error: string }>;
+  upsertStakeSumoProfile?: (params: {
+    stakeId: string;
+    memberId: string;
+    unitId: string | null;
+    quorumType: 'unidade' | 'quorum_elderes';
+    supportDateIso: string | null;
+    responsibilities: string[];
+    isAuditor: boolean;
+    counselorTitle: string | null;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  deleteStakeSumoProfileByMember?: (params: {
+    stakeId: string;
+    memberId: string;
+  }) => Promise<void>;
+  syncUnitSumoCalling?: (params: {
+    stakeId: string;
+    memberId: string;
+    memberName: string;
+    memberUnitId: string | null;
+    memberUnitName: string | null;
+    targetUnitId: string | null;
+    assignmentType: 'unidade' | 'quorum_elderes';
+    supportDateIso: string | null;
+  }) => Promise<void>;
+  updateMemberPhone?: (params: {
+    stakeId: string;
+    memberId: string;
+    phone: string;
+  }) => Promise<void>;
   writeAuditLog: (entry: {
     stakeId: string;
     unitId: string | null;
@@ -166,6 +195,78 @@ function buildPendingPlaceholderEmail(): string {
 
 function generateUnusableRandomPassword(): string {
   return `${crypto.randomBytes(32).toString('base64url')}A1!`;
+}
+
+export function parseSupportDateToIso(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    const year = Number(y);
+    const month = Number(m);
+    const day = Number(d);
+    const check = new Date(year, month - 1, day);
+    if (check.getFullYear() === year && check.getMonth() === month - 1 && check.getDate() === day) {
+      return `${y}-${m}-${d}`;
+    }
+    return null;
+  }
+  const brMatch = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
+  if (brMatch) {
+    const [, d, m, y] = brMatch;
+    const year = Number(y);
+    const month = Number(m);
+    const day = Number(d);
+    const check = new Date(year, month - 1, day);
+    if (check.getFullYear() === year && check.getMonth() === month - 1 && check.getDate() === day) {
+      return `${y}-${m}-${d}`;
+    }
+  }
+  return null;
+}
+
+export function sanitizeHighCouncilDetails(raw: unknown): {
+  responsibleUnitId: string | null;
+  assignmentType: 'unidade' | 'quorum_elderes';
+  counselorTitle: string | null;
+  responsibilities: string[];
+  isAuditor: boolean;
+} {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      responsibleUnitId: null,
+      assignmentType: 'unidade',
+      counselorTitle: null,
+      responsibilities: [],
+      isAuditor: false,
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const responsibleUnitId = isValidUuid(obj.responsibleUnitId) ? obj.responsibleUnitId.trim() : null;
+  const assignmentType: 'unidade' | 'quorum_elderes' =
+    obj.assignmentType === 'quorum_elderes' ? 'quorum_elderes' : 'unidade';
+  const rawCounselor =
+    typeof obj.responsibleCounselorTitle === 'string'
+      ? obj.responsibleCounselorTitle.trim().slice(0, 120)
+      : '';
+  const responsibilities = Array.isArray(obj.responsibilities)
+    ? Array.from(
+        new Set(
+          obj.responsibilities
+            .map((r) => (typeof r === 'string' ? r.trim() : ''))
+            .filter((r) => r.length > 0 && r.length <= 100)
+        )
+      ).slice(0, 40)
+    : [];
+  return {
+    responsibleUnitId,
+    assignmentType,
+    counselorTitle: rawCounselor || null,
+    responsibilities,
+    isAuditor: Boolean(obj.isAuditor),
+  };
 }
 
 export function isCrossSiteOrMismatchedOrigin(request: NextRequest): boolean {
@@ -371,6 +472,153 @@ function createDefaultStore(): LeaderAccountsStore {
         createdAt: String(data.created_at || new Date().toISOString()),
       };
     },
+    async upsertStakeSumoProfile({
+      stakeId,
+      memberId,
+      unitId,
+      quorumType,
+      supportDateIso,
+      responsibilities,
+      isAuditor,
+      counselorTitle,
+    }) {
+      const { data: existing } = await admin
+        .from('stake_sumo_profiles')
+        .select('id')
+        .eq('stake_id', stakeId)
+        .eq('member_id', memberId)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const row = {
+        stake_id: stakeId,
+        member_id: memberId,
+        unit_id: unitId,
+        quorum_type: quorumType,
+        support_date: supportDateIso,
+        responsibilities,
+        is_auditor: isAuditor,
+        stake_leader_id: counselorTitle,
+      };
+
+      if (existing?.id) {
+        const { error } = await admin
+          .from('stake_sumo_profiles')
+          .update(row)
+          .eq('id', existing.id)
+          .eq('stake_id', stakeId);
+        if (error) {
+          return { ok: false, error: 'Não foi possível atualizar os dados do Sumo Conselheiro.' };
+        }
+        return { ok: true };
+      }
+
+      const { error } = await admin.from('stake_sumo_profiles').insert(row);
+      if (error) {
+        return { ok: false, error: 'Não foi possível gravar os dados do Sumo Conselheiro.' };
+      }
+      return { ok: true };
+    },
+    async deleteStakeSumoProfileByMember({ stakeId, memberId }) {
+      await admin
+        .from('stake_sumo_profiles')
+        .delete()
+        .eq('stake_id', stakeId)
+        .eq('member_id', memberId);
+    },
+    async syncUnitSumoCalling({
+      stakeId,
+      memberId,
+      memberName,
+      memberUnitId,
+      memberUnitName,
+      targetUnitId,
+      assignmentType,
+      supportDateIso,
+    }) {
+      const targetTitle = assignmentType === 'quorum_elderes' ? 'QUÓRUM DE ÉLDERES' : 'UNIDADE';
+
+      // Limpa qualquer vaga anterior ocupada por este membro que não corresponda ao novo destino
+      const { data: occupied } = await admin
+        .from('unit_callings')
+        .select('id, unit_id, title')
+        .eq('stake_id', stakeId)
+        .eq('scope', 'unit')
+        .eq('organization', 'Membros do Sumo')
+        .eq('member_id', memberId);
+
+      for (const row of occupied || []) {
+        const isSameTarget =
+          Boolean(targetUnitId) &&
+          String(row.unit_id) === targetUnitId &&
+          String(row.title || '').trim().toUpperCase() === targetTitle;
+        if (!isSameTarget) {
+          await admin
+            .from('unit_callings')
+            .update({
+              member_id: null,
+              member_name: null,
+              member_unit_id: null,
+              member_unit_name: null,
+              date_assigned: null,
+            })
+            .eq('id', row.id)
+            .eq('stake_id', stakeId);
+        }
+      }
+
+      if (!targetUnitId) return;
+
+      const { data: targetRow } = await admin
+        .from('unit_callings')
+        .select('id')
+        .eq('stake_id', stakeId)
+        .eq('scope', 'unit')
+        .eq('unit_id', targetUnitId)
+        .eq('organization', 'Membros do Sumo')
+        .eq('title', targetTitle)
+        .limit(1)
+        .maybeSingle();
+
+      const payload = {
+        member_id: memberId,
+        member_name: memberName,
+        member_unit_id: memberUnitId,
+        member_unit_name: memberUnitName,
+        date_assigned: supportDateIso,
+        archived_at: null,
+      };
+
+      if (targetRow?.id) {
+        await admin
+          .from('unit_callings')
+          .update(payload)
+          .eq('id', targetRow.id)
+          .eq('stake_id', stakeId);
+      } else {
+        await admin.from('unit_callings').insert({
+          stake_id: stakeId,
+          unit_id: targetUnitId,
+          scope: 'unit',
+          organization: 'Membros do Sumo',
+          title: targetTitle,
+          display_order: targetTitle === 'UNIDADE' ? 1 : 2,
+          is_custom: false,
+          same_as_bispo: false,
+          ...payload,
+        });
+      }
+    },
+    async updateMemberPhone({ stakeId, memberId, phone }) {
+      const cleaned = phone.trim();
+      if (!cleaned) return;
+      await admin
+        .from('members')
+        .update({ phone: cleaned })
+        .eq('id', memberId)
+        .eq('stake_id', stakeId);
+    },
     async writeAuditLog(entry) {
       await writeServerAuditLog({
         stakeId: entry.stakeId,
@@ -482,6 +730,9 @@ export async function handleCreateLeaderAccount(
     body.highCouncilDetails && typeof body.highCouncilDetails === 'object'
       ? (body.highCouncilDetails as Record<string, unknown>)
       : null;
+  const sanitizedHc = sanitizeHighCouncilDetails(hcDetails);
+  const supportDateIso = parseSupportDateToIso(body.supportDate);
+  const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
 
   if (!isValidUuid(memberId)) {
     return NextResponse.json(
@@ -524,10 +775,8 @@ export async function handleCreateLeaderAccount(
 
   const responsibleUnitId =
     accessArea === 'estaca' &&
-    callingTitle === 'Sumo Conselheiro' &&
-    hcDetails &&
-    isValidUuid(hcDetails.responsibleUnitId)
-      ? hcDetails.responsibleUnitId.trim()
+    callingTitle === 'Sumo Conselheiro'
+      ? sanitizedHc.responsibleUnitId
       : null;
 
   const store = deps?.store ?? createDefaultStore();
@@ -621,6 +870,52 @@ export async function handleCreateLeaderAccount(
     if (!delRes.ok) {
       await store.deleteAuthUser(authRes.userId);
       return NextResponse.json({ error: delRes.error }, { status: 500, headers: NO_STORE_HEADERS });
+    }
+  }
+
+  if (rawPhone && store.updateMemberPhone) {
+    await store
+      .updateMemberPhone({
+        stakeId: session.stakeId,
+        memberId: member.id,
+        phone: rawPhone,
+      })
+      .catch(() => undefined);
+  }
+
+  if (accessArea === 'estaca' && callingTitle === 'Sumo Conselheiro') {
+    if (store.upsertStakeSumoProfile) {
+      const sumoRes = await store.upsertStakeSumoProfile({
+        stakeId: session.stakeId,
+        memberId: member.id,
+        unitId: responsibleUnitId,
+        quorumType: sanitizedHc.assignmentType,
+        supportDateIso,
+        responsibilities: sanitizedHc.responsibilities,
+        isAuditor: sanitizedHc.isAuditor,
+        counselorTitle: sanitizedHc.counselorTitle,
+      });
+      if (!sumoRes.ok) {
+        await store.deleteAuthUser(authRes.userId);
+        return NextResponse.json({ error: sumoRes.error }, { status: 500, headers: NO_STORE_HEADERS });
+      }
+    }
+    if (store.syncUnitSumoCalling) {
+      const memberOriginUnit = member.unitId
+        ? await store.getUnitInStake(member.unitId, session.stakeId)
+        : null;
+      await store
+        .syncUnitSumoCalling({
+          stakeId: session.stakeId,
+          memberId: member.id,
+          memberName: member.fullName,
+          memberUnitId: member.unitId,
+          memberUnitName: memberOriginUnit?.name || null,
+          targetUnitId: responsibleUnitId,
+          assignmentType: sanitizedHc.assignmentType,
+          supportDateIso,
+        })
+        .catch(() => undefined);
     }
   }
 
@@ -739,6 +1034,27 @@ export async function handleUpdateLeaderAccount(
     }
     await store.cancelPendingInvites(target.id, session.stakeId);
     await store.setAuthUserBanned(target.id, true);
+    if (target.member_id) {
+      if (store.deleteStakeSumoProfileByMember) {
+        await store
+          .deleteStakeSumoProfileByMember({ stakeId: session.stakeId, memberId: target.member_id })
+          .catch(() => undefined);
+      }
+      if (store.syncUnitSumoCalling) {
+        await store
+          .syncUnitSumoCalling({
+            stakeId: session.stakeId,
+            memberId: target.member_id,
+            memberName: '',
+            memberUnitId: null,
+            memberUnitName: null,
+            targetUnitId: null,
+            assignmentType: 'unidade',
+            supportDateIso: null,
+          })
+          .catch(() => undefined);
+      }
+    }
     await store.writeAuditLog({
       stakeId: session.stakeId,
       unitId: target.unit_id,
@@ -864,6 +1180,9 @@ export async function handleUpdateLeaderAccount(
       body.highCouncilDetails && typeof body.highCouncilDetails === 'object'
         ? (body.highCouncilDetails as Record<string, unknown>)
         : null;
+    const sanitizedHc = sanitizeHighCouncilDetails(hcDetails);
+    const supportDateIso = parseSupportDateToIso(body.supportDate);
+    const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
 
     if (accessArea !== 'estaca' && accessArea !== 'unidade') {
       return NextResponse.json({ error: 'Área de acesso inválida.' }, { status: 400, headers: NO_STORE_HEADERS });
@@ -909,6 +1228,32 @@ export async function handleUpdateLeaderAccount(
         unitIds: [],
         grantedBy: session.userId,
       });
+      if (target.member_id) {
+        if (rawPhone && store.updateMemberPhone) {
+          await store
+            .updateMemberPhone({ stakeId: session.stakeId, memberId: target.member_id, phone: rawPhone })
+            .catch(() => undefined);
+        }
+        if (store.deleteStakeSumoProfileByMember) {
+          await store
+            .deleteStakeSumoProfileByMember({ stakeId: session.stakeId, memberId: target.member_id })
+            .catch(() => undefined);
+        }
+        if (store.syncUnitSumoCalling) {
+          await store
+            .syncUnitSumoCalling({
+              stakeId: session.stakeId,
+              memberId: target.member_id,
+              memberName: '',
+              memberUnitId: null,
+              memberUnitName: null,
+              targetUnitId: null,
+              assignmentType: 'unidade',
+              supportDateIso: null,
+            })
+            .catch(() => undefined);
+        }
+      }
       await store.writeAuditLog({
         stakeId: session.stakeId,
         unitId: rawUnitId,
@@ -922,8 +1267,8 @@ export async function handleUpdateLeaderAccount(
     }
 
     const responsibleUnitId =
-      callingTitle === 'Sumo Conselheiro' && hcDetails && isValidUuid(hcDetails.responsibleUnitId)
-        ? hcDetails.responsibleUnitId.trim()
+      callingTitle === 'Sumo Conselheiro'
+        ? sanitizedHc.responsibleUnitId
         : null;
     if (responsibleUnitId) {
       const respUnit = await store.getUnitInStake(responsibleUnitId, session.stakeId);
@@ -965,6 +1310,68 @@ export async function handleUpdateLeaderAccount(
     });
     if (!delRes.ok) {
       return NextResponse.json({ error: delRes.error }, { status: 500, headers: NO_STORE_HEADERS });
+    }
+    if (target.member_id) {
+      if (rawPhone && store.updateMemberPhone) {
+        await store
+          .updateMemberPhone({ stakeId: session.stakeId, memberId: target.member_id, phone: rawPhone })
+          .catch(() => undefined);
+      }
+      if (callingTitle === 'Sumo Conselheiro') {
+        if (store.upsertStakeSumoProfile) {
+          const sumoRes = await store.upsertStakeSumoProfile({
+            stakeId: session.stakeId,
+            memberId: target.member_id,
+            unitId: responsibleUnitId,
+            quorumType: sanitizedHc.assignmentType,
+            supportDateIso,
+            responsibilities: sanitizedHc.responsibilities,
+            isAuditor: sanitizedHc.isAuditor,
+            counselorTitle: sanitizedHc.counselorTitle,
+          });
+          if (!sumoRes.ok) {
+            return NextResponse.json({ error: sumoRes.error }, { status: 500, headers: NO_STORE_HEADERS });
+          }
+        }
+        if (store.syncUnitSumoCalling) {
+          const member = await store.getMemberInStake(target.member_id, session.stakeId);
+          const originUnit = member?.unitId
+            ? await store.getUnitInStake(member.unitId, session.stakeId)
+            : null;
+          await store
+            .syncUnitSumoCalling({
+              stakeId: session.stakeId,
+              memberId: target.member_id,
+              memberName: member?.fullName || target.username,
+              memberUnitId: member?.unitId || null,
+              memberUnitName: originUnit?.name || null,
+              targetUnitId: responsibleUnitId,
+              assignmentType: sanitizedHc.assignmentType,
+              supportDateIso,
+            })
+            .catch(() => undefined);
+        }
+      } else {
+        if (store.deleteStakeSumoProfileByMember) {
+          await store
+            .deleteStakeSumoProfileByMember({ stakeId: session.stakeId, memberId: target.member_id })
+            .catch(() => undefined);
+        }
+        if (store.syncUnitSumoCalling) {
+          await store
+            .syncUnitSumoCalling({
+              stakeId: session.stakeId,
+              memberId: target.member_id,
+              memberName: '',
+              memberUnitId: null,
+              memberUnitName: null,
+              targetUnitId: null,
+              assignmentType: 'unidade',
+              supportDateIso: null,
+            })
+            .catch(() => undefined);
+        }
+      }
     }
     await store.writeAuditLog({
       stakeId: session.stakeId,

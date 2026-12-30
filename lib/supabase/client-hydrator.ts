@@ -695,6 +695,14 @@ function mapStakeConferenceStatusFromDb(
   return 'draft';
 }
 
+function formatIsoDateToBr(iso?: string | null): string | undefined {
+  const normalized = normalizeIsoDate(iso);
+  if (!normalized) return undefined;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalized);
+  if (!match) return undefined;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
 function buildEmptyPermissions(
   accessMode: 'geral' | 'restrito',
   unitFullAccess: boolean,
@@ -955,11 +963,13 @@ export function buildDbDataFromSupabaseRows(
     const profileDelegatedUnits = delegatedUnitsByUserId.get(profile.id) || (
       profile.id === session.userId ? delegatedUnitIds : []
     );
-    const profileDelegatedUnitId = profileDelegatedUnits[0] || linkedSumo?.unit_id || undefined;
-    const isRestrictedHighCouncil =
+    const resolvedResponsibleUnitId =
+      linkedSumo?.unit_id || profileDelegatedUnits[0] || undefined;
+    const isHighCouncilAccount =
       profile.role === 'estaca' &&
-      profile.access_mode === 'restrito' &&
-      Boolean(profileDelegatedUnitId);
+      (Boolean(resolvedResponsibleUnitId) ||
+        Boolean(linkedSumo) ||
+        (profile.calling_title || '').toLowerCase().includes('sumo'));
 
     const basePermissions = buildEmptyPermissions(
       profile.access_mode,
@@ -981,6 +991,8 @@ export function buildDbDataFromSupabaseRows(
       ? unitNameById.get(resolvedMemberUnitId) || ''
       : '';
 
+    const supportDateBr = formatIsoDateToBr(linkedSumo?.support_date);
+
     accountsById.set(profile.id, {
       id: profile.id,
       memberId: profile.member_id || '',
@@ -989,6 +1001,7 @@ export function buildDbDataFromSupabaseRows(
       memberUnitName: resolvedMemberUnitName,
       username: profile.username,
       phone: linkedMember?.phone || undefined,
+      supportDate: supportDateBr,
       accessArea: profile.role,
       callingTitle:
         profile.calling_title || defaultCallingTitleForRole(profile.role, profile.access_mode),
@@ -998,14 +1011,16 @@ export function buildDbDataFromSupabaseRows(
       status: profile.status,
       isSystemAdmin: Boolean(profile.is_system_admin),
       permissions: basePermissions,
-      ...(isRestrictedHighCouncil && profileDelegatedUnitId
+      ...(isHighCouncilAccount
         ? {
             highCouncilDetails: {
-              responsibleUnitId: profileDelegatedUnitId,
-              responsibleUnitName: unitNameById.get(profileDelegatedUnitId) || '',
+              responsibleUnitId: resolvedResponsibleUnitId || '',
+              responsibleUnitName: resolvedResponsibleUnitId
+                ? unitNameById.get(resolvedResponsibleUnitId) || ''
+                : '',
               assignmentType:
                 linkedSumo?.quorum_type === 'quorum_elderes' ? 'quorum_elderes' : 'unidade',
-              responsibleCounselorTitle: '',
+              responsibleCounselorTitle: linkedSumo?.stake_leader_id || '',
               responsibleCounselorName: '',
               responsibilities: Array.isArray(linkedSumo?.responsibilities)
                 ? linkedSumo.responsibilities
@@ -1659,7 +1674,7 @@ export async function hydrateLocalStoreFromSupabase(
             .eq('stake_id', session.stakeId)
             .order('id', { ascending: true })
         ),
-        session.delegatedUnitIds === undefined
+        session.role === 'estaca' || session.delegatedUnitIds === undefined
           ? fetchPaginatedSecondaryRows<UserUnitDelegationRowRaw>(
               () =>
                 client

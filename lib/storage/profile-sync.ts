@@ -37,6 +37,27 @@ export function hydrateUnitProfileLeadership(
       );
 
     const sumoGroup = profile.leadership.find((g) => g.groupName === 'Membros do Sumo');
+    const unitSumoCallings = (context.unitCallings || []).filter(
+      (c) =>
+        c.unitId === unitId &&
+        (c.organization || '').trim().toLowerCase() === 'membros do sumo' &&
+        Boolean(c.memberName?.trim())
+    );
+    const resolveCallingPhone = (memberId?: string, memberName?: string): string => {
+      if (!context.members || context.members.length === 0) return '';
+      const matched = memberId
+        ? context.members.find((m) => m.id === memberId)
+        : memberName
+        ? context.members.find(
+            (m) => m.fullName.toLowerCase().trim() === memberName.toLowerCase().trim()
+          )
+        : undefined;
+      if (matched?.phone && !isFakeOrPlaceholderPhone(matched.phone)) {
+        return normalizarTelefoneBrasil(matched.phone);
+      }
+      return '';
+    };
+
     if (sumoGroup) {
       sumoGroup.positions = sumoGroup.positions.map((pos) => {
         const normTitle = pos.title.trim().toUpperCase();
@@ -49,6 +70,20 @@ export function hydrateUnitProfileLeadership(
               phone: syncedSumo.unidade.phone || '',
               isOpen: false,
             };
+          }
+          if (!hasStakeSumoDirectory) {
+            const fromUnitCalling = unitSumoCallings.find(
+              (c) => c.title.trim().toUpperCase() === 'UNIDADE'
+            );
+            if (fromUnitCalling?.memberName) {
+              return {
+                ...pos,
+                name: fromUnitCalling.memberName,
+                memberId: fromUnitCalling.memberId,
+                phone: resolveCallingPhone(fromUnitCalling.memberId, fromUnitCalling.memberName),
+                isOpen: false,
+              };
+            }
           }
           if (hasStakeSumoDirectory) {
             return {
@@ -68,6 +103,21 @@ export function hydrateUnitProfileLeadership(
               phone: syncedSumo.quorumElderes.phone || '',
               isOpen: false,
             };
+          }
+          if (!hasStakeSumoDirectory) {
+            const fromUnitCalling = unitSumoCallings.find((c) => {
+              const t = c.title.trim().toUpperCase();
+              return t === 'QUÓRUM DE ÉLDERES' || t === 'QUORUM DE ELDERES';
+            });
+            if (fromUnitCalling?.memberName) {
+              return {
+                ...pos,
+                name: fromUnitCalling.memberName,
+                memberId: fromUnitCalling.memberId,
+                phone: resolveCallingPhone(fromUnitCalling.memberId, fromUnitCalling.memberName),
+                isOpen: false,
+              };
+            }
           }
           if (hasStakeSumoDirectory) {
             return {

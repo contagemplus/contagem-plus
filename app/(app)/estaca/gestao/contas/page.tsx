@@ -474,10 +474,25 @@ export default function GerenciamentoContasPage() {
                               acc.memberUnitName ||
                               "Unidade"}
                         </span>
-                        {acc.highCouncilDetails && (
-                          <span>
-                            <strong className="text-on-surface font-medium">Unidade Resp.:</strong>{" "}
-                            {acc.highCouncilDetails.responsibleUnitName}
+                        {acc.highCouncilDetails?.responsibleUnitName && (
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <span>
+                              <strong className="text-on-surface font-medium">Unidade Resp.:</strong>{" "}
+                              {acc.highCouncilDetails.responsibleUnitName}
+                            </span>
+                            <StatusChip
+                              size="sm"
+                              variant={
+                                acc.highCouncilDetails.assignmentType === "quorum_elderes"
+                                  ? "info"
+                                  : "neutral"
+                              }
+                              label={
+                                acc.highCouncilDetails.assignmentType === "quorum_elderes"
+                                  ? "Quórum de Élderes"
+                                  : "Unidade (Ala/Ramo)"
+                              }
+                            />
                           </span>
                         )}
                       </div>
