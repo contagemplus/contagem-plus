@@ -29,7 +29,7 @@ export function StakeBirthdaysSection({
           <button
             type="button"
             onClick={onOpenAll}
-            className="inline-flex items-center gap-1 min-h-[44px] -my-2 px-2.5 rounded-lg text-xs font-semibold text-management hover:bg-management/10 transition-colors cursor-pointer shrink-0 tabular-nums"
+            className="inline-flex items-center gap-1 min-h-[44px] -my-2 px-2.5 rounded-lg text-xs font-semibold text-management hover:bg-management/10 transition-colors cursor-pointer shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span>Ver todos ({items.length})</span>
             <MaterialSymbol name="chevron_right" size={16} aria-hidden="true" />
@@ -54,29 +54,17 @@ export function StakeBirthdaysSection({
                 name={item.fullName}
                 subtitle={subtitleParts.join(' · ')}
                 chips={
-                  <>
-                    {item.isToday ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary text-on-primary">
-                        <MaterialSymbol name="cake" size={14} aria-hidden="true" />
-                        Hoje
-                      </span>
-                    ) : (
-                      <StatusChip
-                        label={item.displayDate}
-                        variant={item.isTomorrow ? 'info' : 'neutral'}
-                      />
-                    )}
+                  item.isToday ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary text-on-primary">
+                      <MaterialSymbol name="cake" size={14} aria-hidden="true" />
+                      Hoje
+                    </span>
+                  ) : (
                     <StatusChip
-                      label={item.categoryLabel}
-                      variant={
-                        item.category === 'estaca'
-                          ? 'info'
-                          : item.category === 'bispado'
-                          ? 'success'
-                          : 'neutral'
-                      }
+                      label={item.displayDate}
+                      variant={item.isTomorrow ? 'info' : 'neutral'}
                     />
-                  </>
+                  )
                 }
                 actions={
                   <ContactActionButton

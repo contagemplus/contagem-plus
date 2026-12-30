@@ -25,6 +25,8 @@ export interface StakeUnitFrequencyStatus {
   sessionDate: string;
   hasSacrament: boolean;
   totalParticipation: number;
+  previousTotalParticipation?: number;
+  delta?: number | null;
 }
 
 export interface StakeParticipationSummary {
@@ -491,6 +493,34 @@ export function getStakeHomeSummary(
           (consolidated.totalOnline || 0)
       : 0;
 
+    const prevEval = evaluateUnitSessionLaunchStatus(
+      sessions,
+      unit.id,
+      previousSundayStr
+    );
+    let previousTotalParticipation: number | undefined;
+    if (prevEval.status === 'lancado' && prevEval.hasSacrament) {
+      const prevConsolidated = store.getConsolidatedAttendanceForDate(
+        unit.id,
+        previousSundayStr
+      );
+      if (prevConsolidated) {
+        previousTotalParticipation =
+          typeof prevConsolidated.totalParticipation === 'number'
+            ? prevConsolidated.totalParticipation
+            : (prevConsolidated.uniquePresentMemberIds?.length || 0) +
+              (prevConsolidated.totalVisitors || 0) +
+              (prevConsolidated.totalOnline || 0);
+      }
+    }
+
+    const delta =
+      status === 'lancado' &&
+      hasSacrament &&
+      typeof previousTotalParticipation === 'number'
+        ? totalParticipation - previousTotalParticipation
+        : null;
+
     return {
       unitId: unit.id,
       unitName: unit.name,
@@ -498,6 +528,8 @@ export function getStakeHomeSummary(
       sessionDate: targetSundayStr,
       hasSacrament,
       totalParticipation,
+      previousTotalParticipation,
+      delta,
     };
   });
 

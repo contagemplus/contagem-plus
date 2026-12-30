@@ -126,7 +126,7 @@ export function StakeHomeSheets({
                   onChangeMonthOffset(0);
                 }}
                 className={cn(
-                  'min-h-[44px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer',
+                  'min-h-[44px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                   birthdayFilter === 'upcoming'
                     ? 'bg-surface text-management shadow-xs font-bold'
                     : 'text-on-surface-variant hover:text-on-surface'
@@ -142,7 +142,7 @@ export function StakeHomeSheets({
                   onChangeMonthOffset(0);
                 }}
                 className={cn(
-                  'min-h-[44px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer',
+                  'min-h-[44px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                   birthdayFilter === 'week'
                     ? 'bg-surface text-management shadow-xs font-bold'
                     : 'text-on-surface-variant hover:text-on-surface'
@@ -155,7 +155,7 @@ export function StakeHomeSheets({
                 aria-pressed={birthdayFilter === 'month'}
                 onClick={() => onChangeBirthdayFilter('month')}
                 className={cn(
-                  'min-h-[44px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer',
+                  'min-h-[44px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                   birthdayFilter === 'month'
                     ? 'bg-surface text-management shadow-xs font-bold'
                     : 'text-on-surface-variant hover:text-on-surface'
@@ -170,24 +170,24 @@ export function StakeHomeSheets({
                 <div className="inline-flex items-center justify-between bg-surface border border-outline-variant/60 rounded-full py-1 px-2 min-h-[44px] w-full max-w-[320px] shadow-xs">
                   <button
                     type="button"
-                    className="flex items-center gap-1 min-h-[44px] px-2.5 rounded-full hover:bg-surface-container text-on-surface-variant transition-colors disabled:opacity-30 disabled:pointer-events-none text-xs font-bold cursor-pointer"
+                    aria-label="Mês anterior"
+                    className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full hover:bg-surface-container text-on-surface-variant transition-colors disabled:opacity-30 disabled:pointer-events-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     onClick={() => onChangeMonthOffset(selectedMonthOffset - 1)}
                     disabled={selectedMonthOffset <= 0}
                   >
-                    <MaterialSymbol name="chevron_left" size={18} aria-hidden="true" />
-                    <span>Anterior</span>
+                    <MaterialSymbol name="chevron_left" size={20} aria-hidden="true" />
                   </button>
                   <span className="text-sm font-bold px-2 capitalize select-none text-on-surface text-center flex-1">
                     {format(selectedMonthDate, 'MMMM', { locale: ptBR })}
                   </span>
                   <button
                     type="button"
-                    className="flex items-center gap-1 min-h-[44px] px-2.5 rounded-full hover:bg-surface-container text-on-surface-variant transition-colors disabled:opacity-30 disabled:pointer-events-none text-xs font-bold cursor-pointer"
+                    aria-label="Próximo mês"
+                    className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full hover:bg-surface-container text-on-surface-variant transition-colors disabled:opacity-30 disabled:pointer-events-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     onClick={() => onChangeMonthOffset(selectedMonthOffset + 1)}
                     disabled={selectedMonthOffset >= 3}
                   >
-                    <span>Próximo</span>
-                    <MaterialSymbol name="chevron_right" size={18} aria-hidden="true" />
+                    <MaterialSymbol name="chevron_right" size={20} aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -210,7 +210,7 @@ export function StakeHomeSheets({
                     aria-pressed={isActive}
                     onClick={() => onChangeBirthdayCategory(cat.id)}
                     className={cn(
-                      'min-h-[44px] px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer',
+                      'min-h-[44px] px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                       isActive
                         ? 'bg-info-container text-on-info-container border-info-border font-bold'
                         : 'bg-surface text-on-surface-variant border-outline-variant/50 hover:bg-surface-container-low'
@@ -258,31 +258,19 @@ export function StakeHomeSheets({
                         name={item.fullName}
                         subtitle={subtitleParts.join(' · ')}
                         chips={
-                          <>
-                            {item.isToday ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary text-on-primary">
-                                <MaterialSymbol name="cake" size={14} aria-hidden="true" />
-                                Hoje
-                              </span>
-                            ) : (
-                              <StatusChip
-                                label={
-                                  birthdayFilter === 'month' ? formattedDayMonth : item.displayDate
-                                }
-                                variant={item.isTomorrow ? 'info' : 'neutral'}
-                              />
-                            )}
+                          item.isToday ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary text-on-primary">
+                              <MaterialSymbol name="cake" size={14} aria-hidden="true" />
+                              Hoje
+                            </span>
+                          ) : (
                             <StatusChip
-                              label={item.categoryLabel}
-                              variant={
-                                item.category === 'estaca'
-                                  ? 'info'
-                                  : item.category === 'bispado'
-                                  ? 'success'
-                                  : 'neutral'
+                              label={
+                                birthdayFilter === 'month' ? formattedDayMonth : item.displayDate
                               }
+                              variant={item.isTomorrow ? 'info' : 'neutral'}
                             />
-                          </>
+                          )
                         }
                         actions={
                           <ContactActionButton
@@ -342,13 +330,14 @@ export function StakeHomeSheets({
                 key={item.unitId}
                 href={`/estaca/inicio/unidades/${item.unitId}`}
                 onClick={onCloseActiveSheet}
-                className="flex items-center justify-between p-3.5 min-h-[52px] hover:bg-surface-container-low transition-colors"
+                className="flex items-center justify-between p-3.5 min-h-[52px] hover:bg-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
               >
                 <span className="font-semibold text-sm text-on-surface">
                   {item.unitName}
                 </span>
                 <div className="flex items-center gap-2 shrink-0">
                   <StatusChip
+                    className="tabular-nums"
                     variant="neutral"
                     label={`${item.count} ${item.count === 1 ? 'pessoa' : 'pessoas'}`}
                   />
@@ -356,7 +345,7 @@ export function StakeHomeSheets({
                     name="chevron_right"
                     size={18}
                     aria-hidden="true"
-                    className="text-on-surface-variant/60"
+                    className="text-outline"
                   />
                 </div>
               </Link>
@@ -371,7 +360,7 @@ export function StakeHomeSheets({
                 key={item.unitId}
                 href={`/estaca/inicio/unidades/${item.unitId}`}
                 onClick={onCloseActiveSheet}
-                className="flex items-center justify-between p-3.5 min-h-[52px] hover:bg-surface-container-low transition-colors"
+                className="flex items-center justify-between p-3.5 min-h-[52px] hover:bg-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
               >
                 <div className="min-w-0 pr-2">
                   <span className="font-semibold text-sm text-on-surface block truncate">
@@ -385,6 +374,7 @@ export function StakeHomeSheets({
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <StatusChip
+                    className="tabular-nums"
                     variant="neutral"
                     label={`${item.count} ${activeSheet.unitSuffix}`}
                   />
@@ -392,7 +382,7 @@ export function StakeHomeSheets({
                     name="chevron_right"
                     size={18}
                     aria-hidden="true"
-                    className="text-on-surface-variant/60"
+                    className="text-outline"
                   />
                 </div>
               </Link>
@@ -407,7 +397,7 @@ export function StakeHomeSheets({
                 key={item.unitId}
                 href={`/estaca/inicio/unidades/${item.unitId}`}
                 onClick={onCloseActiveSheet}
-                className="flex items-center justify-between p-3.5 min-h-[52px] hover:bg-surface-container-low transition-colors"
+                className="flex items-center justify-between p-3.5 min-h-[52px] hover:bg-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
               >
                 <span className="font-semibold text-sm text-on-surface">
                   {item.unitName}
@@ -418,7 +408,7 @@ export function StakeHomeSheets({
                     name="chevron_right"
                     size={18}
                     aria-hidden="true"
-                    className="text-on-surface-variant/60"
+                    className="text-outline"
                   />
                 </div>
               </Link>

@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { Card, MaterialSymbol } from '@/components/design-system';
+import { Card, FilterChip, MaterialSymbol, StatusChip } from '@/components/design-system';
 import type { StakeUnitFrequencyStatus } from '@/lib/services/stake-home';
 import { cn } from '@/lib/utils';
 
@@ -22,15 +22,40 @@ export function StakeUnitsSection({
   onChangeFilter,
 }: StakeUnitsSectionProps) {
   const effectiveFilter = pendingCount === 0 ? 'all' : unitFilter;
-  const displayedUnits =
+  const filteredUnits =
     effectiveFilter === 'pending'
       ? units.filter((u) => u.status === 'pendente')
       : units;
 
+  // Ordenação orientada à ação e comparação:
+  // 1) Pendentes no topo (alfabética)
+  // 2) Lançadas com reunião (maior participação primeiro)
+  // 3) Sem reunião (alfabética)
+  const displayedUnits = [...filteredUnits].sort((a, b) => {
+    const rank = (u: StakeUnitFrequencyStatus) => {
+      if (u.status === 'pendente') return 0;
+      if (u.hasSacrament) return 1;
+      return 2;
+    };
+    const rDiff = rank(a) - rank(b);
+    if (rDiff !== 0) return rDiff;
+    if (rank(a) === 1 && a.totalParticipation !== b.totalParticipation) {
+      return b.totalParticipation - a.totalParticipation;
+    }
+    return a.unitName.localeCompare(b.unitName, 'pt-BR');
+  });
+
+  const maxUnitTotal = Math.max(
+    1,
+    ...units
+      .filter((u) => u.status === 'lancado' && u.hasSacrament)
+      .map((u) => u.totalParticipation)
+  );
+
   return (
     <Card
       id="grid-participacao-unidades"
-      className="p-4 sm:p-5 border border-outline-variant/40 bg-surface-container-lowest flex flex-col justify-between gap-3 h-full"
+      className="p-4 sm:p-5 border border-outline-variant/35 bg-surface shadow-card flex flex-col justify-between gap-3 h-full"
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -38,52 +63,45 @@ export function StakeUnitsSection({
             <h2 className="text-base sm:text-lg font-bold text-on-surface">
               Frequência das unidades
             </h2>
-            <span className="text-xs font-semibold text-on-info-container bg-info-container px-2.5 py-0.5 rounded-full tabular-nums">
+            <span className="text-xs font-semibold text-on-info-container bg-info-container px-2.5 py-0.5 rounded-full tabular-nums shrink-0">
               {launchedUnitsCount}/{totalUnitsCount}
             </span>
           </div>
 
           {pendingCount > 0 && (
             <div
-              className="inline-flex p-0.5 rounded-xl bg-surface-container-low border border-outline-variant/40 text-xs gap-1"
+              className="flex flex-wrap items-center gap-1.5"
               role="group"
               aria-label="Filtrar unidades"
             >
-              <button
-                type="button"
-                aria-pressed={effectiveFilter === 'all'}
+              <FilterChip
+                label="Todas"
+                isSelected={effectiveFilter === 'all'}
                 onClick={() => onChangeFilter('all')}
-                className={cn(
-                  'min-h-[44px] px-3 rounded-lg font-semibold transition-colors cursor-pointer',
-                  effectiveFilter === 'all'
-                    ? 'bg-surface text-management shadow-2xs font-bold'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                )}
-              >
-                Todas
-              </button>
-              <button
-                type="button"
-                aria-pressed={effectiveFilter === 'pending'}
+              />
+              <FilterChip
+                label={`Pendentes (${pendingCount})`}
+                isSelected={effectiveFilter === 'pending'}
                 onClick={() => onChangeFilter('pending')}
-                className={cn(
-                  'min-h-[44px] px-3 rounded-lg font-semibold transition-colors cursor-pointer',
-                  effectiveFilter === 'pending'
-                    ? 'bg-warning-container text-on-warning-container font-bold'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                )}
-              >
-                Pendentes ({pendingCount})
-              </button>
+              />
             </div>
           )}
         </div>
 
         {displayedUnits.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2">
+          <div className="divide-y divide-outline-variant/25 -mx-4 sm:-mx-5 border-t border-outline-variant/20">
             {displayedUnits.map((unit) => {
               const isLancado = unit.status === 'lancado';
               const isNoSacrament = isLancado && !unit.hasSacrament;
+              const barWidthPct =
+                isLancado && unit.hasSacrament && unit.totalParticipation > 0
+                  ? Math.max(4, Math.round((unit.totalParticipation / maxUnitTotal) * 100))
+                  : 0;
+              const hasDelta =
+                isLancado &&
+                unit.hasSacrament &&
+                typeof unit.delta === 'number' &&
+                unit.delta !== 0;
 
               return (
                 <Link
@@ -91,48 +109,70 @@ export function StakeUnitsSection({
                   href={`/estaca/inicio/unidades/${unit.unitId}`}
                   id={`participacao-unidade-${unit.unitId}`}
                   className={cn(
-                    'rounded-xl p-3 border transition-colors flex flex-col justify-between min-h-[72px] group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                    'flex flex-col justify-center min-h-[52px] px-4 sm:px-5 py-3 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
                     isLancado
-                      ? 'bg-surface border-outline-variant/30 hover:border-management/40 hover:bg-surface-container-low/60'
-                      : 'bg-warning-container/70 border-warning-border hover:bg-warning-container'
+                      ? 'hover:bg-surface-container-low/70'
+                      : 'bg-warning-container/45 hover:bg-warning-container/75'
                   )}
                 >
-                  <div className="flex items-start justify-between gap-1.5">
-                    <span className="text-xs font-semibold text-on-surface leading-snug line-clamp-1 group-hover:text-management transition-colors">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-on-surface leading-snug break-words min-w-0 group-hover:text-management transition-colors">
                       {unit.unitName}
                     </span>
-                    <MaterialSymbol
-                      name="chevron_right"
-                      size={16}
-                      aria-hidden="true"
-                      className="text-on-surface-variant/60 shrink-0 group-hover:translate-x-0.5 transition-transform"
-                    />
+
+                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                      {isNoSacrament ? (
+                        <span className="text-xs font-medium text-on-surface-variant">
+                          Sem reunião
+                        </span>
+                      ) : isLancado ? (
+                        <>
+                          {hasDelta && (
+                            <span
+                              className={cn(
+                                'text-xs font-semibold tabular-nums',
+                                unit.delta! > 0
+                                  ? 'text-on-success-container'
+                                  : 'text-on-error-container'
+                              )}
+                              aria-label={`Variação de ${
+                                unit.delta! > 0 ? `+${unit.delta}` : unit.delta
+                              } em relação ao domingo anterior`}
+                            >
+                              {unit.delta! > 0 ? `+${unit.delta}` : unit.delta}
+                            </span>
+                          )}
+                          <span className="text-base font-bold text-on-surface tracking-tight tabular-nums min-w-[2.5ch] text-right">
+                            {unit.totalParticipation.toLocaleString('pt-BR')}
+                          </span>
+                        </>
+                      ) : (
+                        <StatusChip
+                          variant="warning"
+                          icon="schedule"
+                          label="Pendente"
+                        />
+                      )}
+                      <MaterialSymbol
+                        name="chevron_right"
+                        size={18}
+                        aria-hidden="true"
+                        className="text-outline shrink-0 group-hover:translate-x-0.5 transition-transform"
+                      />
+                    </div>
                   </div>
 
-                  <div className="mt-1.5 flex items-center justify-between gap-1">
-                    {isNoSacrament ? (
-                      <span className="text-xs font-medium text-on-surface-variant">
-                        Sem reunião
-                      </span>
-                    ) : isLancado ? (
-                      <>
-                        <span className="text-xl font-bold text-on-surface tracking-tight tabular-nums leading-none">
-                          {unit.totalParticipation.toLocaleString('pt-BR')}
-                        </span>
-                        <MaterialSymbol
-                          name="check_circle"
-                          size={16}
-                          aria-hidden="true"
-                          className="text-on-success-container shrink-0"
-                        />
-                      </>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-on-warning-container">
-                        <MaterialSymbol name="schedule" size={15} aria-hidden="true" />
-                        <span>Pendente</span>
-                      </span>
-                    )}
-                  </div>
+                  {barWidthPct > 0 && (
+                    <div
+                      className="mt-1.5 h-1.5 w-full rounded-full bg-surface-container-low overflow-hidden"
+                      aria-hidden="true"
+                    >
+                      <div
+                        className="h-full rounded-full bg-management/75 transition-all duration-300"
+                        style={{ width: `${barWidthPct}%` }}
+                      />
+                    </div>
+                  )}
                 </Link>
               );
             })}

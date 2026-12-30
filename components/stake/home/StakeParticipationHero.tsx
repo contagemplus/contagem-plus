@@ -11,15 +11,9 @@ import { cn } from '@/lib/utils';
 
 interface StakeParticipationHeroProps {
   summary: StakeHomeSummary;
-  allUnitsLaunched: boolean;
-  launchProgressPercent: number;
 }
 
-export function StakeParticipationHero({
-  summary,
-  allUnitsLaunched,
-  launchProgressPercent,
-}: StakeParticipationHeroProps) {
+export function StakeParticipationHero({ summary }: StakeParticipationHeroProps) {
   const { participation } = summary;
   const recentSundays = participation.recentSundays ?? [];
   const maxRecentTotal = Math.max(1, ...recentSundays.map((item) => item.total));
@@ -28,7 +22,7 @@ export function StakeParticipationHero({
   );
 
   const comparisonLabel = participation.isPartialComparison
-    ? `Mesma base (${participation.previousSundayDisplay}): ${
+    ? `Mesma base (${participation.previousSundayDisplay.slice(0, 5)}): ${
         participation.sameBaseDifferenceText ?? participation.differenceText
       }`
     : `Anterior (${participation.previousSundayDisplay.slice(0, 5)}): ${participation.previousTotal.toLocaleString(
@@ -51,14 +45,19 @@ export function StakeParticipationHero({
   return (
     <Card
       id="card-participacao-estaca"
-      className="p-4 sm:p-5 border border-outline-variant/40 bg-surface-container-lowest flex flex-col justify-between gap-4 h-full"
+      className="p-4 sm:p-5 border border-outline-variant/35 bg-surface shadow-card flex flex-col justify-between gap-4 h-full"
     >
       <div className="space-y-3.5">
-        {/* Cabeçalho em 1 linha: Título + Variação */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base sm:text-lg font-bold text-on-surface text-balance">
-            Participação da Estaca
-          </h2>
+        {/* Cabeçalho: Título + Data de referência + Tendência/Parcial */}
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-on-surface text-balance leading-snug">
+              Participação da Estaca
+            </h2>
+            <p className="text-xs font-medium text-on-surface-variant tabular-nums mt-0.5">
+              Dom. {summary.targetSundayDisplay.slice(0, 5)}
+            </p>
+          </div>
 
           {participation.isPartialComparison ? (
             <StatusChip
@@ -155,27 +154,9 @@ export function StakeParticipationHero({
             </>
           )}
         </div>
-
-        {/* Barra de progresso aparece somente quando houver alas pendentes */}
-        {summary.totalUnitsCount > 0 && !allUnitsLaunched && (
-          <div className="space-y-1.5 pt-1" id="progress-preenchimento-estaca">
-            <div className="h-1.5 w-full rounded-full bg-surface-container-high overflow-hidden">
-              <div
-                className="h-full rounded-full bg-management transition-all duration-300"
-                style={{ width: `${launchProgressPercent}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-xs text-on-surface-variant tabular-nums">
-              <span>Envio das unidades</span>
-              <span className="font-semibold text-on-surface">
-                {summary.launchedUnitsCount}/{summary.totalUnitsCount} ({launchProgressPercent}%)
-              </span>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Tendência dos últimos 4 domingos integrada diretamente no card */}
+      {/* Tendência dos últimos 4 domingos com escala proporcional real a partir de zero */}
       {recentSundays.length > 0 && (
         <div className="border-t border-outline-variant/25 pt-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -184,7 +165,7 @@ export function StakeParticipationHero({
             </span>
             <Link
               href="/estaca/dados"
-              className="inline-flex items-center gap-0.5 min-h-[44px] -my-2 px-2 rounded-lg text-xs font-semibold text-management hover:bg-management/10 transition-colors shrink-0"
+              className="inline-flex items-center gap-0.5 min-h-[44px] -my-2 px-2 rounded-lg text-xs font-semibold text-management hover:bg-management/10 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <span>Indicadores</span>
               <MaterialSymbol name="chevron_right" size={16} aria-hidden="true" />
@@ -201,7 +182,7 @@ export function StakeParticipationHero({
               const hasValue = item.total > 0;
               const isConf = Boolean(item.isStakeConference);
               const heightPct = hasValue
-                ? Math.max(20, Math.round((item.total / maxRecentTotal) * 100))
+                ? Math.round((item.total / maxRecentTotal) * 100)
                 : 0;
 
               return (
@@ -218,25 +199,30 @@ export function StakeParticipationHero({
                   >
                     {hasValue ? item.total.toLocaleString('pt-BR') : '—'}
                   </span>
-                  <div className="w-full h-11 flex items-end justify-center px-2">
+                  <div className="w-full h-14 flex items-end justify-center px-2">
                     {hasValue ? (
                       <div
                         className={cn(
-                          'w-full max-w-[32px] rounded-t-md transition-all',
+                          'w-full max-w-[32px] min-h-[4px] rounded-t-md transition-all',
                           isConf
                             ? 'bg-attention'
                             : isCurrent
                             ? 'bg-management'
-                            : 'bg-management/30'
+                            : 'bg-management/65'
                         )}
                         style={{ height: `${heightPct}%` }}
                       />
                     ) : (
-                      <div className="w-full max-w-[32px] border-b-2 border-dashed border-outline-variant/60" />
+                      <div className="w-full max-w-[32px] border-b-2 border-dashed border-outline-variant/70" />
                     )}
                   </div>
-                  <span className="text-xs font-medium text-on-surface-variant tabular-nums">
+                  <span className="text-xs font-medium text-on-surface-variant tabular-nums text-center leading-tight">
                     {item.shortLabel}
+                    {isConf && hasValue && (
+                      <span className="block text-xs font-semibold text-on-attention-container">
+                        Conf.
+                      </span>
+                    )}
                   </span>
                 </div>
               );
