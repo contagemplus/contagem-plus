@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
-import { Input, PrimaryButton, MaterialSymbol, UnitIcon, StepTransition } from '@/components/design-system';
+import { Input, PrimaryButton, SecondaryButton, MaterialSymbol, UnitIcon, StepTransition } from '@/components/design-system';
 import { verifyUserPassword } from '@/lib/services/account-management';
 import { getHomePathForUser } from '@/lib/services/account-permissions';
 import {
@@ -19,7 +19,7 @@ import { hydrateLocalStoreFromSupabase } from '@/lib/supabase/client-hydrator';
 import { initSupabaseRemoteSyncBridge } from '@/lib/supabase/remote-sync-bridge';
 import { User } from '@/lib/types';
 
-type InvalidField = 'username' | 'password' | 'confidentiality' | null;
+type InvalidField = 'username' | 'password' | 'confidentiality' | 'totp' | null;
 
 function navigateTo(path: string) {
   if (typeof window !== 'undefined') {
@@ -45,8 +45,10 @@ export default function Login() {
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const confidentialityRef = useRef<HTMLInputElement>(null);
 
-  // Controle de etapa: credenciais ou escolha de base (Estaca vs Unidade)
-  const [step, setStep] = useState<'credentials' | 'select_base'>('credentials');
+  // Controle de etapa: credenciais, verificação MFA TOTP ou escolha de base (Estaca vs Unidade)
+  const [step, setStep] = useState<'credentials' | 'mfa_totp' | 'select_base'>('credentials');
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState('');
   const [authenticatedStakeUser, setAuthenticatedStakeUser] = useState<User | null>(null);
   const [isSelecaoMode, setIsSelecaoMode] = useState(false);
 
@@ -192,6 +194,8 @@ export default function Login() {
         });
         const data = (await res.json().catch(() => ({}))) as {
           error?: string;
+          mfaRequired?: boolean;
+          factorId?: string;
           user?: User & {
             email?: string | null;
             accessMode?: 'geral' | 'restrito';
@@ -199,7 +203,22 @@ export default function Login() {
             unitFullAccess?: boolean;
           };
         };
-        if (!res.ok || !data.user) {
+        if (!res.ok) {
+          justLoggedInRef.current = false;
+          failValidation('password', data.error || 'Credenciais inválidas.');
+          setIsSubmitting(false);
+          return;
+        }
+        if (data.mfaRequired && data.factorId) {
+          setMfaFactorId(data.factorId);
+          setTotpCode('');
+          setError('');
+          setInvalidField(null);
+          setStep('mfa_totp');
+          setIsSubmitting(false);
+          return;
+        }
+        if (!data.user) {
           justLoggedInRef.current = false;
           failValidation('password', data.error || 'Credenciais inválidas.');
           setIsSubmitting(false);
@@ -308,6 +327,118 @@ export default function Login() {
       console.error('Erro no login:', err);
       justLoggedInRef.current = false;
       setError('Ocorreu um erro ao entrar. Tente novamente.');
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleVerifyTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setInvalidField(null);
+
+    const cleanCode = totpCode.replace(/\D/g, '');
+    if (!mfaFactorId || cleanCode.length !== 6) {
+      setError('Digite o código de 6 dígitos exibido no aplicativo autenticador.');
+      setInvalidField('totp');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/mfa/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          factorId: mfaFactorId,
+          code: cleanCode,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        user?: User & {
+          email?: string | null;
+          accessMode?: 'geral' | 'restrito';
+          unitAccessScope?: 'full' | 'missionary_coordination' | null;
+          unitFullAccess?: boolean;
+        };
+      };
+      if (!res.ok || !data.user) {
+        setError(data.error || 'Código inválido ou expirado. Tente novamente.');
+        setInvalidField('totp');
+        setIsSubmitting(false);
+        return;
+      }
+
+      const hydration = await hydrateLocalStoreFromSupabase(
+        {
+          userId: data.user.id,
+          username: data.user.username,
+          email: data.user.email,
+          role: data.user.role,
+          stakeId: data.user.stakeId || '',
+          unitId: data.user.unitId ?? null,
+          accessMode: data.user.accessMode,
+          unitAccessScope: data.user.unitAccessScope,
+          unitFullAccess: data.user.unitFullAccess,
+        },
+        { force: true }
+      );
+      if (!hydration.ok) {
+        setError(hydration.error || 'Não foi possível carregar os dados da estaca. Tente novamente.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      const sessionUser: User = {
+        id: data.user.id,
+        username: data.user.username,
+        role: data.user.role,
+        stakeId: data.user.stakeId,
+        unitId: data.user.unitId,
+      };
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('contagem_stake_user');
+        sessionStorage.removeItem('contagem_stake_user');
+        const targetStorage = rememberMe ? localStorage : sessionStorage;
+        const otherStorage = rememberMe ? sessionStorage : localStorage;
+        otherStorage.removeItem('auth_user');
+        targetStorage.setItem('auth_user', JSON.stringify(sessionUser));
+      }
+      if (sessionUser.stakeId) {
+        initSupabaseRemoteSyncBridge({
+          userId: sessionUser.id,
+          stakeId: sessionUser.stakeId,
+        });
+      }
+      setSessionUser?.(sessionUser);
+      setMfaFactorId(null);
+      setTotpCode('');
+      if (sessionUser.role === 'estaca') {
+        setAuthenticatedStakeUser(sessionUser);
+        setStep('select_base');
+        setIsSubmitting(false);
+      } else {
+        navigateTo(getHomePathForUser(sessionUser));
+      }
+    } catch {
+      setError('Não foi possível validar o código agora. Tente novamente.');
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCancelMfa = async () => {
+    setIsSubmitting(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignora erro de rede ao cancelar MFA
+    } finally {
+      justLoggedInRef.current = false;
+      setMfaFactorId(null);
+      setTotpCode('');
+      setError('');
+      setInvalidField(null);
+      setStep('credentials');
       setIsSubmitting(false);
     }
   };
@@ -538,6 +669,76 @@ export default function Login() {
                 <p className="text-xs text-on-surface-variant text-center pt-5">
                   Acesso restrito à liderança da Estaca Contagem.
                 </p>
+              </div>
+            ) : step === 'mfa_totp' ? (
+              <div>
+                <div className="w-12 h-12 rounded-full bg-info-container text-on-info-container flex items-center justify-center mb-4">
+                  <MaterialSymbol name="verified_user" size={24} />
+                </div>
+                <h1 className="text-2xl sm:text-[26px] font-bold text-on-surface tracking-tight leading-tight">
+                  Verificação em 2 fatores
+                </h1>
+                <p className="text-sm text-on-surface-variant mt-1.5 mb-6 leading-relaxed">
+                  Abra seu aplicativo autenticador e digite o código de 6 dígitos para concluir o acesso.
+                </p>
+
+                <form onSubmit={handleVerifyTotp} noValidate className="space-y-4">
+                  {error && (
+                    <div
+                      id="mfa-error-alert"
+                      role="alert"
+                      aria-live="polite"
+                      className="p-3.5 bg-error-container border border-error-border text-on-error-container rounded-xl text-sm font-medium flex items-center gap-2.5"
+                    >
+                      <MaterialSymbol name="error" size={20} className="text-on-error-container shrink-0" />
+                      <span className="flex-1 leading-snug">{error}</span>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="block text-sm font-semibold text-on-surface" htmlFor="totp-code">
+                      Código de verificação
+                    </label>
+                    <Input
+                      id="totp-code"
+                      name="totpCode"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder="000000"
+                      value={totpCode}
+                      aria-invalid={invalidField === 'totp' || undefined}
+                      aria-describedby={error && invalidField === 'totp' ? 'mfa-error-alert' : undefined}
+                      onFocus={handleFieldFocus}
+                      onBlur={handleFieldBlur}
+                      onChange={(e) => {
+                        setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                        if (error) setError('');
+                        if (invalidField === 'totp') setInvalidField(null);
+                      }}
+                      className="h-12 text-center text-xl font-bold tracking-[0.35em] tabular-nums rounded-xl bg-surface-container-low/45 focus:bg-surface"
+                    />
+                  </div>
+
+                  <PrimaryButton
+                    type="submit"
+                    isLoading={isSubmitting}
+                    disabled={totpCode.length !== 6}
+                    className="w-full h-12 rounded-xl text-base font-semibold"
+                  >
+                    Verificar e entrar
+                  </PrimaryButton>
+
+                  <SecondaryButton
+                    type="button"
+                    onClick={() => void handleCancelMfa()}
+                    disabled={isSubmitting}
+                    className="w-full min-h-[44px] rounded-xl text-sm font-semibold"
+                  >
+                    Voltar para login
+                  </SecondaryButton>
+                </form>
               </div>
             ) : (
               <div>

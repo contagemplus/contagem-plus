@@ -551,7 +551,7 @@ describe('02.04 — Autenticação e autorização server-side', () => {
         },
       }
     );
-    assert.equal(capturedReqRedirect, 'https://preview.example.test/auth/callback?next=/login');
+    assert.equal(capturedReqRedirect, 'https://preview.example.test/auth/callback?next=/redefinir-senha');
 
     let capturedGenRedirect = '';
     await handleGenerateRecoveryLink(
@@ -575,6 +575,6 @@ describe('02.04 — Autenticação e autorização server-side', () => {
         writeAuditLog: async () => {},
       }
     );
-    assert.equal(capturedGenRedirect, 'https://preview.example.test/auth/callback?next=/login');
+    assert.equal(capturedGenRedirect, 'https://preview.example.test/auth/callback?next=/redefinir-senha');
   });
 });
