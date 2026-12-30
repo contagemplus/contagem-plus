@@ -69,6 +69,7 @@ export interface SupabaseHydrationSession {
   unitFullAccess?: boolean;
   delegatedUnitIds?: string[];
   callingTitle?: string | null;
+  memberName?: string | null;
 }
 
 export type SupabaseHydrationResult =
@@ -993,10 +994,19 @@ export function buildDbDataFromSupabaseRows(
 
     const supportDateBr = formatIsoDateToBr(linkedSumo?.support_date);
 
+    const selfMemberName =
+      profile.id === session.userId && session.memberName?.trim()
+        ? session.memberName.trim()
+        : undefined;
+
     accountsById.set(profile.id, {
       id: profile.id,
       memberId: profile.member_id || '',
-      memberName: linkedMember?.fullName || profile.calling_title || profile.username,
+      memberName:
+        linkedMember?.fullName ||
+        selfMemberName ||
+        profile.calling_title ||
+        profile.username,
       memberUnitId: resolvedMemberUnitId,
       memberUnitName: resolvedMemberUnitName,
       username: profile.username,
@@ -1053,7 +1063,7 @@ export function buildDbDataFromSupabaseRows(
     accountsById.set(session.userId, {
       id: session.userId,
       memberId: '',
-      memberName: session.callingTitle || session.username,
+      memberName: session.memberName?.trim() || session.callingTitle || session.username,
       memberUnitId: session.unitId || '',
       memberUnitName: session.unitId ? unitNameById.get(session.unitId) || '' : '',
       username: session.username,

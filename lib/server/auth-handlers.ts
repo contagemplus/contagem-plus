@@ -479,10 +479,41 @@ export async function handleAuthMe(
   if (!resolved.ok) {
     return NextResponse.json({ error: resolved.error }, { status: resolved.status, headers: NO_STORE_HEADERS });
   }
+
+  let memberName: string | null = null;
+  if (
+    resolved.session.backend === 'supabase' &&
+    resolved.session.memberId &&
+    !resolved.session.isSystemAdmin &&
+    (deps?.useSupabase ?? isSupabaseBackendEnabled())
+  ) {
+    try {
+      const admin = createSupabaseAdminClient();
+      const { data: ownMember } = await admin
+        .from('members')
+        .select('full_name')
+        .eq('id', resolved.session.memberId)
+        .eq('stake_id', resolved.session.stakeId)
+        .maybeSingle();
+      if (ownMember?.full_name) {
+        memberName = String(ownMember.full_name).trim() || null;
+      }
+    } catch {
+      // Silencia indisponibilidade do client admin (ex.: testes sem env vars)
+    }
+  }
+
+  // Nunca expõe a flag interna de conta superior oculta ao navegador.
+  const { isSystemAdmin: _omitAdmin, ...publicSession } = resolved.session;
+  void _omitAdmin;
+
   return NextResponse.json(
     {
       ok: true,
-      session: resolved.session,
+      session: {
+        ...publicSession,
+        ...(memberName ? { memberName } : {}),
+      },
       mfa: evaluatePrivilegedMfaRequirement(resolved.session),
     },
     { headers: NO_STORE_HEADERS }

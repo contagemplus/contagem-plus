@@ -28,6 +28,9 @@ export interface VerifiedServerSession {
   permissionsOverride: { modules?: { conselho?: Record<string, string>; gestao?: Record<string, string> } } | null;
   status: 'active';
   aal?: 'aal1' | 'aal2' | null;
+  memberId?: string | null;
+  callingTitle?: string | null;
+  isSystemAdmin?: boolean;
 }
 
 export interface LocalSignedSessionPayload {
@@ -62,6 +65,9 @@ export interface AuthGuardDeps {
       unit_full_access: boolean;
       permissions_override: VerifiedServerSession['permissionsOverride'];
       status: 'pending' | 'active' | 'inactive';
+      member_id?: string | null;
+      calling_title?: string | null;
+      is_system_admin?: boolean | null;
     } | null;
     delegatedUnitIds: string[];
   } | null>;
@@ -335,7 +341,7 @@ export async function loadSupabaseSessionWithClient(
     supabase
       .from('user_profiles')
       .select(
-        'stake_id, unit_id, username, email, role, access_mode, unit_access_scope, unit_full_access, permissions_override, status'
+        'stake_id, unit_id, member_id, calling_title, username, email, role, access_mode, unit_access_scope, unit_full_access, permissions_override, status, is_system_admin'
       )
       .eq('id', user.id)
       .maybeSingle(),
@@ -423,6 +429,9 @@ export async function resolveServerSession(
         permissionsOverride: result.profile.permissions_override,
         status: 'active',
         aal: result.aal,
+        memberId: result.profile.member_id ?? null,
+        callingTitle: result.profile.calling_title ?? null,
+        isSystemAdmin: Boolean(result.profile.is_system_admin),
       },
     };
   }
