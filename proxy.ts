@@ -9,6 +9,7 @@ const PUBLIC_API_PREFIXES = [
   '/api/auth/login',
   '/api/auth/logout',
   '/api/auth/recovery/request',
+  '/api/auth/recovery/update-password',
   '/api/auth/invites/accept',
   '/api/conference-forms/image/',
 ];

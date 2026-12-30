@@ -24,6 +24,7 @@ import {
   createPasswordResetToken,
   formatPasswordResetCopyMessage,
 } from "@/lib/services/account-management";
+import { isSupabaseBackendEnabled } from "@/lib/supabase/config";
 
 export default function RecuperarContaPage() {
   const dbTick = useDbSubscribe();
@@ -126,11 +127,56 @@ export default function RecuperarContaPage() {
   }, [accounts, leaderSearchQuery]);
 
   // Geração / renovação do link de recuperação
-  const handleGenerateLink = () => {
+  const supabaseMode = isSupabaseBackendEnabled();
+  const handleGenerateLink = async () => {
     if (!selectedAccount) return;
 
     setIsGenerating(true);
     try {
+      if (supabaseMode) {
+        const res = await fetch("/api/auth/recovery/generate-link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetUserId: selectedAccount.id }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          recoveryUrl?: string;
+        };
+        if (!res.ok || !data.recoveryUrl) {
+          throw new Error(data.error || "Não foi possível gerar o link de recuperação no servidor.");
+        }
+        const nowIso = new Date().toISOString();
+        const expiresIso = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+        const syntheticToken: PasswordResetToken = {
+          id: `supa_reset_${Date.now()}`,
+          accountId: selectedAccount.id,
+          username: selectedAccount.username,
+          email: selectedAccount.email || "",
+          memberName: selectedAccount.memberName,
+          token: "supabase",
+          createdAt: nowIso,
+          expiresAt: expiresIso,
+          status: "Pendente",
+        };
+        const msg = [
+          "Olá! Segue o seu link seguro para redefinir a senha no Contagem+:",
+          "",
+          data.recoveryUrl,
+          "",
+          "Este link é de uso único e temporário. Após salvar a nova senha, entre normalmente com seu usuário.",
+        ].join("\n");
+
+        setGeneratedReset({
+          token: syntheticToken,
+          url: data.recoveryUrl,
+        });
+        setCustomMessage(msg);
+        setIsEditingMessage(false);
+        toast.success("Link seguro de recuperação gerado pelo servidor!");
+        return;
+      }
+
       const { resetToken } = createPasswordResetToken(selectedAccount.id);
       const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
       const url = `${origin}/redefinir-senha/${resetToken.token}`;
@@ -481,14 +527,24 @@ export default function RecuperarContaPage() {
                   <StatusChip
                     variant="warning"
                     icon="timer"
-                    label={`Expira em 30 minutos (às ${expiresAtFormatted})`}
+                    label={
+                      supabaseMode
+                        ? "Link temporário de uso único"
+                        : `Expira em 30 minutos (às ${expiresAtFormatted})`
+                    }
                   />
                 </div>
 
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  <strong className="text-on-surface">Armazenamento local:</strong> nesta fase em{" "}
-                  <code className="font-mono">localStorage</code>, teste o link no mesmo navegador e dispositivo em que foi emitido.
-                </p>
+                {supabaseMode ? (
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    <strong className="text-on-surface">Pronto para envio:</strong> envie este link diretamente ao líder (ex.: WhatsApp). Ele poderá abrir em qualquer dispositivo e definir uma nova senha sem consumir limite de e-mail.
+                  </p>
+                ) : (
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    <strong className="text-on-surface">Armazenamento local:</strong> nesta fase em{" "}
+                    <code className="font-mono">localStorage</code>, teste o link no mesmo navegador e dispositivo em que foi emitido.
+                  </p>
+                )}
 
                 {/* Botões de Ação */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">

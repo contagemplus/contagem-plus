@@ -100,6 +100,16 @@ export interface AuthHandlerDeps extends AuthGuardDeps {
     tokenHash: string;
     type: AllowedOtpType;
   }) => Promise<{ ok: boolean }>;
+  recoveryUpdateAdapter?: {
+    getCurrentUser: () => Promise<{ id: string; email?: string | null } | null>;
+    verifyRecoveryTokenHash: (tokenHash: string) => Promise<{ ok: boolean; email?: string | null }>;
+    setRecoverySession: (tokens: {
+      accessToken: string;
+      refreshToken: string;
+    }) => Promise<{ ok: boolean; email?: string | null }>;
+    updatePassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
+    signOutGlobal: () => Promise<void>;
+  };
   enforcePrivilegedMfa?: boolean;
   rateLimitChecker?: typeof checkDistributedRateLimit;
 }
@@ -507,7 +517,7 @@ export async function handleRecoveryRequest(
 
   const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
   if (useSupabase) {
-    const redirectTo = `${request.nextUrl.origin}/auth/callback?next=/login`;
+    const redirectTo = `${request.nextUrl.origin}/auth/callback?next=/redefinir-senha`;
     const sendReset =
       deps?.requestPasswordResetEmail ??
       (async (targetEmail: string, targetRedirect: string) => {
@@ -624,7 +634,7 @@ export async function handleGenerateRecoveryLink(
     );
   }
 
-  const redirectTo = `${request.nextUrl.origin}/auth/callback?next=/login`;
+  const redirectTo = `${request.nextUrl.origin}/auth/callback?next=/redefinir-senha`;
   const genLink =
     deps?.generateRecoveryLink ??
     (async (targetEmail: string, targetRedirect: string) => {
@@ -634,7 +644,17 @@ export async function handleGenerateRecoveryLink(
         email: targetEmail,
         options: { redirectTo: targetRedirect },
       });
-      if (error || !data?.properties?.action_link) {
+      if (error || !data?.properties) {
+        throw new Error('Falha ao gerar link de recuperação.');
+      }
+      // Link de primeira parte com token_hash evita que pré-visualizações de WhatsApp/iMessage
+      // consumam o token descartável antes de o usuário clicar em "Salvar nova senha".
+      if (data.properties.hashed_token) {
+        return `${request.nextUrl.origin}/redefinir-senha?token_hash=${encodeURIComponent(
+          data.properties.hashed_token
+        )}&type=recovery`;
+      }
+      if (!data.properties.action_link) {
         throw new Error('Falha ao gerar link de recuperação.');
       }
       return data.properties.action_link;
@@ -1003,4 +1023,172 @@ export async function handleConferenceSessionPost(
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
+}
+
+export async function handleRecoveryUpdatePassword(
+  request: NextRequest,
+  deps?: AuthHandlerDeps
+): Promise<NextResponse> {
+  if (isCrossSiteRequest(request)) {
+    return NextResponse.json(
+      { error: 'Origem não autorizada.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const useSupabase = deps?.useSupabase ?? isSupabaseBackendEnabled();
+  if (!useSupabase) {
+    return NextResponse.json(
+      { error: 'Redefinição de senha via servidor está disponível apenas no modo Supabase.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const ip = getClientIp(request);
+  const limiter = deps?.rateLimitChecker ?? checkDistributedRateLimit;
+  const limit = await limiter(`auth-recovery-update:${ip}`, 10, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
+  const parsedBody = await readBoundedJsonBody<Record<string, unknown>>(request, 8 * 1024);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const password = typeof parsedBody.data.password === 'string' ? parsedBody.data.password : '';
+  const tokenHash =
+    typeof parsedBody.data.tokenHash === 'string' ? parsedBody.data.tokenHash.trim() : '';
+  const accessToken =
+    typeof parsedBody.data.accessToken === 'string' ? parsedBody.data.accessToken.trim() : '';
+  const refreshToken =
+    typeof parsedBody.data.refreshToken === 'string' ? parsedBody.data.refreshToken.trim() : '';
+
+  const pwdCheck = validatePasswordStrength(password);
+  if (!pwdCheck.ok) {
+    return NextResponse.json(
+      { error: pwdCheck.error },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const adapter =
+    deps?.recoveryUpdateAdapter ??
+    (await (async () => {
+      const supabase = await createSupabaseServerClient();
+      return {
+        getCurrentUser: async () => {
+          const { data, error } = await supabase.auth.getUser();
+          if (error || !data.user) return null;
+          return { id: data.user.id, email: data.user.email || null };
+        },
+        verifyRecoveryTokenHash: async (hash: string) => {
+          const { data, error } = await supabase.auth.verifyOtp({
+            token_hash: hash,
+            type: 'recovery',
+          });
+          if (error || !data.user) return { ok: false };
+          return { ok: true, email: data.user.email || null };
+        },
+        setRecoverySession: async (tokens: { accessToken: string; refreshToken: string }) => {
+          const { data, error } = await supabase.auth.setSession({
+            access_token: tokens.accessToken,
+            refresh_token: tokens.refreshToken,
+          });
+          if (error || !data.user) return { ok: false };
+          return { ok: true, email: data.user.email || null };
+        },
+        updatePassword: async (newPassword: string) => {
+          const { error } = await supabase.auth.updateUser({ password: newPassword });
+          if (error) {
+            return {
+              ok: false,
+              error: error.message || 'Não foi possível atualizar a senha.',
+            };
+          }
+          return { ok: true };
+        },
+        signOutGlobal: async () => {
+          await supabase.auth.signOut({ scope: 'global' }).catch(() => {});
+        },
+      };
+    })());
+
+  let targetEmail: string | null | undefined = null;
+  let hasValidRecoveryProof = false;
+
+  if (tokenHash) {
+    const verified = await adapter.verifyRecoveryTokenHash(tokenHash);
+    if (!verified.ok) {
+      return NextResponse.json(
+        {
+          error:
+            'Este link de recuperação é inválido ou expirou. Solicite um novo link na tela de login ou à Presidência da Estaca.',
+        },
+        { status: 401, headers: NO_STORE_HEADERS }
+      );
+    }
+    targetEmail = verified.email;
+    hasValidRecoveryProof = true;
+  } else if (accessToken && refreshToken) {
+    const sessionRes = await adapter.setRecoverySession({ accessToken, refreshToken });
+    if (!sessionRes.ok) {
+      return NextResponse.json(
+        {
+          error:
+            'Este link de recuperação é inválido ou expirou. Solicite um novo link na tela de login ou à Presidência da Estaca.',
+        },
+        { status: 401, headers: NO_STORE_HEADERS }
+      );
+    }
+    targetEmail = sessionRes.email;
+    hasValidRecoveryProof = true;
+  } else {
+    const current = await adapter.getCurrentUser();
+    if (current) {
+      targetEmail = current.email;
+      hasValidRecoveryProof = true;
+    }
+  }
+
+  if (!hasValidRecoveryProof) {
+    return NextResponse.json(
+      {
+        error:
+          'Sessão de recuperação não encontrada ou expirada. Abra novamente o link recebido ou solicite um novo.',
+      },
+      { status: 401, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const pwdCheckWithEmail = validatePasswordStrength(password, {
+    email: targetEmail ?? null,
+  });
+  if (!pwdCheckWithEmail.ok) {
+    return NextResponse.json(
+      { error: pwdCheckWithEmail.error },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const updated = await adapter.updatePassword(password);
+  if (!updated.ok) {
+    return NextResponse.json(
+      { error: updated.error || 'Não foi possível redefinir a senha agora.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  await adapter.signOutGlobal().catch(() => {});
+
+  return NextResponse.json(
+    {
+      ok: true,
+      message: 'Senha redefinida com sucesso. Entre novamente com sua nova senha.',
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
