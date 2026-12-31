@@ -49,6 +49,7 @@ const CALLING_LOWERCASE_CONNECTORS = new Set([
   'pelo',
   'pela',
   'com',
+  'como',
   'sem',
   'sob',
   'entre',

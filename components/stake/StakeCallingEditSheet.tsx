@@ -36,6 +36,15 @@ interface StakeCallingEditSheetProps {
   onDelete?: (callingId: string) => void;
 }
 
+function normLookup(val?: string): string {
+  return (val || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
 export function StakeCallingEditSheet({
   isOpen,
   onClose,
@@ -64,41 +73,61 @@ export function StakeCallingEditSheet({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Lista de tópicos disponíveis da Estaca
+  // Lista de tópicos disponíveis da Estaca (deduplicados sem diferenciar maiúsculas/minúsculas)
   const availableTopics = useMemo(() => {
-    const set = new Set<string>();
+    const byNorm = new Map<string, string>();
     for (const t of OFFICIAL_STAKE_CALLING_TEMPLATES) {
-      set.add(t.topic);
+      const key = normLookup(t.topic);
+      if (!byNorm.has(key)) byNorm.set(key, t.topic);
     }
     for (const c of allCallings) {
-      if (c.organization) set.add(c.organization);
+      if (c.organization) {
+        const key = normLookup(c.organization);
+        if (!byNorm.has(key)) byNorm.set(key, c.organization);
+      }
     }
-    return Array.from(set);
+    return Array.from(byNorm.values());
   }, [allCallings]);
 
-  // Lista de subtópicos para o tópico atual
+  // Lista de subtópicos para o tópico atual (deduplicados sem diferenciar maiúsculas/minúsculas)
   const availableSubtopics = useMemo(() => {
     const activeTopic = topic === '__novo__' ? customTopicName : topic;
-    const set = new Set<string>();
+    const normActiveTopic = normLookup(activeTopic);
+    const byNorm = new Map<string, string>();
     for (const t of OFFICIAL_STAKE_CALLING_TEMPLATES) {
-      if (t.topic === activeTopic && t.subtopic) {
-        set.add(t.subtopic);
+      if (normLookup(t.topic) === normActiveTopic && t.subtopic) {
+        const key = normLookup(t.subtopic);
+        if (!byNorm.has(key)) byNorm.set(key, t.subtopic);
       }
     }
     for (const c of allCallings) {
-      if (c.organization === activeTopic && c.subtopic) {
-        set.add(c.subtopic);
+      if (normLookup(c.organization) === normActiveTopic && c.subtopic) {
+        const key = normLookup(c.subtopic);
+        if (!byNorm.has(key)) byNorm.set(key, c.subtopic);
       }
     }
-    return Array.from(set);
+    return Array.from(byNorm.values());
   }, [topic, customTopicName, allCallings]);
 
   useEffect(() => {
     if (isOpen) {
       if (mode === 'edit' && calling) {
-        setTopic(calling.organization || 'Sociedade de Socorro');
+        const rawOrg = calling.organization || 'Sociedade de Socorro';
+        const matchedTopic =
+          availableTopics.find((t) => normLookup(t) === normLookup(rawOrg)) || rawOrg;
+        const topicSubsByNorm = new Map<string, string>();
+        for (const t of OFFICIAL_STAKE_CALLING_TEMPLATES) {
+          if (normLookup(t.topic) === normLookup(matchedTopic) && t.subtopic) {
+            const key = normLookup(t.subtopic);
+            if (!topicSubsByNorm.has(key)) topicSubsByNorm.set(key, t.subtopic);
+          }
+        }
+        const matchedSubtopic = calling.subtopic
+          ? topicSubsByNorm.get(normLookup(calling.subtopic)) || calling.subtopic
+          : '';
+        setTopic(matchedTopic);
         setCustomTopicName('');
-        setSubtopic(calling.subtopic || '');
+        setSubtopic(matchedSubtopic);
         setCustomSubtopicName('');
         setTitle(calling.title);
         setInsertBelowCalling(null);
@@ -197,8 +226,8 @@ export function StakeCallingEditSheet({
       memberUnitName: formattedMemberName ? memberUnitName : undefined,
       dateAssigned: dateAssigned ? dateAssigned : undefined,
       order: calling?.order,
-      // Se for create, é customizado (líder pode excluir). Se for edit, preserva isCustom.
-      isCustom: mode === 'create' ? true : (calling?.isCustom ?? true),
+      // Se for create, é customizado (líder pode excluir). Se for edit, preserva isCustom (nunca promove oficial/undefined para custom).
+      isCustom: mode === 'create' ? true : Boolean(calling?.isCustom),
       createdAt: calling?.createdAt || now,
       updatedAt: now,
     };

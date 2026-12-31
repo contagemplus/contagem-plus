@@ -287,39 +287,81 @@ export function groupStakeCallingsHierarchical(
 ): StakeCallingGroupHierarchical[] {
   const { presidencyGroup, highCouncilGroup } = getGestaoPresidencyAndCouncil(stakeId);
 
-  // Mapeamento canônico da ordem dos tópicos oficiais
+  // Mapeamento canônico da ordem dos tópicos e subtópicos oficiais (normalizados)
+  const normKey = (value?: string) =>
+    (value || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ');
+
   const topicOrderMap = new Map<string, number>();
-  topicOrderMap.set('Presidência da Estaca', 0);
-  topicOrderMap.set('Sumo Conselho', 1);
+  const topicLabelMap = new Map<string, string>();
+  const subtopicOrderMap = new Map<string, number>();
+  const subtopicLabelMap = new Map<string, string>();
+
+  topicOrderMap.set(normKey('Presidência da Estaca'), 0);
+  topicLabelMap.set(normKey('Presidência da Estaca'), 'Presidência da Estaca');
+  topicOrderMap.set(normKey('Sumo Conselho'), 1);
+  topicLabelMap.set(normKey('Sumo Conselho'), 'Sumo Conselho');
 
   let tIdx = 2;
+  let sIdx = 0;
   for (const tpl of OFFICIAL_STAKE_CALLING_TEMPLATES) {
-    if (!topicOrderMap.has(tpl.topic)) {
-      topicOrderMap.set(tpl.topic, tIdx++);
+    const nt = normKey(tpl.topic);
+    if (!topicOrderMap.has(nt)) {
+      topicOrderMap.set(nt, tIdx++);
+      topicLabelMap.set(nt, tpl.topic);
+    }
+    if (tpl.subtopic) {
+      const ns = normKey(tpl.subtopic);
+      const sk = `${nt}:::${ns}`;
+      if (!subtopicOrderMap.has(sk)) {
+        subtopicOrderMap.set(sk, sIdx++);
+        subtopicLabelMap.set(sk, tpl.subtopic);
+      }
     }
   }
 
-  // Agrupa os chamados restantes por organização/tópico
-  const topicMap = new Map<string, { direct: UnitCalling[]; subs: Map<string, UnitCalling[]> }>();
+  // Agrupa os chamados restantes por organização/tópico normalizado
+  const topicMap = new Map<
+    string,
+    {
+      label: string;
+      direct: UnitCalling[];
+      subs: Map<string, { label: string; callings: UnitCalling[] }>;
+    }
+  >();
 
   for (const c of stakeCallings) {
+    const rawTopic = c.organization || 'Chamados Adicionais';
+    const nt = normKey(rawTopic);
     // Ignora chamados que seriam de Presidência ou Sumo se já gerenciados pela Gestão
-    if (c.organization === 'Presidência da Estaca' || c.organization === 'Sumo Conselho') {
+    if (nt === normKey('Presidência da Estaca') || nt === normKey('Sumo Conselho')) {
       continue;
     }
 
-    const topic = c.organization || 'Chamados Adicionais';
-    if (!topicMap.has(topic)) {
-      topicMap.set(topic, { direct: [], subs: new Map() });
+    if (!topicMap.has(nt)) {
+      topicMap.set(nt, {
+        label: topicLabelMap.get(nt) || rawTopic,
+        direct: [],
+        subs: new Map(),
+      });
     }
-    const entry = topicMap.get(topic)!;
+    const entry = topicMap.get(nt)!;
 
     if (c.subtopic && c.subtopic.trim()) {
-      const subName = c.subtopic.trim();
-      if (!entry.subs.has(subName)) {
-        entry.subs.set(subName, []);
+      const rawSub = c.subtopic.trim();
+      const ns = normKey(rawSub);
+      const sk = `${nt}:::${ns}`;
+      if (!entry.subs.has(ns)) {
+        entry.subs.set(ns, {
+          label: subtopicLabelMap.get(sk) || rawSub,
+          callings: [],
+        });
       }
-      entry.subs.get(subName)!.push(c);
+      entry.subs.get(ns)!.callings.push(c);
     } else {
       entry.direct.push(c);
     }
@@ -327,38 +369,46 @@ export function groupStakeCallingsHierarchical(
 
   // Garante que tópicos oficiais que possam não ter chamados salvos ainda apareçam se estiverem no template
   for (const tpl of OFFICIAL_STAKE_CALLING_TEMPLATES) {
-    if (!topicMap.has(tpl.topic)) {
-      topicMap.set(tpl.topic, { direct: [], subs: new Map() });
+    const nt = normKey(tpl.topic);
+    if (!topicMap.has(nt)) {
+      topicMap.set(nt, { label: tpl.topic, direct: [], subs: new Map() });
     }
   }
 
-  const sortedTopics = Array.from(topicMap.keys()).sort((a, b) => {
+  const sortedNormTopics = Array.from(topicMap.keys()).sort((a, b) => {
     const orderA = topicOrderMap.has(a) ? topicOrderMap.get(a)! : 999;
     const orderB = topicOrderMap.has(b) ? topicOrderMap.get(b)! : 999;
     return orderA - orderB;
   });
 
-  const auxiliaryGroups: StakeCallingGroupHierarchical[] = sortedTopics.map((topic) => {
-    const entry = topicMap.get(topic)!;
+  const auxiliaryGroups: StakeCallingGroupHierarchical[] = sortedNormTopics.map((nt) => {
+    const entry = topicMap.get(nt)!;
     entry.direct.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+
+    const sortedNormSubs = Array.from(entry.subs.keys()).sort((a, b) => {
+      const oA = subtopicOrderMap.has(`${nt}:::${a}`) ? subtopicOrderMap.get(`${nt}:::${a}`)! : 999;
+      const oB = subtopicOrderMap.has(`${nt}:::${b}`) ? subtopicOrderMap.get(`${nt}:::${b}`)! : 999;
+      return oA - oB;
+    });
 
     const subgroups: StakeCallingSubgroup[] = [];
     let topicTotal = entry.direct.length;
     let topicAssigned = entry.direct.filter((c) => Boolean(c.memberName?.trim())).length;
 
-    for (const [subName, subCallings] of entry.subs.entries()) {
-      subCallings.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-      topicTotal += subCallings.length;
-      topicAssigned += subCallings.filter((c) => Boolean(c.memberName?.trim())).length;
+    for (const ns of sortedNormSubs) {
+      const subEntry = entry.subs.get(ns)!;
+      subEntry.callings.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+      topicTotal += subEntry.callings.length;
+      topicAssigned += subEntry.callings.filter((c) => Boolean(c.memberName?.trim())).length;
 
       subgroups.push({
-        subtopic: subName,
-        callings: subCallings,
+        subtopic: subEntry.label,
+        callings: subEntry.callings,
       });
     }
 
     return {
-      topic,
+      topic: entry.label,
       isGestaoTopic: false,
       directCallings: entry.direct,
       subgroups,

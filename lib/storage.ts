@@ -19,6 +19,8 @@ import {
 import { 
   seedDefaultCallingsForUnit, 
   mergeMissingOfficialUnitCallings,
+  reconcileOfficialUnitCallingsFlags,
+  canonicalizeUnitCallingTopicAndSubtopic,
   isSynthesizedUnitCallingTemplateId,
   ensureMembrosDoSumoGroup,
   ensureStandardLeadershipGroups,
@@ -29,6 +31,7 @@ import {
 import {
   seedDefaultStakeCallings,
   mergeMissingOfficialStakeCallings,
+  reconcileOfficialStakeCallingsFlags,
 } from './services/stake-leadership-callings-seed';
 import { CONTAGEM_STAKE_ID } from './services/stakes';
 import {
@@ -974,10 +977,33 @@ class LocalStorageDB {
       callings = seeded;
     } else {
       const missingOfficial = mergeMissingOfficialUnitCallings(unitId, callings);
+      let mutated = false;
       if (missingOfficial.length > 0) {
-        d.unitCallings.push(...missingOfficial);
-        this.persistSilently(d);
         callings = [...callings, ...missingOfficial];
+        mutated = true;
+      }
+
+      // Saneia grafia canônica de tópico/subtópico oficial (ex.: "Ministrar Como o Salvador" -> "Ministrar como o Salvador")
+      const canonicalized = callings.map((c) => {
+        const canon = canonicalizeUnitCallingTopicAndSubtopic(c.organization, c.subtopic);
+        if (canon.organization !== c.organization || (canon.subtopic || undefined) !== (c.subtopic || undefined)) {
+          mutated = true;
+          return { ...c, organization: canon.organization, subtopic: canon.subtopic };
+        }
+        return c;
+      });
+
+      // Reconcilia isCustom de chamados oficiais fixos sem afetar personalizados nem vagas extras
+      const reconciled = reconcileOfficialUnitCallingsFlags(canonicalized);
+      if (reconciled.changed) {
+        mutated = true;
+      }
+
+      if (mutated) {
+        d.unitCallings = d.unitCallings.filter(c => c.unitId !== unitId);
+        d.unitCallings.push(...reconciled.callings);
+        this.persistSilently(d);
+        callings = reconciled.callings;
       }
     }
     return callings;
@@ -1015,14 +1041,23 @@ class LocalStorageDB {
     return false;
   }
 
-  private normalizeCallingForStorage(calling: UnitCalling): UnitCalling {
+  private normalizeCallingForStorage(
+    calling: UnitCalling,
+    scope: 'unit' | 'stake' = 'unit'
+  ): UnitCalling {
     const cleanMemberName = calling.memberName
       ? formatBrazilianPersonName(calling.memberName)
       : '';
+    const formattedOrg = formatCallingTitle(calling.organization);
+    const formattedSub = calling.subtopic ? formatCallingTitle(calling.subtopic) : undefined;
+    const canonical =
+      scope === 'unit'
+        ? canonicalizeUnitCallingTopicAndSubtopic(formattedOrg, formattedSub)
+        : { organization: formattedOrg, subtopic: formattedSub };
     return {
       ...calling,
-      organization: formatCallingTitle(calling.organization),
-      subtopic: calling.subtopic ? formatCallingTitle(calling.subtopic) : undefined,
+      organization: canonical.organization,
+      subtopic: canonical.subtopic,
       title: formatCallingTitle(calling.title),
       memberName: cleanMemberName ? cleanMemberName : undefined,
     };
@@ -1036,13 +1071,14 @@ class LocalStorageDB {
     const previousById = new Map(
       d.unitCallings.filter(c => c.unitId === unitId).map(c => [c.id, c])
     );
-    const normalizedCallings = callings.map(c => this.normalizeCallingForStorage(c));
+    const normalizedCallings = callings.map(c => this.normalizeCallingForStorage(c, 'unit'));
+    const reconciledCallings = reconcileOfficialUnitCallingsFlags(normalizedCallings).callings;
     d.unitCallings = d.unitCallings.filter(c => c.unitId !== unitId);
-    d.unitCallings.push(...normalizedCallings);
+    d.unitCallings.push(...reconciledCallings);
     this.data = d;
 
     // Sincroniza apenas chamados novos ou efetivamente alterados
-    for (const c of normalizedCallings) {
+    for (const c of reconciledCallings) {
       if (this.shouldEmitCallingListMutation(previousById.get(c.id), c)) {
         emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'unit' });
         this.syncCallingWithProfile(c);
@@ -1055,15 +1091,26 @@ class LocalStorageDB {
     if (!d.unitCallings) {
       d.unitCallings = [];
     }
-    const normalized = this.normalizeCallingForStorage(calling);
+    const normalized = this.normalizeCallingForStorage(calling, 'unit');
     const index = d.unitCallings.findIndex(c => c.id === normalized.id);
     const now = new Date().toISOString();
-    const updatedCalling: UnitCalling = {
+    let updatedCalling: UnitCalling = {
       ...normalized,
       updatedAt: now,
     };
     if (index >= 0) {
       d.unitCallings[index] = updatedCalling;
+      // Ao editar um registro existente, reconcilia isCustom contra vagas oficiais fixas
+      const unitList = d.unitCallings.filter(c => c.unitId === updatedCalling.unitId);
+      const reconciled = reconcileOfficialUnitCallingsFlags(unitList);
+      if (reconciled.changed) {
+        d.unitCallings = d.unitCallings.filter(c => c.unitId !== updatedCalling.unitId);
+        d.unitCallings.push(...reconciled.callings);
+        const found = reconciled.callings.find(c => c.id === updatedCalling.id);
+        if (found) {
+          updatedCalling = found;
+        }
+      }
     } else {
       d.unitCallings.push(updatedCalling);
     }
@@ -1109,10 +1156,20 @@ class LocalStorageDB {
       callings = seeded;
     } else {
       const missingOfficial = mergeMissingOfficialStakeCallings(stakeId, callings);
+      let mutated = false;
       if (missingOfficial.length > 0) {
-        d.stakeLeadershipCallings.push(...missingOfficial);
-        this.persistSilently(d);
         callings = [...callings, ...missingOfficial];
+        mutated = true;
+      }
+      const reconciled = reconcileOfficialStakeCallingsFlags(callings);
+      if (reconciled.changed) {
+        callings = reconciled.callings;
+        mutated = true;
+      }
+      if (mutated) {
+        d.stakeLeadershipCallings = d.stakeLeadershipCallings.filter(c => c.unitId && c.unitId !== stakeId);
+        d.stakeLeadershipCallings.push(...callings);
+        this.persistSilently(d);
       }
     }
     return callings;
@@ -1128,11 +1185,12 @@ class LocalStorageDB {
         .filter(c => !c.unitId || c.unitId === stakeId)
         .map(c => [c.id, c])
     );
-    const normalized = callings.map(c => this.normalizeCallingForStorage(c));
+    const normalized = callings.map(c => this.normalizeCallingForStorage(c, 'stake'));
+    const reconciled = reconcileOfficialStakeCallingsFlags(normalized).callings;
     d.stakeLeadershipCallings = d.stakeLeadershipCallings.filter(c => c.unitId && c.unitId !== stakeId);
-    d.stakeLeadershipCallings.push(...normalized);
+    d.stakeLeadershipCallings.push(...reconciled);
     this.data = d;
-    for (const c of normalized) {
+    for (const c of reconciled) {
       if (this.shouldEmitCallingListMutation(previousById.get(c.id), c)) {
         emitStorageMutation({ type: 'save_unit_calling', calling: { ...c }, scope: 'stake' });
       }
@@ -1144,15 +1202,26 @@ class LocalStorageDB {
     if (!d.stakeLeadershipCallings) {
       d.stakeLeadershipCallings = [];
     }
-    const normalized = this.normalizeCallingForStorage(calling);
+    const normalized = this.normalizeCallingForStorage(calling, 'stake');
     const index = d.stakeLeadershipCallings.findIndex(c => c.id === normalized.id);
     const now = new Date().toISOString();
-    const updated: UnitCalling = {
+    let updated: UnitCalling = {
       ...normalized,
       updatedAt: now,
     };
     if (index >= 0) {
       d.stakeLeadershipCallings[index] = updated;
+      const stakeId = updated.unitId || CONTAGEM_STAKE_ID;
+      const stakeList = d.stakeLeadershipCallings.filter(c => !c.unitId || c.unitId === stakeId);
+      const reconciled = reconcileOfficialStakeCallingsFlags(stakeList);
+      if (reconciled.changed) {
+        d.stakeLeadershipCallings = d.stakeLeadershipCallings.filter(c => c.unitId && c.unitId !== stakeId);
+        d.stakeLeadershipCallings.push(...reconciled.callings);
+        const found = reconciled.callings.find(c => c.id === updated.id);
+        if (found) {
+          updated = found;
+        }
+      }
     } else {
       d.stakeLeadershipCallings.push(updated);
     }
