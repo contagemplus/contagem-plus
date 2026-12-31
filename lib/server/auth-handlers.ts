@@ -108,11 +108,13 @@ export interface AuthHandlerDeps extends AuthGuardDeps {
   }) => Promise<{ ok: boolean }>;
   recoveryUpdateAdapter?: {
     getCurrentUser: () => Promise<{ id: string; email?: string | null } | null>;
-    verifyRecoveryTokenHash: (tokenHash: string) => Promise<{ ok: boolean; email?: string | null }>;
+    verifyRecoveryTokenHash: (
+      tokenHash: string
+    ) => Promise<{ ok: boolean; userId?: string | null; email?: string | null }>;
     setRecoverySession: (tokens: {
       accessToken: string;
       refreshToken: string;
-    }) => Promise<{ ok: boolean; email?: string | null }>;
+    }) => Promise<{ ok: boolean; userId?: string | null; email?: string | null }>;
     updatePassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
     signOutGlobal: () => Promise<void>;
   };
@@ -1110,6 +1112,130 @@ export async function handleConferenceSessionPost(
   }
 }
 
+export const RECOVERY_VERIFIED_COOKIE_NAME = 'contagem_recovery_verified';
+const RECOVERY_VERIFIED_TTL_MS = 15 * 60 * 1000;
+let cachedRecoverySecret: string | null = null;
+
+function getRecoverySigningSecret(secretOverride?: string): string {
+  if (secretOverride) return secretOverride;
+  const envSecret =
+    process.env.SESSION_SIGNING_SECRET?.trim() ||
+    process.env.CONFERENCE_FORMS_SECRET?.trim() ||
+    '';
+  if (envSecret.length >= 16) return envSecret;
+  if (!cachedRecoverySecret) {
+    cachedRecoverySecret = crypto.randomBytes(32).toString('hex');
+  }
+  return cachedRecoverySecret;
+}
+
+interface RecoveryVerifiedCookiePayload {
+  tokenHashDigest: string;
+  userId?: string | null;
+  exp: number;
+}
+
+function signRecoveryVerifiedCookie(
+  payload: Omit<RecoveryVerifiedCookiePayload, 'exp'>,
+  secretOverride?: string
+): string {
+  const full: RecoveryVerifiedCookiePayload = {
+    ...payload,
+    exp: Date.now() + RECOVERY_VERIFIED_TTL_MS,
+  };
+  const secret = getRecoverySigningSecret(secretOverride);
+  const encoded = Buffer.from(JSON.stringify(full), 'utf-8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyRecoveryVerifiedCookie(
+  token: string | null | undefined,
+  secretOverride?: string
+): RecoveryVerifiedCookiePayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  try {
+    const secret = getRecoverySigningSecret(secretOverride);
+    const expected = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+    const a = Buffer.from(sig, 'utf-8');
+    const b = Buffer.from(expected, 'utf-8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf-8')
+    ) as RecoveryVerifiedCookiePayload;
+    if (
+      !parsed ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now() ||
+      typeof parsed.tokenHashDigest !== 'string'
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Traduz mensagens de erro do Supabase Auth na redefinição de senha para português claro,
+ * garantindo que nenhum erro em inglês seja exibido ao usuário final.
+ */
+export function translateSupabaseRecoveryError(rawMessage?: string | null): string {
+  const norm = (rawMessage || '').trim().toLowerCase();
+  if (!norm) {
+    return 'Não foi possível atualizar a senha agora. Verifique os requisitos da nova senha e tente novamente.';
+  }
+  if (
+    norm.includes('different from the old password') ||
+    norm.includes('same_password') ||
+    norm.includes('same password')
+  ) {
+    return 'A nova senha precisa ser diferente da sua senha atual. Escolha uma nova combinação.';
+  }
+  if (
+    norm.includes('weak_password') ||
+    norm.includes('password should') ||
+    norm.includes('too weak') ||
+    norm.includes('at least')
+  ) {
+    return 'A senha informada não atende aos requisitos mínimos de segurança. Use pelo menos 10 caracteres combinando letras, números e símbolos.';
+  }
+  if (
+    norm.includes('rate limit') ||
+    norm.includes('too many') ||
+    norm.includes('security purposes') ||
+    norm.includes('only request this after')
+  ) {
+    return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.';
+  }
+  if (norm.includes('reauthentication')) {
+    return 'Por segurança, solicite um novo link de recuperação para concluir a troca de senha.';
+  }
+  if (
+    norm.includes('session missing') ||
+    norm.includes('not authenticated') ||
+    norm.includes('jwt')
+  ) {
+    return 'Sua sessão de recuperação expirou. Solicite um novo link na tela de login ou à Presidência da Estaca.';
+  }
+  if (
+    norm.includes('expired') ||
+    norm.includes('invalid') ||
+    norm.includes('otp') ||
+    norm.includes('token')
+  ) {
+    return 'Este link de recuperação é inválido ou expirou. Solicite um novo link na tela de login ou à Presidência da Estaca.';
+  }
+  return 'Não foi possível atualizar a senha agora. Verifique os requisitos da nova senha e tente novamente.';
+}
+
 export async function handleRecoveryUpdatePassword(
   request: NextRequest,
   deps?: AuthHandlerDeps
@@ -1145,6 +1271,8 @@ export async function handleRecoveryUpdatePassword(
   }
 
   const password = typeof parsedBody.data.password === 'string' ? parsedBody.data.password : '';
+  const hasConfirmPassword = typeof parsedBody.data.confirmPassword === 'string';
+  const confirmPassword = hasConfirmPassword ? (parsedBody.data.confirmPassword as string) : '';
   const tokenHash =
     typeof parsedBody.data.tokenHash === 'string' ? parsedBody.data.tokenHash.trim() : '';
   const accessToken =
@@ -1152,10 +1280,17 @@ export async function handleRecoveryUpdatePassword(
   const refreshToken =
     typeof parsedBody.data.refreshToken === 'string' ? parsedBody.data.refreshToken.trim() : '';
 
+  // Valida formato e confirmação ANTES de consumir o token_hash descartável no Supabase Auth
   const pwdCheck = validatePasswordStrength(password);
   if (!pwdCheck.ok) {
     return NextResponse.json(
       { error: pwdCheck.error },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+  if (hasConfirmPassword && password !== confirmPassword) {
+    return NextResponse.json(
+      { error: 'As senhas digitadas não coincidem.' },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
@@ -1176,7 +1311,11 @@ export async function handleRecoveryUpdatePassword(
             type: 'recovery',
           });
           if (error || !data.user) return { ok: false };
-          return { ok: true, email: data.user.email || null };
+          return {
+            ok: true,
+            userId: data.user.id,
+            email: data.user.email || null,
+          };
         },
         setRecoverySession: async (tokens: { accessToken: string; refreshToken: string }) => {
           const { data, error } = await supabase.auth.setSession({
@@ -1184,14 +1323,18 @@ export async function handleRecoveryUpdatePassword(
             refresh_token: tokens.refreshToken,
           });
           if (error || !data.user) return { ok: false };
-          return { ok: true, email: data.user.email || null };
+          return {
+            ok: true,
+            userId: data.user.id,
+            email: data.user.email || null,
+          };
         },
         updatePassword: async (newPassword: string) => {
           const { error } = await supabase.auth.updateUser({ password: newPassword });
           if (error) {
             return {
               ok: false,
-              error: error.message || 'Não foi possível atualizar a senha.',
+              error: translateSupabaseRecoveryError(error.message),
             };
           }
           return { ok: true };
@@ -1203,21 +1346,44 @@ export async function handleRecoveryUpdatePassword(
     })());
 
   let targetEmail: string | null | undefined = null;
+  let verifiedUserId: string | null | undefined = null;
   let hasValidRecoveryProof = false;
+  let establishedNewRecoverySession = false;
+  const incomingTokenDigest = tokenHash ? hashTokenSha256(tokenHash) : '';
 
   if (tokenHash) {
     const verified = await adapter.verifyRecoveryTokenHash(tokenHash);
-    if (!verified.ok) {
-      return NextResponse.json(
-        {
-          error:
-            'Este link de recuperação é inválido ou expirou. Solicite um novo link na tela de login ou à Presidência da Estaca.',
-        },
-        { status: 401, headers: NO_STORE_HEADERS }
+    if (verified.ok) {
+      targetEmail = verified.email;
+      verifiedUserId = verified.userId;
+      hasValidRecoveryProof = true;
+      establishedNewRecoverySession = true;
+    } else {
+      // Fallback seguro: somente reutiliza sessão já ativa se houver cookie assinado
+      // emitido para o MESMO token_hash e o MESMO userId (evita risco cross-account).
+      const recoveryCookie = verifyRecoveryVerifiedCookie(
+        request.cookies.get(RECOVERY_VERIFIED_COOKIE_NAME)?.value,
+        deps?.secretOverride
       );
+      if (recoveryCookie && recoveryCookie.tokenHashDigest === incomingTokenDigest) {
+        const current = await adapter.getCurrentUser();
+        if (current && (!recoveryCookie.userId || current.id === recoveryCookie.userId)) {
+          targetEmail = current.email;
+          verifiedUserId = current.id;
+          hasValidRecoveryProof = true;
+        }
+      }
+
+      if (!hasValidRecoveryProof) {
+        return NextResponse.json(
+          {
+            error:
+              'Este link de recuperação é inválido ou expirou. Solicite um novo link na tela de login ou à Presidência da Estaca.',
+          },
+          { status: 401, headers: NO_STORE_HEADERS }
+        );
+      }
     }
-    targetEmail = verified.email;
-    hasValidRecoveryProof = true;
   } else if (accessToken && refreshToken) {
     const sessionRes = await adapter.setRecoverySession({ accessToken, refreshToken });
     if (!sessionRes.ok) {
@@ -1230,11 +1396,14 @@ export async function handleRecoveryUpdatePassword(
       );
     }
     targetEmail = sessionRes.email;
+    verifiedUserId = sessionRes.userId;
     hasValidRecoveryProof = true;
+    establishedNewRecoverySession = true;
   } else {
     const current = await adapter.getCurrentUser();
     if (current) {
       targetEmail = current.email;
+      verifiedUserId = current.id;
       hasValidRecoveryProof = true;
     }
   }
@@ -1249,31 +1418,63 @@ export async function handleRecoveryUpdatePassword(
     );
   }
 
+  const buildErrorWithActiveSession = (message: string): NextResponse => {
+    const res = NextResponse.json(
+      {
+        error: message,
+        recoverySessionActive: true,
+      },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+    if (establishedNewRecoverySession && incomingTokenDigest) {
+      res.cookies.set({
+        name: RECOVERY_VERIFIED_COOKIE_NAME,
+        value: signRecoveryVerifiedCookie(
+          {
+            tokenHashDigest: incomingTokenDigest,
+            userId: verifiedUserId ?? null,
+          },
+          deps?.secretOverride
+        ),
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/api/auth/recovery/update-password',
+        secure: cookieSecureFlag(request),
+        maxAge: Math.floor(RECOVERY_VERIFIED_TTL_MS / 1000),
+      });
+    }
+    return res;
+  };
+
   const pwdCheckWithEmail = validatePasswordStrength(password, {
     email: targetEmail ?? null,
   });
   if (!pwdCheckWithEmail.ok) {
-    return NextResponse.json(
-      { error: pwdCheckWithEmail.error },
-      { status: 400, headers: NO_STORE_HEADERS }
-    );
+    return buildErrorWithActiveSession(pwdCheckWithEmail.error);
   }
 
   const updated = await adapter.updatePassword(password);
   if (!updated.ok) {
-    return NextResponse.json(
-      { error: updated.error || 'Não foi possível redefinir a senha agora.' },
-      { status: 400, headers: NO_STORE_HEADERS }
-    );
+    return buildErrorWithActiveSession(translateSupabaseRecoveryError(updated.error));
   }
 
   await adapter.signOutGlobal().catch(() => {});
 
-  return NextResponse.json(
+  const okRes = NextResponse.json(
     {
       ok: true,
       message: 'Senha redefinida com sucesso. Entre novamente com sua nova senha.',
     },
     { headers: NO_STORE_HEADERS }
   );
+  okRes.cookies.set({
+    name: RECOVERY_VERIFIED_COOKIE_NAME,
+    value: '',
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/api/auth/recovery/update-password',
+    secure: cookieSecureFlag(request),
+    maxAge: 0,
+  });
+  return okRes;
 }

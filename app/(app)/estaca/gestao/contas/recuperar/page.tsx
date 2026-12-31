@@ -258,7 +258,9 @@ export default function RecuperarContaPage() {
             Recuperação de Acesso e Senha
           </h1>
           <p className="text-sm sm:text-base text-on-surface-variant leading-relaxed">
-            Auxilie um líder ativo que esqueceu a senha ou o e-mail gerando um link individual e seguro de redefinição válido por 30 minutos.
+            {supabaseMode
+              ? "Auxilie um líder ativo que esqueceu a senha ou o e-mail gerando um link individual, temporário e de uso único."
+              : "Auxilie um líder ativo que esqueceu a senha ou o e-mail gerando um link individual e seguro de redefinição válido por 30 minutos."}
           </p>
         </div>
 
