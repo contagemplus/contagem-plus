@@ -240,11 +240,15 @@ function ModulePermissionDropdown({
 function MemberPermissionRow({
   item,
   currentAccountId,
+  isExpanded,
+  onToggleExpand,
   openDropdowns,
   onToggleDropdown,
 }: {
   item: CallingPermissionMemberItem;
   currentAccountId: string | null;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
   openDropdowns: Set<string>;
   onToggleDropdown: (key: string) => void;
 }) {
@@ -517,221 +521,307 @@ function MemberPermissionRow({
 
   const conselhoKey = `${account.id}::conselho`;
   const gestaoKey = `${account.id}::gestao`;
+  const memberButtonId = `member-toggle-${account.id}`;
+  const memberPanelId = `member-panel-${account.id}`;
 
   return (
     <div
       id={`member-permission-${account.id}`}
-      className="rounded-2xl border border-outline-variant/30 bg-surface-container-lowest p-4 space-y-3"
+      className="t-acc rounded-2xl border border-outline-variant/30 bg-surface-container-lowest overflow-hidden"
+      data-open={isExpanded ? "true" : "false"}
     >
-      {/* Cabeçalho do Membro + Seletor Geral / Restrito */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="font-bold text-on-surface text-sm sm:text-base">
-              {account.memberName}
-            </h4>
-            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant">
-              {account.username}
-            </span>
-            {account.status === "active" ? (
-              <StatusChip size="sm" variant="success" label="Ativa" />
-            ) : account.status === "pending" ? (
-              <StatusChip size="sm" variant="warning" label="Convite pendente" />
-            ) : (
-              <StatusChip size="sm" variant="neutral" label="Inativa" />
-            )}
-            {isCurrentUserAccount && (
-              <StatusChip size="sm" variant="info" label="Sua conta atual" />
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant">
-            <span className="font-semibold text-on-surface">
-              {account.callingTitle}
-            </span>
-            {item.isStakePresidencyOrSecretary && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-on-success-container">
-                <MaterialSymbol name="verified_user" size={14} />
-                Acesso completo no aplicativo (Presidência / Secretariado)
+      {/* Cabeçalho resumo clicável do usuário (dropdown colapsável) */}
+      <h4 className="m-0">
+        <button
+          id={memberButtonId}
+          type="button"
+          onClick={onToggleExpand}
+          aria-expanded={isExpanded}
+          aria-controls={memberPanelId}
+          className="w-full min-h-[56px] px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 text-left hover:bg-surface-container-low/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 transition-colors cursor-pointer"
+        >
+          <span className="min-w-0 flex-1 space-y-1.5">
+            <span className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="font-bold text-on-surface text-sm sm:text-base">
+                {account.memberName}
               </span>
-            )}
-            {item.isUnitLeader && item.assignedUnitLabel && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-management">
-                <MaterialSymbol name="apartment" size={14} />
-                Acesso integral à base: {item.assignedUnitLabel}
+              <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant">
+                {account.username}
               </span>
-            )}
-          </div>
-
-          {/* Abaixo do nome do membro do Sumo: Ala responsável, VA, RT e Mordomias */}
-          {item.isHighCouncil && sumoDetails && (
-            <div
-              id={`sumo-details-${account.id}`}
-              className="mt-2 pt-2 border-t border-outline-variant/15 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-on-surface-variant">
-                  Ala responsável:
-                </span>
-                <span className="px-2 py-0.5 rounded-md font-semibold bg-management/10 text-management border border-management/20">
-                  {sumoDetails.responsibleUnitName}
-                </span>
-                <span className="text-xs text-on-surface-variant">
-                  ({sumoDetails.assignmentTypeLabel})
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-on-surface-variant">VA:</span>
-                {sumoDetails.vaList.length > 0 ? (
-                  sumoDetails.vaList.map((va) => (
-                    <span
-                      key={va}
-                      className="px-2 py-0.5 rounded-md font-semibold bg-surface-container-low text-on-surface border border-outline-variant/25"
-                    >
-                      {va}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-on-surface-variant">Nenhum</span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-on-surface-variant">RT:</span>
-                {sumoDetails.rtList.length > 0 ? (
-                  sumoDetails.rtList.map((rt) => (
-                    <span
-                      key={rt}
-                      className="px-2 py-0.5 rounded-md font-semibold bg-surface-container-low text-on-surface border border-outline-variant/25"
-                    >
-                      {rt}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-on-surface-variant">Nenhum</span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-on-surface-variant">
-                  Mordomias:
-                </span>
-                {sumoDetails.stewardships.length > 0 ? (
-                  sumoDetails.stewardships.map((m) => (
-                    <span
-                      key={m}
-                      className="px-2 py-0.5 rounded-md font-medium bg-surface-container-low text-on-surface border border-outline-variant/25"
-                    >
-                      {m}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-on-surface-variant">Nenhuma</span>
-                )}
-              </div>
-
-              {(isGeral || permissions.highCouncilUnitScope === "all_units") ? (
-                <div className="sm:col-span-2 flex items-center gap-1.5 text-xs font-semibold text-on-success-container">
-                  <MaterialSymbol name="public" size={14} />
-                  <span>
-                    Base de todas as unidades da Estaca: acesso completo liberado
-                  </span>
-                </div>
+              {account.status === "active" ? (
+                <StatusChip size="sm" variant="success" label="Ativa" />
+              ) : account.status === "pending" ? (
+                <StatusChip size="sm" variant="warning" label="Convite pendente" />
               ) : (
-                <div className="sm:col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-management">
-                  {item.assignedUnitLabel && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <MaterialSymbol name="verified" size={14} />
-                      <span>
-                        Base da unidade designada ({item.assignedUnitLabel}): acesso completo garantido
-                      </span>
-                    </span>
-                  )}
-                  {permissions.highCouncilMissionaryScope === "all_units" && (
-                    <span className="inline-flex items-center gap-1 text-on-info-container">
-                      <MaterialSymbol name="public" size={14} />
-                      <span>Coordenação Missionária: todas as unidades</span>
-                    </span>
-                  )}
-                </div>
+                <StatusChip size="sm" variant="neutral" label="Inativa" />
               )}
-            </div>
-          )}
-        </div>
+              {isCurrentUserAccount && (
+                <StatusChip size="sm" variant="info" label="Sua conta atual" />
+              )}
+            </span>
 
-        {/* Seletor Geral vs Restrito (somente para perfis da Estaca; contas de unidade têm acesso restrito à própria unidade) */}
-        <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
-          {item.isUnitLeader ? (
-            <StatusChip
-              label={isMissionaryOnlyUnit ? "Só Coord. Missionária" : "Restrito à unidade"}
-              variant="info"
-            />
-          ) : (
-            <>
-              <div
-                className="inline-flex rounded-xl bg-surface-container-low p-1 border border-outline-variant/30"
-                role="group"
-                aria-label={`Tipo de acesso para ${account.memberName}`}
-              >
-                <button
-                  type="button"
-                  id={`btn-mode-geral-${account.id}`}
-                  disabled={isInactiveAccount}
-                  onClick={() => handleModeChange("geral")}
-                  aria-pressed={isGeral}
-                  className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                    isGeral
-                      ? "bg-success text-on-success shadow-xs"
-                      : "text-on-surface-variant hover:text-on-surface"
-                  }`}
-                >
-                  Geral
-                </button>
-                <button
-                  type="button"
-                  id={`btn-mode-restrito-${account.id}`}
-                  disabled={isInactiveAccount || isCurrentUserAccount}
-                  onClick={() => handleModeChange("restrito")}
-                  aria-pressed={!isGeral}
-                  title={
-                    isCurrentUserAccount
-                      ? "Não é possível restringir sua conta conectada"
-                      : undefined
-                  }
-                  className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                    !isGeral
-                      ? "bg-management text-on-management shadow-xs"
-                      : "text-on-surface-variant hover:text-on-surface"
-                  }`}
-                >
-                  Restrito
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {permissions.updatedAt && (
-                  <span className="text-xs text-on-success-container font-medium">
-                    Configuração salva
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant">
+              <span className="font-semibold text-on-surface">
+                {account.callingTitle}
+              </span>
+              {item.isUnitLeader ? (
+                <>
+                  <StatusChip
+                    size="sm"
+                    variant="info"
+                    label={
+                      isMissionaryOnlyUnit
+                        ? "Só Coord. Missionária"
+                        : "Restrito à unidade"
+                    }
+                  />
+                  {item.assignedUnitLabel && (
+                    <span className="text-on-surface-variant">
+                      {item.assignedUnitLabel}
+                    </span>
+                  )}
+                </>
+              ) : isGeral ? (
+                <StatusChip size="sm" variant="success" label="Acesso Geral" />
+              ) : (
+                <StatusChip size="sm" variant="info" label="Restrito" />
+              )}
+              {item.isHighCouncil && sumoDetails && (
+                <>
+                  <span className="px-2 py-0.5 rounded-md font-semibold bg-info-container text-on-info-container">
+                    {sumoDetails.responsibleUnitName}
                   </span>
+                  {!isGeral && permissions.highCouncilUnitScope === "all_units" ? (
+                    <span className="font-medium text-on-surface-variant">
+                      Todas as alas
+                    </span>
+                  ) : (
+                    !isGeral &&
+                    permissions.highCouncilMissionaryScope === "all_units" && (
+                      <span className="font-medium text-on-surface-variant">
+                        Missão: todas as alas
+                      </span>
+                    )
+                  )}
+                </>
+              )}
+            </span>
+          </span>
+
+          <span className="t-acc-chevron text-on-surface-variant shrink-0" aria-hidden="true">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 6.5L8 10.5L12 6.5" />
+            </svg>
+          </span>
+        </button>
+      </h4>
+
+      {/* Painel expansível com detalhes e configurações de permissão */}
+      <div
+        id={memberPanelId}
+        role="region"
+        aria-labelledby={memberButtonId}
+        className="t-acc-panel"
+        aria-hidden={!isExpanded}
+      >
+        <div className="t-acc-panel-inner">
+          <div className="border-t border-outline-variant/20 bg-surface p-3.5 sm:p-4 space-y-3.5">
+            {/* Contexto do chamado e detalhes do Sumo Conselho */}
+            {(item.isStakePresidencyOrSecretary ||
+              (item.isUnitLeader && item.assignedUnitLabel) ||
+              (item.isHighCouncil && sumoDetails)) && (
+              <div className="space-y-2">
+                {item.isStakePresidencyOrSecretary && (
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-on-success-container">
+                    <MaterialSymbol name="verified_user" size={14} />
+                    <span>
+                      Acesso completo no aplicativo (Presidência / Secretariado)
+                    </span>
+                  </div>
                 )}
-                {permissions.updatedAt && !isInactiveAccount && !isCurrentUserAccount && (
-                  <button
-                    type="button"
-                    onClick={handleResetDefaults}
-                    className="text-xs font-semibold text-management hover:underline min-h-[44px] px-2 cursor-pointer"
+                {item.isUnitLeader && item.assignedUnitLabel && (
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-management">
+                    <MaterialSymbol name="apartment" size={14} />
+                    <span>Acesso integral à base: {item.assignedUnitLabel}</span>
+                  </div>
+                )}
+
+                {/* Abaixo do nome do membro do Sumo: Ala responsável, VA, RT e Mordomias */}
+                {item.isHighCouncil && sumoDetails && (
+                  <div
+                    id={`sumo-details-${account.id}`}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"
                   >
-                    Restaurar padrão
-                  </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-on-surface-variant">
+                        Ala responsável:
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md font-semibold bg-management/10 text-management border border-management/20">
+                        {sumoDetails.responsibleUnitName}
+                      </span>
+                      <span className="text-xs text-on-surface-variant">
+                        ({sumoDetails.assignmentTypeLabel})
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-on-surface-variant">VA:</span>
+                      {sumoDetails.vaList.length > 0 ? (
+                        sumoDetails.vaList.map((va) => (
+                          <span
+                            key={va}
+                            className="px-2 py-0.5 rounded-md font-semibold bg-surface-container-low text-on-surface border border-outline-variant/25"
+                          >
+                            {va}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-on-surface-variant">Nenhum</span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-on-surface-variant">RT:</span>
+                      {sumoDetails.rtList.length > 0 ? (
+                        sumoDetails.rtList.map((rt) => (
+                          <span
+                            key={rt}
+                            className="px-2 py-0.5 rounded-md font-semibold bg-surface-container-low text-on-surface border border-outline-variant/25"
+                          >
+                            {rt}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-on-surface-variant">Nenhum</span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-on-surface-variant">
+                        Mordomias:
+                      </span>
+                      {sumoDetails.stewardships.length > 0 ? (
+                        sumoDetails.stewardships.map((m) => (
+                          <span
+                            key={m}
+                            className="px-2 py-0.5 rounded-md font-medium bg-surface-container-low text-on-surface border border-outline-variant/25"
+                          >
+                            {m}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-on-surface-variant">Nenhuma</span>
+                      )}
+                    </div>
+
+                    {(isGeral || permissions.highCouncilUnitScope === "all_units") ? (
+                      <div className="sm:col-span-2 flex items-center gap-1.5 text-xs font-semibold text-on-success-container">
+                        <MaterialSymbol name="public" size={14} />
+                        <span>
+                          Base de todas as unidades da Estaca: acesso completo liberado
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="sm:col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-management">
+                        {item.assignedUnitLabel && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <MaterialSymbol name="verified" size={14} />
+                            <span>
+                              Base da unidade designada ({item.assignedUnitLabel}): acesso completo garantido
+                            </span>
+                          </span>
+                        )}
+                        {permissions.highCouncilMissionaryScope === "all_units" && (
+                          <span className="inline-flex items-center gap-1 text-on-info-container">
+                            <MaterialSymbol name="public" size={14} />
+                            <span>Coordenação Missionária: todas as unidades</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
-            </>
-          )}
-        </div>
-      </div>
+            )}
 
-      {/* Regras detalhadas conforme perfil */}
-      {isInactiveAccount && (
+            {/* Seletor Geral vs Restrito (somente para perfis da Estaca; contas de unidade têm acesso restrito à própria unidade) */}
+            {!item.isUnitLeader && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-outline-variant/15">
+                <span className="text-xs font-bold text-on-surface">
+                  Modo de acesso
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    className="inline-flex rounded-xl bg-surface-container-low p-1 border border-outline-variant/30"
+                    role="group"
+                    aria-label={`Tipo de acesso para ${account.memberName}`}
+                  >
+                    <button
+                      type="button"
+                      id={`btn-mode-geral-${account.id}`}
+                      disabled={isInactiveAccount}
+                      onClick={() => handleModeChange("geral")}
+                      aria-pressed={isGeral}
+                      className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        isGeral
+                          ? "bg-success text-on-success shadow-xs"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      Geral
+                    </button>
+                    <button
+                      type="button"
+                      id={`btn-mode-restrito-${account.id}`}
+                      disabled={isInactiveAccount || isCurrentUserAccount}
+                      onClick={() => handleModeChange("restrito")}
+                      aria-pressed={!isGeral}
+                      title={
+                        isCurrentUserAccount
+                          ? "Não é possível restringir sua conta conectada"
+                          : undefined
+                      }
+                      className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        !isGeral
+                          ? "bg-management text-on-management shadow-xs"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      Restrito
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {permissions.updatedAt && (
+                      <span className="text-xs text-on-success-container font-medium">
+                        Configuração salva
+                      </span>
+                    )}
+                    {permissions.updatedAt && !isInactiveAccount && !isCurrentUserAccount && (
+                      <button
+                        type="button"
+                        onClick={handleResetDefaults}
+                        className="text-xs font-semibold text-management hover:underline min-h-[44px] px-2 cursor-pointer"
+                      >
+                        Restaurar padrão
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Regras detalhadas conforme perfil */}
+            {isInactiveAccount && (
         <div className="rounded-xl bg-neutral-container border border-neutral-border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-on-neutral-container">
           <span>
             <strong>Conta inativa:</strong> reative o acesso em Editar usuário para alterar permissões.
@@ -1007,6 +1097,9 @@ function MemberPermissionRow({
           />
         </div>
       )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1016,6 +1109,8 @@ function CallingGroupAccordion({
   currentAccountId,
   isExpanded,
   onToggleExpand,
+  expandedMembers,
+  onToggleMember,
   openDropdowns,
   onToggleDropdown,
 }: {
@@ -1023,6 +1118,8 @@ function CallingGroupAccordion({
   currentAccountId: string | null;
   isExpanded: boolean;
   onToggleExpand: () => void;
+  expandedMembers: Set<string>;
+  onToggleMember: (accountId: string) => void;
   openDropdowns: Set<string>;
   onToggleDropdown: (key: string) => void;
 }) {
@@ -1099,6 +1196,8 @@ function CallingGroupAccordion({
                   key={item.account.id}
                   item={item}
                   currentAccountId={currentAccountId}
+                  isExpanded={expandedMembers.has(item.account.id)}
+                  onToggleExpand={() => onToggleMember(item.account.id)}
                   openDropdowns={openDropdowns}
                   onToggleDropdown={onToggleDropdown}
                 />
@@ -1130,6 +1229,7 @@ export default function PermissoesUsuariosPage() {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
     () => new Set(["calling_presidencia_estaca", "calling_sumo_conselho"])
   );
+  const [expandedMembers, setExpandedMembers] = useState<Set<string>>(() => new Set());
   const [openDropdowns, setOpenDropdowns] = useState<Set<string>>(() => new Set());
 
   const { stakeGroups, unitGroups } = useMemo(() => {
@@ -1176,6 +1276,15 @@ export default function PermissoesUsuariosPage() {
       const next = new Set(prev);
       if (next.has(groupId)) next.delete(groupId);
       else next.add(groupId);
+      return next;
+    });
+  };
+
+  const toggleMember = (accountId: string) => {
+    setExpandedMembers((prev) => {
+      const next = new Set(prev);
+      if (next.has(accountId)) next.delete(accountId);
+      else next.add(accountId);
       return next;
     });
   };
@@ -1311,6 +1420,8 @@ export default function PermissoesUsuariosPage() {
                   currentAccountId={currentAccountId}
                   isExpanded={Boolean(searchQuery.trim()) || expandedGroups.has(group.id)}
                   onToggleExpand={() => toggleGroup(group.id)}
+                  expandedMembers={expandedMembers}
+                  onToggleMember={toggleMember}
                   openDropdowns={openDropdowns}
                   onToggleDropdown={toggleDropdown}
                 />
@@ -1344,6 +1455,8 @@ export default function PermissoesUsuariosPage() {
                   currentAccountId={currentAccountId}
                   isExpanded={Boolean(searchQuery.trim()) || expandedGroups.has(group.id)}
                   onToggleExpand={() => toggleGroup(group.id)}
+                  expandedMembers={expandedMembers}
+                  onToggleMember={toggleMember}
                   openDropdowns={openDropdowns}
                   onToggleDropdown={toggleDropdown}
                 />

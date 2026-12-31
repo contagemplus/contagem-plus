@@ -195,6 +195,10 @@ describe('Permissões de Usuários (/estaca/gestao/contas/permissoes)', () => {
     assert.match(html, /Mordomias:/);
     assert.match(html, /Conselho/);
     assert.match(html, /Gestão/);
+    // Usuários renderizam como dropdowns recolhidos por padrão com cabeçalho acessível
+    assert.match(html, /id="member-permission-[^"]+" class="t-acc [^"]*" data-open="false"/);
+    assert.match(html, /<h4 class="m-0"><button id="member-toggle-[^"]+" type="button" aria-expanded="false" aria-controls="member-panel-[^"]+"/);
+    assert.match(html, /id="member-panel-[^"]+" role="region" aria-labelledby="member-toggle-[^"]+" class="t-acc-panel" aria-hidden="true"/);
   });
 
   it('6. Contas da Unidade não podem ter Acesso Geral e a tela oculta opções de Geral/Módulos para alas/ramos', () => {
@@ -415,6 +419,12 @@ describe('Permissões de Usuários (/estaca/gestao/contas/permissoes)', () => {
 
     const permissoesSource = fs.readFileSync(pages[3], 'utf8');
     assert.match(permissoesSource, /<h3 className="m-0">\s*<button/);
+    assert.match(permissoesSource, /<h4 className="m-0">\s*<button/);
     assert.doesNotMatch(permissoesSource, /text-\[10px\]|text-\[11px\]/);
+
+    const globalsCss = fs.readFileSync(path.join(rootDir, 'app', 'globals.css'), 'utf8');
+    assert.match(globalsCss, /\.t-acc\[data-open="true"\] > \.t-acc-panel/);
+    assert.match(globalsCss, /\.t-acc\[data-open="true"\] > \.t-acc-panel > \.t-acc-panel-inner/);
+    assert.match(globalsCss, /\.t-acc\[data-open="true"\] > :not\(\.t-acc-panel\) \.t-acc-chevron/);
   });
 });

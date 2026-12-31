@@ -543,7 +543,7 @@ body.is-drag-scrolling * {
   transition: grid-template-rows var(--acc-collapse) var(--acc-ease);
 }
 
-.t-acc[data-open="true"] .t-acc-panel {
+.t-acc[data-open="true"] > .t-acc-panel {
   grid-template-rows: 1fr;
   transition: grid-template-rows var(--acc-expand) var(--acc-ease);
 }
@@ -553,17 +553,21 @@ body.is-drag-scrolling * {
   overflow: hidden;
   opacity: 0;
   filter: blur(2px);
+  visibility: hidden;
   transition:
     opacity var(--acc-collapse) var(--acc-ease),
-    filter var(--acc-collapse) var(--acc-ease);
+    filter var(--acc-collapse) var(--acc-ease),
+    visibility 0s linear var(--acc-collapse);
 }
 
-.t-acc[data-open="true"] .t-acc-panel-inner {
+.t-acc[data-open="true"] > .t-acc-panel > .t-acc-panel-inner {
   opacity: 1;
   filter: none;
+  visibility: visible;
   transition:
     opacity var(--acc-expand) var(--acc-ease),
-    filter var(--acc-expand) var(--acc-ease);
+    filter var(--acc-expand) var(--acc-ease),
+    visibility 0s;
 }
 
 .t-acc-chevron {
@@ -577,7 +581,8 @@ body.is-drag-scrolling * {
   vector-effect: non-scaling-stroke;
 }
 
-.t-acc[data-open="true"] .t-acc-chevron {
+.t-acc[data-open="true"] > :not(.t-acc-panel) .t-acc-chevron,
+.t-acc[data-open="true"] > .t-acc-chevron {
   transform: scaleY(-1);
 }
 
