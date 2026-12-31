@@ -628,7 +628,9 @@ async function applyMutationToSupabase(
           p_notes: s.notes ?? null,
           p_expected_version: expectedVersion,
           p_idempotency_key: item.idempotencyKey,
-          p_retroactive_permission_id: null,
+          p_retroactive_permission_id: event.retroactivePermissionId
+            ? toSupabaseUuid(event.retroactivePermissionId)
+            : null,
           p_allow_empty_records: pRecords.length === 0,
         }
       );

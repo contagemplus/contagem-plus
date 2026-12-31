@@ -83,6 +83,10 @@ export async function proxy(request: NextRequest) {
 
   if (!user && isProtectedAppRoute(pathname)) {
     const loginUrl = new URL('/login', request.url);
+    const nextTarget = `${pathname}${request.nextUrl.search}`;
+    if (nextTarget.startsWith('/') && !nextTarget.startsWith('//')) {
+      loginUrl.searchParams.set('next', nextTarget);
+    }
     const redirectRes = NextResponse.redirect(loginUrl);
     redirectRes.headers.set('Cache-Control', PRIVATE_NO_STORE);
     redirectRes.headers.set('X-Robots-Tag', NO_INDEX_HEADER);

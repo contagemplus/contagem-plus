@@ -12,6 +12,8 @@ export type RetroactiveValidationReason =
   | 'not_found'
   | 'used'
   | 'expired'
+  | 'revoked'
+  | 'forbidden'
   | 'unit_mismatch'
   | 'date_mismatch';
 
@@ -22,14 +24,20 @@ export interface RetroactiveValidationResult {
 }
 
 /**
- * Verifica se uma permissão retroativa expirou (status 'expired' ou >= 48h desde createdAt).
+ * Verifica se uma permissão retroativa expirou (status 'expired' ou >= 48h desde createdAt / expiresAt).
  */
 export function isRetroactivePermissionExpired(
-  permission: Pick<RetroactivePermission, 'status' | 'createdAt'>,
+  permission: Pick<RetroactivePermission, 'status' | 'createdAt' | 'expiresAt'>,
   nowMs = Date.now()
 ): boolean {
   if (permission.status === 'expired') return true;
-  if (permission.status === 'used') return false;
+  if (permission.status === 'used' || permission.status === 'revoked') return false;
+  if (permission.expiresAt) {
+    const expiresMs = Date.parse(permission.expiresAt);
+    if (Number.isFinite(expiresMs)) {
+      return nowMs >= expiresMs;
+    }
+  }
   const createdMs = Date.parse(permission.createdAt);
   if (!Number.isFinite(createdMs)) return true;
   return nowMs - createdMs >= RETROACTIVE_EXPIRATION_MS;
@@ -59,6 +67,10 @@ export function validateRetroactivePermission(
 
   if (permission.status === 'used') {
     return { valid: false, reason: 'used', permission };
+  }
+
+  if (permission.status === 'revoked') {
+    return { valid: false, reason: 'revoked', permission };
   }
 
   const nowMs = options?.nowMs ?? Date.now();
@@ -230,10 +242,28 @@ export interface RetroactivePermissionItem extends RetroactivePermission {
   createdAtDisplay: string;
   isCompleted: boolean;
   isExpired: boolean;
+  isRevoked: boolean;
+  hasRawToken: boolean;
 }
 
 /**
- * Lista as liberações retroativas com detalhes de status de preenchimento e expiração (48h).
+ * Revoga manualmente uma permissão retroativa ativa no armazenamento local.
+ */
+export function revokeRetroactivePermission(
+  permissionId: string
+): RetroactivePermission | null {
+  const existing = db.getRetroactivePermissions().find((p) => p.id === permissionId);
+  if (!existing || existing.status !== 'active') return null;
+  const revoked: RetroactivePermission = {
+    ...existing,
+    status: 'revoked',
+  };
+  db.saveRetroactivePermission(revoked);
+  return revoked;
+}
+
+/**
+ * Lista as liberações retroativas com detalhes de status de preenchimento, revogação e expiração (48h).
  */
 export function listRetroactivePermissions(stakeId: string): RetroactivePermissionItem[] {
   const permissions = db.getRetroactivePermissions().filter(p => p.stakeId === stakeId);
@@ -248,8 +278,9 @@ export function listRetroactivePermissions(stakeId: string): RetroactivePermissi
         existingSession &&
         (existingSession.status === 'completed' || existingSession.status === 'no_meeting')
       );
-      const isCompleted = isSessionCompleted || p.status === 'used';
-      const expired = !isCompleted && isRetroactivePermissionExpired(p, nowMs);
+      const isRevoked = p.status === 'revoked';
+      const isCompleted = !isRevoked && (isSessionCompleted || p.status === 'used');
+      const expired = !isCompleted && !isRevoked && isRetroactivePermissionExpired(p, nowMs);
       let effectiveStatus = p.status;
 
       if (expired && p.status === 'active') {
@@ -272,6 +303,8 @@ export function listRetroactivePermissions(stakeId: string): RetroactivePermissi
         createdAtDisplay,
         isCompleted,
         isExpired: effectiveStatus === 'expired',
+        isRevoked: effectiveStatus === 'revoked',
+        hasRawToken: Boolean(p.token && p.token.trim().length > 0),
       };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));

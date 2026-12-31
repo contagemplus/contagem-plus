@@ -34,6 +34,7 @@ import {
   NewFrequencyAction,
 } from "@/lib/attendance-new-flow";
 import { validateRetroactivePermission } from "@/lib/services/retroactive-attendance";
+import { isSupabaseBackendEnabled } from "@/lib/supabase/config";
 import { AnimatePresence, motion } from "motion/react";
 import { useLayoutControls } from "@/components/layout/layout-context";
 import {
@@ -175,6 +176,10 @@ export default function FrequenciaForm() {
   const isRetroactiveRequested = searchParams?.get("retroativo") === "true";
   const retroactiveToken = searchParams?.get("token") || "";
   const [retroactiveDeniedReason, setRetroactiveDeniedReason] = useState<string | null>(null);
+  const [retroactivePermissionId, setRetroactivePermissionId] = useState<string | null>(null);
+  const [isValidatingRetroactive, setIsValidatingRetroactive] = useState<boolean>(
+    () => !isEditing && isRetroactiveRequested && isSupabaseBackendEnabled()
+  );
   const lastSavedSessionIdRef = useRef<string | null>(null);
   const retroactiveConsumedRef = useRef(false);
   const isRetroactive = isRetroactiveRequested && !retroactiveDeniedReason;
@@ -463,7 +468,7 @@ export default function FrequenciaForm() {
     const draft = loadAttendanceDraft(draftKey);
     if (!draft) return;
 
-    if (!isEditing && draft.date) {
+    if (!isEditing && !isRetroactiveRequested && draft.date) {
       setDate(draft.date);
     }
     setVisitors(draft.visitors);
@@ -507,6 +512,82 @@ export default function FrequenciaForm() {
     addingObservation,
     textoObservacao,
   ]);
+
+  // Validação server-side da permissão retroativa quando backend Supabase está ativo
+  useEffect(() => {
+    if (isEditing || !isRetroactiveRequested || !isSupabaseBackendEnabled()) {
+      setIsValidatingRetroactive(false);
+      return;
+    }
+    if (!user?.unitId || retroactiveConsumedRef.current) {
+      return;
+    }
+
+    let cancelled = false;
+    const queryDate = searchParams?.get("date") || "";
+
+    const validateOnServer = async () => {
+      setIsValidatingRetroactive(true);
+      try {
+        const qs = new URLSearchParams();
+        if (retroactiveToken) qs.set("token", retroactiveToken);
+        qs.set("unitId", user.unitId!);
+        if (queryDate) qs.set("date", queryDate);
+
+        const res = await fetch(`/api/retroactive-permissions/validate?${qs.toString()}`, {
+          method: "GET",
+          cache: "no-store",
+        });
+        if (cancelled) return;
+
+        const data = (await res.json().catch(() => ({}))) as {
+          valid?: boolean;
+          reason?: string;
+          permission?: { id: string; targetSunday: string; unitId: string };
+        };
+
+        if (res.ok && data.valid && data.permission?.id) {
+          setRetroactivePermissionId(data.permission.id);
+          setRetroactiveDeniedReason(null);
+          setInitBlockAction(null);
+          setError("");
+          setDate(queryDate || data.permission.targetSunday);
+        } else {
+          setRetroactivePermissionId(null);
+          const msg =
+            data.reason === "used"
+              ? "Este link de lançamento retroativo já foi utilizado."
+              : data.reason === "expired"
+                ? "Este link de lançamento retroativo expirou (prazo de 48 horas encerrado)."
+                : data.reason === "revoked"
+                  ? "Este link de lançamento retroativo foi revogado pela liderança da Estaca."
+                  : data.reason === "forbidden"
+                    ? "Sua conta não possui permissão para registrar frequência nesta unidade."
+                    : data.reason === "unit_mismatch" || data.reason === "date_mismatch"
+                      ? "Este link retroativo não corresponde à unidade ou data informada."
+                      : "Link retroativo inválido ou ausente. Solicite uma nova liberação à liderança da Estaca.";
+          setRetroactiveDeniedReason(msg);
+          setError(msg);
+        }
+      } catch {
+        if (!cancelled) {
+          const msg = "Não foi possível validar o link retroativo agora. Verifique sua conexão.";
+          setRetroactivePermissionId(null);
+          setRetroactiveDeniedReason(msg);
+          setError(msg);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsValidatingRetroactive(false);
+        }
+      }
+    };
+
+    void validateOnServer();
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditing, isRetroactiveRequested, retroactiveToken, user?.unitId, searchParams]);
 
   // Persiste imediatamente em recarga/fechamento da aba
   useEffect(() => {
@@ -576,24 +657,32 @@ export default function FrequenciaForm() {
       let retroactiveAuthorized = false;
 
       if (requestedRetro && !retroactiveConsumedRef.current) {
-        const validation = validateRetroactivePermission(reqToken, {
-          unitId: user.unitId,
-          targetSunday: queryDate,
-        });
-        if (validation.valid) {
+        if (isSupabaseBackendEnabled()) {
+          // A validação real é executada de forma assíncrona via /api/retroactive-permissions/validate
           retroactiveAuthorized = true;
-          setRetroactiveDeniedReason(null);
         } else {
-          const reasonMessage =
-            validation.reason === "used"
-              ? "Este link de lançamento retroativo já foi utilizado."
-              : validation.reason === "expired"
-                ? "Este link de lançamento retroativo expirou (prazo de 48 horas encerrado)."
-                : validation.reason === "unit_mismatch" || validation.reason === "date_mismatch"
-                  ? "Este link retroativo não corresponde à unidade ou data informada."
-                  : "Link retroativo inválido ou ausente. Solicite uma nova liberação à liderança da Estaca.";
-          setRetroactiveDeniedReason(reasonMessage);
-          setError(reasonMessage);
+          const validation = validateRetroactivePermission(reqToken, {
+            unitId: user.unitId,
+            targetSunday: queryDate,
+          });
+          if (validation.valid) {
+            retroactiveAuthorized = true;
+            setRetroactivePermissionId(validation.permission?.id || null);
+            setRetroactiveDeniedReason(null);
+          } else {
+            const reasonMessage =
+              validation.reason === "used"
+                ? "Este link de lançamento retroativo já foi utilizado."
+                : validation.reason === "expired"
+                  ? "Este link de lançamento retroativo expirou (prazo de 48 horas encerrado)."
+                  : validation.reason === "revoked"
+                    ? "Este link de lançamento retroativo foi revogado pela liderança da Estaca."
+                    : validation.reason === "unit_mismatch" || validation.reason === "date_mismatch"
+                      ? "Este link retroativo não corresponde à unidade ou data informada."
+                      : "Link retroativo inválido ou ausente. Solicite uma nova liberação à liderança da Estaca.";
+            setRetroactiveDeniedReason(reasonMessage);
+            setError(reasonMessage);
+          }
         }
       }
 
@@ -858,21 +947,38 @@ export default function FrequenciaForm() {
     if (!user?.unitId) return;
 
     if (isRetroactiveRequested) {
-      const validation = validateRetroactivePermission(retroactiveToken, {
-        unitId: user.unitId,
-        targetSunday: finalDate,
-      });
-      if (!validation.valid) {
-        const msg =
-          validation.reason === "used"
-            ? "Este link de lançamento retroativo já foi utilizado."
-            : validation.reason === "expired"
-              ? "Este link de lançamento retroativo expirou (prazo de 48 horas encerrado)."
-              : "Link retroativo inválido ou expirado para esta unidade/data.";
-        setRetroactiveDeniedReason(msg);
-        setError(msg);
-        toast.error(msg);
-        return;
+      if (isSupabaseBackendEnabled()) {
+        if (isValidatingRetroactive) {
+          toast.info("Aguarde a validação do link retroativo...");
+          return;
+        }
+        if (!retroactivePermissionId || retroactiveDeniedReason) {
+          const msg =
+            retroactiveDeniedReason ||
+            "Link retroativo inválido ou expirado para esta unidade/data.";
+          setError(msg);
+          toast.error(msg);
+          return;
+        }
+      } else {
+        const validation = validateRetroactivePermission(retroactiveToken, {
+          unitId: user.unitId,
+          targetSunday: finalDate,
+        });
+        if (!validation.valid) {
+          const msg =
+            validation.reason === "used"
+              ? "Este link de lançamento retroativo já foi utilizado."
+              : validation.reason === "expired"
+                ? "Este link de lançamento retroativo expirou (prazo de 48 horas encerrado)."
+                : validation.reason === "revoked"
+                  ? "Este link de lançamento retroativo foi revogado pela liderança da Estaca."
+                  : "Link retroativo inválido ou expirado para esta unidade/data.";
+          setRetroactiveDeniedReason(msg);
+          setError(msg);
+          toast.error(msg);
+          return;
+        }
       }
     }
 
@@ -908,13 +1014,17 @@ export default function FrequenciaForm() {
       };
 
       try {
-        db.saveSessionForUnit(session, [], user.unitId);
+        db.saveSessionForUnit(session, [], user.unitId, {
+          retroactivePermissionId:
+            isRetroactive && retroactivePermissionId ? retroactivePermissionId : undefined,
+        });
         lastSavedSessionIdRef.current = newSessionId;
         draftBlockedRef.current = true;
         if (draftKey) clearAttendanceDraft(draftKey);
-        if (isRetroactive && retroactiveToken) {
+        if (isRetroactive) {
           retroactiveConsumedRef.current = true;
-          db.markRetroactivePermissionUsed(retroactiveToken);
+          if (retroactiveToken) db.markRetroactivePermissionUsed(retroactiveToken);
+          if (retroactivePermissionId) db.markRetroactivePermissionUsedById(retroactivePermissionId);
         }
         toast("Frequência fechada sem lista.");
         router.push("/unidade/frequencia");
@@ -982,13 +1092,17 @@ export default function FrequenciaForm() {
 
 
     try {
-      db.saveSessionForUnit(session, records, user.unitId);
+      db.saveSessionForUnit(session, records, user.unitId, {
+        retroactivePermissionId:
+          isRetroactive && retroactivePermissionId ? retroactivePermissionId : undefined,
+      });
       lastSavedSessionIdRef.current = newSessionId;
       draftBlockedRef.current = true;
       if (draftKey) clearAttendanceDraft(draftKey);
-      if (isRetroactive && retroactiveToken) {
+      if (isRetroactive) {
         retroactiveConsumedRef.current = true;
-        db.markRetroactivePermissionUsed(retroactiveToken);
+        if (retroactiveToken) db.markRetroactivePermissionUsed(retroactiveToken);
+        if (retroactivePermissionId) db.markRetroactivePermissionUsedById(retroactivePermissionId);
       }
       setIsDirty(false);
 

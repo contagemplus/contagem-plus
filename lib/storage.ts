@@ -1845,7 +1845,11 @@ class LocalStorageDB {
     return findSessionByDateInMeetingScope(this.data.sessions, unitId, date, groupId);
   }
 
-  saveSession(session: AttendanceSession, records: AttendanceRecord[]): void {
+  saveSession(
+    session: AttendanceSession,
+    records: AttendanceRecord[],
+    options?: { retroactivePermissionId?: string }
+  ): void {
     // 1. Enforce that only Sundays can be saved
     if (!session.sessionDate) {
       throw new Error('Data da sessão inválida.');
@@ -1925,13 +1929,17 @@ class LocalStorageDB {
       type: 'save_session',
       session: { ...savedSession },
       records: mappedRecords.map(r => ({ ...r })),
+      ...(options?.retroactivePermissionId
+        ? { retroactivePermissionId: options.retroactivePermissionId }
+        : {}),
     });
   }
 
   saveSessionForUnit(
     session: AttendanceSession,
     records: AttendanceRecord[],
-    unitId: string
+    unitId: string,
+    options?: { retroactivePermissionId?: string }
   ): void {
     if (session.unitId !== unitId) {
       throw new Error('A frequência não pertence ao escopo da unidade informada.');
@@ -1949,7 +1957,7 @@ class LocalStorageDB {
     if (foreignMember) {
       throw new Error('A frequência contém uma pessoa vinculada a outra unidade.');
     }
-    this.saveSession(session, records);
+    this.saveSession(session, records, options);
   }
 
   public updateSessionRemoteVersion(
@@ -2491,6 +2499,17 @@ class LocalStorageDB {
 
   markRetroactivePermissionUsed(token: string): RetroactivePermission | undefined {
     const perm = this.getRetroactivePermissionByToken(token);
+    if (perm) {
+      perm.status = 'used';
+      perm.usedAt = new Date().toISOString();
+      this.saveRetroactivePermission(perm);
+      return perm;
+    }
+    return undefined;
+  }
+
+  markRetroactivePermissionUsedById(id: string): RetroactivePermission | undefined {
+    const perm = (this.data.retroactivePermissions || []).find((p) => p.id === id);
     if (perm) {
       perm.status = 'used';
       perm.usedAt = new Date().toISOString();
