@@ -115,6 +115,15 @@ describe('Padronização de Nomes Pessoais, Famílias e Chamados Brasileiros', (
       formatCallingTitle('PRIMEIRO CONSELHEIRO NO BISPADO'),
       'Primeiro Conselheiro no Bispado'
     );
+    // Conector "como" deve permanecer em minúsculas após a primeira palavra
+    assert.equal(
+      formatCallingTitle('MINISTRAR COMO O SALVADOR'),
+      'Ministrar como o Salvador'
+    );
+    assert.equal(
+      formatCallingTitle('Ministrar Como o Salvador'),
+      'Ministrar como o Salvador'
+    );
     // Preserva identificadores canônicos de Membros do Sumo
     assert.equal(formatCallingTitle('UNIDADE'), 'UNIDADE');
     assert.equal(formatCallingTitle('QUÓRUM DE ÉLDERES'), 'QUÓRUM DE ÉLDERES');

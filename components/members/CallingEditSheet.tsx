@@ -79,10 +79,25 @@ export function CallingEditSheet({
 
   useEffect(() => {
     if (isOpen) {
+      const norm = (val?: string) =>
+        (val || '')
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/\s+/g, ' ');
+
       if (mode === 'edit' && calling) {
-        setTopic(calling.organization);
+        const matchedTopic =
+          availableTopics.find((t) => norm(t) === norm(calling.organization)) ||
+          calling.organization;
+        const topicSubtopics = getAvailableSubtopicsForTopic(matchedTopic, editableCallings);
+        const matchedSubtopic = calling.subtopic
+          ? topicSubtopics.find((s) => norm(s) === norm(calling.subtopic)) || calling.subtopic
+          : '';
+        setTopic(matchedTopic);
         setCustomTopicName('');
-        setSubtopic(calling.subtopic || '');
+        setSubtopic(matchedSubtopic);
         setCustomSubtopicName('');
         setTitle(calling.title);
         setInsertBelowCalling(null);
@@ -113,7 +128,7 @@ export function CallingEditSheet({
       }
       setError(null);
     }
-  }, [isOpen, calling, mode, availableTopics, unitMembers]);
+  }, [isOpen, calling, mode, availableTopics, editableCallings, unitMembers]);
 
   const handleMemberChange = (name: string, id?: string, gender?: string) => {
     setMemberName(name);
@@ -217,6 +232,12 @@ export function CallingEditSheet({
             calling.memberName.trim().toLowerCase() === formattedMemberName.toLowerCase())
       );
 
+    const isDynamicClassSubtopic =
+      mode === 'edit' &&
+      (finalTopic === 'Escola Dominical' || finalTopic === 'Primária') &&
+      Boolean(finalSubtopic) &&
+      (calling?.subtopic || '').trim().toLowerCase() === finalSubtopic.trim().toLowerCase();
+
     const savedCalling: UnitCalling = {
       id: calling?.id || `calling_${unitId}_${generateId()}`,
       unitId,
@@ -225,11 +246,12 @@ export function CallingEditSheet({
       title: finalTitle,
       memberId: formattedMemberName ? memberId : undefined,
       memberName: formattedMemberName ? formattedMemberName : undefined,
-      designation: isSameMember ? calling?.designation : undefined,
+      designation:
+        isSameMember || isDynamicClassSubtopic ? calling?.designation : undefined,
       dateAssigned: formattedMemberName && dateAssigned ? dateAssigned : undefined,
       order: calling?.order,
-      // Se for create, é customizado (líder pode excluir). Se for edit, preserva isCustom.
-      isCustom: mode === 'create' ? true : (calling?.isCustom ?? true),
+      // Se for create, é customizado (líder pode excluir). Se for edit, preserva isCustom (nunca promove oficial/undefined para custom).
+      isCustom: mode === 'create' ? true : Boolean(calling?.isCustom),
       sameAsBispo: calling?.sameAsBispo ?? false,
       createdAt: calling?.createdAt || now,
       updatedAt: now,

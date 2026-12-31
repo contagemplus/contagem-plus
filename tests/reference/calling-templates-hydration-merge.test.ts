@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   OFFICIAL_CALLING_TEMPLATES,
   calculateCallingOrder,
+  getAvailableSubtopicsForTopic,
+  groupCallingsHierarchical,
   mergeMissingOfficialUnitCallings,
 } from '@/lib/services/callings';
 import {
@@ -301,5 +305,213 @@ describe('Preservação de chamados oficiais "Em aberto" após hidratação parc
     const callingEvents = events.filter((e) => e.type === 'save_unit_calling');
     assert.equal(callingEvents.length, 1);
     assert.equal(callingEvents[0].calling.id, newCalling.id);
+  });
+
+  it('5. Subtópico "Ministrar como o Salvador" não duplica no Select e permanece logo após "Professores" no Quórum de Élderes', () => {
+    const unitId = 'u_synth_subtopic_order';
+    const now = '2026-12-31T10:00:00.000Z';
+    const corrupted: UnitCalling[] = [
+      {
+        id: 'qe_prof_1',
+        unitId,
+        organization: 'Quórum de Élderes',
+        subtopic: 'Professores',
+        title: 'Professor do Quórum de Élderes',
+        createdAt: now,
+        updatedAt: now,
+        isCustom: false,
+        order: 20,
+      },
+      {
+        id: 'qe_min_upper',
+        unitId,
+        organization: 'Quórum de Élderes',
+        subtopic: 'Ministrar Como o Salvador',
+        title: 'Secretário de Ministração do Quórum de Élderes',
+        memberName: 'Pessoa Sintetica Ministracao',
+        createdAt: now,
+        updatedAt: now,
+        isCustom: false,
+        order: 21,
+      },
+      {
+        id: 'qe_min_lower',
+        unitId,
+        organization: 'Quórum de Élderes',
+        subtopic: 'Ministrar como o Salvador',
+        title: 'Coordenador de Limpeza da Capela',
+        createdAt: now,
+        updatedAt: now,
+        isCustom: false,
+        order: 22,
+      },
+      {
+        id: 'qe_ativ_1',
+        unitId,
+        organization: 'Quórum de Élderes',
+        subtopic: 'Atividades',
+        title: 'Coordenador de Atividades',
+        createdAt: now,
+        updatedAt: now,
+        isCustom: false,
+        order: 23,
+      },
+      {
+        id: 'qe_serv_1',
+        unitId,
+        organization: 'Quórum de Élderes',
+        subtopic: 'Serviço',
+        title: 'Coordenador de Serviço',
+        createdAt: now,
+        updatedAt: now,
+        isCustom: false,
+        order: 24,
+      },
+    ];
+
+    const subtopics = getAvailableSubtopicsForTopic('Quórum de Élderes', corrupted);
+    assert.deepEqual(subtopics, [
+      'Professores',
+      'Ministrar como o Salvador',
+      'Atividades',
+      'Serviço',
+    ]);
+
+    const grouped = groupCallingsHierarchical(corrupted);
+    const qeGroup = grouped.find((g) => g.topic === 'Quórum de Élderes');
+    assert.ok(qeGroup);
+    assert.deepEqual(
+      qeGroup.subgroups.map((s) => s.subtopic),
+      ['Professores', 'Ministrar como o Salvador', 'Atividades', 'Serviço']
+    );
+    const minSub = qeGroup.subgroups.find((s) => s.subtopic === 'Ministrar como o Salvador');
+    assert.equal(minSub?.callings.length, 2);
+
+    // Garante que getUnitCallings também saneia o subtópico legado ao ler
+    db.saveUnitCalling(corrupted[1]);
+    const readBack = db.getUnitCallings(unitId).find((c) => c.id === 'qe_min_upper');
+    assert.equal(readBack?.subtopic, 'Ministrar como o Salvador');
+  });
+
+  it('6. Chamado oficial fixo mantém/saneia isCustom=false ao editar, enquanto vaga extra e template personalizado permanecem excluíveis', () => {
+    const unitId = 'u_synth_official_flag';
+    const now = '2026-12-31T10:00:00.000Z';
+
+    // Simula chamado oficial fixo corrompido com isCustom: true (como visto em produção)
+    db.saveUnitCalling({
+      id: 'fixed_corrupted_1',
+      unitId,
+      organization: 'Bispado e Secretários',
+      subtopic: 'Secretários',
+      title: 'Secretário Executivo da Ala',
+      memberName: 'Lider Sintetico Exec',
+      isCustom: true,
+      order: 6,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Simula chamado oficial fixo com isCustom: undefined (registro legado)
+    db.saveUnitCalling({
+      id: 'fixed_undef_1',
+      unitId,
+      organization: 'Bispado e Secretários',
+      title: 'Bispo',
+      memberName: 'Lider Sintetico Bispo',
+      order: 3,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Ao ler via getUnitCallings, ambos devem ser reconciliados para isCustom: false
+    const listAfterRead = db.getUnitCallings(unitId);
+    const execCalling = listAfterRead.find((c) => c.id === 'fixed_corrupted_1');
+    const bishopCalling = listAfterRead.find((c) => c.id === 'fixed_undef_1');
+    assert.equal(execCalling?.isCustom, false);
+    assert.equal(bishopCalling?.isCustom, false);
+
+    // Ao salvar novamente via saveUnitCalling (mesmo se viesse isCustom: true), vaga oficial única continua isCustom: false
+    const emitted: StorageMutationEvent[] = [];
+    registerStorageMutationHandler((evt) => emitted.push(evt));
+    try {
+      db.saveUnitCalling({
+        ...execCalling!,
+        isCustom: true,
+        memberName: 'Lider Sintetico Exec Atualizado',
+      });
+    } finally {
+      registerStorageMutationHandler(null);
+    }
+    const afterSave = db.getUnitCallings(unitId).find((c) => c.id === 'fixed_corrupted_1');
+    assert.equal(afterSave?.isCustom, false);
+    const saveEvt = emitted.find((e) => e.type === 'save_unit_calling');
+    assert.ok(saveEvt && saveEvt.type === 'save_unit_calling');
+    assert.equal(saveEvt.calling.isCustom, false);
+
+    // Uma 2ª vaga extra de chamado oficial (ex.: 2º Professor do Quórum de Élderes) criada via + Novo continua isCustom: true
+    const extraProfId = 'calling_extra_prof_2';
+    db.saveUnitCalling({
+      id: extraProfId,
+      unitId,
+      organization: 'Quórum de Élderes',
+      subtopic: 'Professores',
+      title: 'Professor do Quórum de Élderes',
+      memberName: 'Professor Extra Sintetico',
+      isCustom: true,
+      order: 99,
+      createdAt: '2026-12-31T10:05:00.000Z',
+      updatedAt: '2026-12-31T10:05:00.000Z',
+    });
+    const afterExtraRead = db.getUnitCallings(unitId);
+    const extraProf = afterExtraRead.find((c) => c.id === extraProfId);
+    assert.equal(extraProf?.isCustom, true);
+    db.deleteUnitCalling(extraProfId);
+    assert.equal(
+      db.getUnitCallings(unitId).some((c) => c.id === extraProfId),
+      false,
+      'Vaga extra personalizada deve poder ser excluída sem ressuscitar'
+    );
+
+    // Template oficial marcado como personalizado ("Líder Caravana ao Templo") continua isCustom: true e excluível
+    const freshUnitId = 'u_synth_official_custom_tpl';
+    const freshCallings = db.getUnitCallings(freshUnitId);
+    const caravana = freshCallings.find((c) => c.title === 'Líder Caravana ao Templo');
+    assert.ok(caravana);
+    assert.equal(caravana.isCustom, true);
+    db.saveUnitCalling({ ...caravana, memberName: 'Lider Caravana Sintetico' });
+    const caravanaAfterSave = db.getUnitCallings(freshUnitId).find((c) => c.id === caravana.id);
+    assert.equal(caravanaAfterSave?.isCustom, true);
+
+    // Chamado oficial fixo da Estaca com isCustom: true também é reconciliado para isCustom: false
+    const stakeId = 's_synth_official_flag';
+    db.saveStakeLeadershipCalling({
+      id: 'stake_fixed_corrupted_1',
+      unitId: stakeId,
+      organization: 'Patriarca',
+      title: 'Patriarca',
+      memberName: 'Patriarca Sintetico',
+      isCustom: true,
+      order: 1,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const stakePatriarca = db
+      .getStakeLeadershipCallings(stakeId)
+      .find((c) => c.id === 'stake_fixed_corrupted_1');
+    assert.equal(stakePatriarca?.isCustom, false);
+
+    // Regressão estática: nenhum edit sheet pode promover isCustom undefined para true
+    const unitSheet = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'members', 'CallingEditSheet.tsx'),
+      'utf8'
+    );
+    const stakeSheet = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'stake', 'StakeCallingEditSheet.tsx'),
+      'utf8'
+    );
+    assert.doesNotMatch(unitSheet, /calling\?\.isCustom \?\? true/);
+    assert.doesNotMatch(stakeSheet, /calling\?\.isCustom \?\? true/);
+    assert.match(unitSheet, /Boolean\(calling\?\.isCustom\)/);
+    assert.match(stakeSheet, /Boolean\(calling\?\.isCustom\)/);
   });
 });

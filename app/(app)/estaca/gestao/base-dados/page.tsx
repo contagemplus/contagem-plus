@@ -450,6 +450,38 @@ export default function BaseDadosBackupPage() {
           </div>
         </Card>
       )}
+
+      {/* 4. Importação de Chamados por Planilha */}
+      {canEdit && (
+        <Card className="p-4 sm:p-6 border border-outline-variant/40 rounded-2xl bg-surface space-y-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+              <MaterialSymbol name="assignment_ind" size={22} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base sm:text-lg font-bold text-on-surface">
+                Importação de Chamados por Planilha
+              </h2>
+              <p className="text-xs sm:text-sm text-on-surface-variant mt-1 leading-relaxed">
+                Cruze a planilha de chamados da Estaca ou de uma ala/ramo com os chamados e
+                membros já cadastrados, revisando vínculos, turmas por idade e datas de apoio
+                antes de gravar.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Link
+              href="/estaca/gestao/base-dados/importar-chamados"
+              id="btn-open-callings-spreadsheet-import"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full sm:w-auto px-4 rounded-xl bg-primary text-on-primary font-semibold text-sm hover:opacity-95 transition-opacity"
+            >
+              <MaterialSymbol name="upload_file" size={18} />
+              Importar chamados
+            </Link>
+          </div>
+        </Card>
+      )}
     </div>
     </GestaoModuleGuard>
   );

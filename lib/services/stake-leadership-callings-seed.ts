@@ -35,6 +35,10 @@ export const OFFICIAL_STAKE_CALLING_TEMPLATES: CallingTemplateItem[] = [
   { topic: 'Moças da Estaca', title: 'Secretária', isCustom: true },
 
   // 5. Escola Dominical
+  { topic: 'Escola Dominical', title: 'Presidente' },
+  { topic: 'Escola Dominical', title: 'Primeiro Conselheiro' },
+  { topic: 'Escola Dominical', title: 'Segundo Conselheiro' },
+  { topic: 'Escola Dominical', title: 'Secretário' },
   { topic: 'Escola Dominical', title: 'Coordenadora de Ensino', isCustom: true },
 
   // 6. Primária da Estaca
@@ -94,7 +98,10 @@ export const OFFICIAL_STAKE_CALLING_TEMPLATES: CallingTemplateItem[] = [
   // 18. Início do Serviço Militar
   { topic: 'Início do Serviço Militar', title: 'Especialista de Início do Serviço Militar' },
 
-  // 19. Tecnologia
+  // 19. Missionários de Serviço da Igreja
+  { topic: 'Missionários de Serviço da Igreja', title: 'Missionário de Serviço da Igreja da Estaca' },
+
+  // 20. Tecnologia
   { topic: 'Tecnologia', title: 'Especialista de Tecnologia' },
 
   // 20. Chamados Adicionais
@@ -174,6 +181,83 @@ export function mergeMissingOfficialStakeCallings(
   }
 
   return missing;
+}
+
+/**
+ * Reconcilia a flag `isCustom` dos chamados oficiais FIXOS da Estaca (`!tpl.isCustom`).
+ * Garante que vagas oficiais corrompidas com `isCustom: true` ou `undefined` voltem
+ * a `isCustom: false` sem afetar templates personalizados nem vagas extras criadas
+ * manualmente.
+ */
+export function reconcileOfficialStakeCallingsFlags(
+  callings: readonly UnitCalling[]
+): { callings: UnitCalling[]; changed: boolean } {
+  const requiredSlotsByKey = new Map<string, number>();
+  for (const tpl of OFFICIAL_STAKE_CALLING_TEMPLATES) {
+    if (tpl.isCustom) continue;
+    const key = normalizeStakeCallingTemplateKey(tpl.topic, tpl.subtopic, tpl.title);
+    requiredSlotsByKey.set(key, (requiredSlotsByKey.get(key) || 0) + (tpl.defaultCount || 1));
+  }
+
+  const indexesByKey = new Map<string, number[]>();
+  callings.forEach((calling, idx) => {
+    const key = normalizeStakeCallingTemplateKey(
+      calling.organization,
+      calling.subtopic,
+      calling.title
+    );
+    if (!requiredSlotsByKey.has(key)) return;
+    const list = indexesByKey.get(key) || [];
+    list.push(idx);
+    indexesByKey.set(key, list);
+  });
+
+  const result = [...callings];
+  let changed = false;
+
+  for (const [key, requiredSlots] of requiredSlotsByKey.entries()) {
+    const indexes = indexesByKey.get(key);
+    if (!indexes || indexes.length === 0) continue;
+
+    let fixedCount = 0;
+    const candidates: number[] = [];
+    for (const idx of indexes) {
+      if (result[idx].isCustom === false) {
+        fixedCount++;
+      } else {
+        candidates.push(idx);
+      }
+    }
+
+    if (fixedCount >= requiredSlots || candidates.length === 0) continue;
+
+    candidates.sort((aIdx, bIdx) => {
+      const a = result[aIdx];
+      const b = result[bIdx];
+      const aUndef = a.isCustom === undefined ? 0 : 1;
+      const bUndef = b.isCustom === undefined ? 0 : 1;
+      if (aUndef !== bUndef) return aUndef - bUndef;
+      const aFilled = a.memberName?.trim() ? 0 : 1;
+      const bFilled = b.memberName?.trim() ? 0 : 1;
+      if (aFilled !== bFilled) return aFilled - bFilled;
+      const aCreated = a.createdAt || '';
+      const bCreated = b.createdAt || '';
+      if (aCreated !== bCreated) return aCreated.localeCompare(bCreated);
+      const aOrder = a.order ?? 999999;
+      const bOrder = b.order ?? 999999;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      return aIdx - bIdx;
+    });
+
+    const toPromote = requiredSlots - fixedCount;
+    for (let i = 0; i < Math.min(toPromote, candidates.length); i++) {
+      const idx = candidates[i];
+      result[idx] = { ...result[idx], isCustom: false };
+      changed = true;
+    }
+  }
+
+  return { callings: result, changed };
 }
 
 /**

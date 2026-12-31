@@ -133,14 +133,14 @@ export const OFFICIAL_CALLING_TEMPLATES: CallingTemplateItem[] = [
   { topic: 'Escola Dominical', title: 'Primeiro (a) Conselheiro (a)' },
   { topic: 'Escola Dominical', title: 'Segundo (a) Conselheiro (a)' },
   { topic: 'Escola Dominical', title: 'Secretário (a)' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho JAS', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Casados', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho MAS', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Novos Amigos', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Online', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 11 a 13', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 14 e 15', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 16 a 18', title: 'Professor(a) da Escola Dominical' },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho JAS', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Casados', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho MAS', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Novos Amigos', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Online', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 11 a 13', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 14 e 15', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 16 a 18', title: 'Professor(a) da Escola Dominical', isCustom: true },
   { topic: 'Escola Dominical', subtopic: 'Professores Não Designados', title: 'Professor(a) da Escola Dominical' },
   { topic: 'Escola Dominical', subtopic: 'Centro de Recursos', title: 'Especialista do Centro de Recursos' },
 
@@ -464,6 +464,90 @@ export function mergeMissingOfficialUnitCallings(
 }
 
 /**
+ * Reconcilia a flag `isCustom` dos chamados oficiais FIXOS (`!template.isCustom`).
+ * Garante que vagas oficiais corrompidas com `isCustom: true` ou `undefined` voltem
+ * a `isCustom: false` sem afetar templates oficiais personalizados nem vagas extras
+ * adicionadas manualmente além de `defaultCount || 1`.
+ */
+export function reconcileOfficialUnitCallingsFlags(
+  callings: readonly UnitCalling[]
+): { callings: UnitCalling[]; changed: boolean } {
+  const requiredSlotsByKey = new Map<string, number>();
+  for (const template of OFFICIAL_CALLING_TEMPLATES) {
+    if (template.isCustom) continue;
+    const key = normalizeUnitCallingTemplateKey(
+      template.topic,
+      template.subtopic,
+      template.title
+    );
+    requiredSlotsByKey.set(key, (requiredSlotsByKey.get(key) || 0) + (template.defaultCount || 1));
+  }
+
+  const indexesByKey = new Map<string, number[]>();
+  callings.forEach((calling, idx) => {
+    const key = normalizeUnitCallingTemplateKey(
+      calling.organization,
+      calling.subtopic,
+      calling.title
+    );
+    if (!requiredSlotsByKey.has(key)) return;
+    const list = indexesByKey.get(key) || [];
+    list.push(idx);
+    indexesByKey.set(key, list);
+  });
+
+  const result = [...callings];
+  let changed = false;
+
+  for (const [key, requiredSlots] of requiredSlotsByKey.entries()) {
+    const indexes = indexesByKey.get(key);
+    if (!indexes || indexes.length === 0) continue;
+
+    let fixedCount = 0;
+    const candidates: number[] = [];
+    for (const idx of indexes) {
+      if (result[idx].isCustom === false) {
+        fixedCount++;
+      } else {
+        candidates.push(idx);
+      }
+    }
+
+    if (fixedCount >= requiredSlots || candidates.length === 0) continue;
+
+    candidates.sort((aIdx, bIdx) => {
+      const a = result[aIdx];
+      const b = result[bIdx];
+      // Prioriza isCustom === undefined antes de isCustom === true
+      const aUndef = a.isCustom === undefined ? 0 : 1;
+      const bUndef = b.isCustom === undefined ? 0 : 1;
+      if (aUndef !== bUndef) return aUndef - bUndef;
+      // Prioriza vagas preenchidas antes de vazias
+      const aFilled = a.memberName?.trim() ? 0 : 1;
+      const bFilled = b.memberName?.trim() ? 0 : 1;
+      if (aFilled !== bFilled) return aFilled - bFilled;
+      // Prioriza registros mais antigos
+      const aCreated = a.createdAt || '';
+      const bCreated = b.createdAt || '';
+      if (aCreated !== bCreated) return aCreated.localeCompare(bCreated);
+      const aOrder = a.order ?? 999999;
+      const bOrder = b.order ?? 999999;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      return aIdx - bIdx;
+    });
+
+    const toPromote = requiredSlots - fixedCount;
+    for (let i = 0; i < Math.min(toPromote, candidates.length); i++) {
+      const idx = candidates[i];
+      result[idx] = { ...result[idx], isCustom: false };
+      changed = true;
+    }
+  }
+
+  return { callings: result, changed };
+}
+
+/**
  * Cria a lista canônica padrão de chamados para uma unidade,
  * preenchendo líderes já cadastrados no Perfil da Unidade (se existirem).
  */
@@ -563,6 +647,7 @@ export function seedDefaultCallingsForUnit(
  */
 export interface CallingSubgroup {
   subtopic: string;
+  description?: string;
   callings: UnitCalling[];
 }
 
@@ -653,46 +738,131 @@ export function resolveCanonicalCallingSubtopic(
   return { canonicalSubtopic: undefined, requiresSubtopic: false, allowedSubtopics: [] };
 }
 
+/**
+ * Canonicaliza `organization` e `subtopic` contra o catálogo oficial (ignorando
+ * diferença de maiúsculas/minúsculas e acentos), preservando nomes personalizados
+ * e termos de Ramo quando informados.
+ */
+export function canonicalizeUnitCallingTopicAndSubtopic(
+  organization: string,
+  subtopic?: string
+): { organization: string; subtopic?: string } {
+  const rawOrg = (organization || '').trim();
+  const rawSub = (subtopic || '').trim();
+  const normOrg = normalizeCallingLookup(rawOrg);
+  const normSub = normalizeCallingLookup(rawSub);
+
+  let canonicalOrg = rawOrg;
+  let matchedTemplateTopicNorm = normOrg;
+
+  if (normOrg) {
+    for (const item of OFFICIAL_CALLING_TEMPLATES) {
+      const alaTopic = formatCallingTextForUnit(item.topic, false);
+      const ramoTopic = formatCallingTextForUnit(item.topic, true);
+      if (normalizeCallingLookup(alaTopic) === normOrg) {
+        canonicalOrg = alaTopic;
+        matchedTemplateTopicNorm = normalizeCallingLookup(item.topic);
+        break;
+      }
+      if (normalizeCallingLookup(ramoTopic) === normOrg) {
+        canonicalOrg = ramoTopic;
+        matchedTemplateTopicNorm = normalizeCallingLookup(item.topic);
+        break;
+      }
+    }
+  }
+
+  let canonicalSub: string | undefined = rawSub || undefined;
+  if (normSub) {
+    for (const item of OFFICIAL_CALLING_TEMPLATES) {
+      if (!item.subtopic) continue;
+      if (normalizeCallingLookup(item.topic) !== matchedTemplateTopicNorm) continue;
+      const alaSub = formatCallingTextForUnit(item.subtopic, false);
+      const ramoSub = formatCallingTextForUnit(item.subtopic, true);
+      if (normalizeCallingLookup(alaSub) === normSub) {
+        canonicalSub = alaSub;
+        break;
+      }
+      if (normalizeCallingLookup(ramoSub) === normSub) {
+        canonicalSub = ramoSub;
+        break;
+      }
+    }
+  }
+
+  return { organization: canonicalOrg, subtopic: canonicalSub };
+}
+
 export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroupHierarchical[] {
-  // Lista de tópicos oficiais na ordem
+  // Lista de tópicos e subtópicos oficiais na ordem (indexados por chave normalizada)
   const topicOrderMap = new Map<string, number>();
+  const topicLabelMap = new Map<string, string>();
   const subtopicOrderMap = new Map<string, number>();
+  const subtopicLabelMap = new Map<string, string>();
 
   let tIndex = 0;
   let sIndex = 0;
   for (const item of OFFICIAL_CALLING_TEMPLATES) {
-    if (!topicOrderMap.has(item.topic)) {
-      topicOrderMap.set(item.topic, tIndex++);
+    const normT = normalizeCallingLookup(item.topic);
+    if (!topicOrderMap.has(normT)) {
+      topicOrderMap.set(normT, tIndex++);
+      topicLabelMap.set(normT, item.topic);
     }
-    if (item.subtopic && !subtopicOrderMap.has(`${item.topic}:::${item.subtopic}`)) {
-      subtopicOrderMap.set(`${item.topic}:::${item.subtopic}`, sIndex++);
+    if (item.subtopic) {
+      const normS = normalizeCallingLookup(item.subtopic);
+      const key = `${normT}:::${normS}`;
+      if (!subtopicOrderMap.has(key)) {
+        subtopicOrderMap.set(key, sIndex++);
+        subtopicLabelMap.set(key, item.subtopic);
+      }
     }
   }
 
-  // Agrupa chamados por tópico
-  const topicMap = new Map<string, { direct: UnitCalling[]; subs: Map<string, UnitCalling[]> }>();
+  // Agrupa chamados por tópico normalizado e subtópico normalizado
+  const topicMap = new Map<
+    string,
+    {
+      label: string;
+      direct: UnitCalling[];
+      subs: Map<string, { label: string; callings: UnitCalling[] }>;
+    }
+  >();
 
   for (const c of callings) {
-    const topic = c.organization || 'Chamados Adicionais';
-    if (!topicMap.has(topic)) {
-      topicMap.set(topic, { direct: [], subs: new Map() });
-    }
-    const topicEntry = topicMap.get(topic)!;
+    const rawTopic = c.organization || 'Chamados Adicionais';
+    const canonicalized = canonicalizeUnitCallingTopicAndSubtopic(rawTopic, c.subtopic);
+    const topicLabel = canonicalized.organization || 'Chamados Adicionais';
+    const normTopic = normalizeCallingLookup(topicLabel);
 
-    const rawSubName = c.subtopic && c.subtopic.trim() ? c.subtopic.trim() : '';
-    const inferredSubName = rawSubName || resolveCanonicalCallingSubtopic(topic, c.title).canonicalSubtopic || '';
+    if (!topicMap.has(normTopic)) {
+      topicMap.set(normTopic, {
+        label: topicLabelMap.get(normTopic) || topicLabel,
+        direct: [],
+        subs: new Map(),
+      });
+    }
+    const topicEntry = topicMap.get(normTopic)!;
+
+    const rawSubName = canonicalized.subtopic && canonicalized.subtopic.trim() ? canonicalized.subtopic.trim() : '';
+    const inferredSubName =
+      rawSubName || resolveCanonicalCallingSubtopic(topicLabel, c.title).canonicalSubtopic || '';
     if (inferredSubName) {
-      if (!topicEntry.subs.has(inferredSubName)) {
-        topicEntry.subs.set(inferredSubName, []);
+      const normSub = normalizeCallingLookup(inferredSubName);
+      const subOrderKey = `${normTopic}:::${normSub}`;
+      if (!topicEntry.subs.has(normSub)) {
+        topicEntry.subs.set(normSub, {
+          label: subtopicLabelMap.get(subOrderKey) || inferredSubName,
+          callings: [],
+        });
       }
-      topicEntry.subs.get(inferredSubName)!.push(c);
+      topicEntry.subs.get(normSub)!.callings.push(c);
     } else {
       topicEntry.direct.push(c);
     }
   }
 
-  // Ordena tópicos
-  const sortedTopics = Array.from(topicMap.keys()).sort((a, b) => {
+  // Ordena tópicos pela ordem canônica oficial
+  const sortedNormTopics = Array.from(topicMap.keys()).sort((a, b) => {
     const orderA = topicOrderMap.has(a) ? topicOrderMap.get(a)! : 999;
     const orderB = topicOrderMap.has(b) ? topicOrderMap.get(b)! : 999;
     return orderA - orderB;
@@ -700,39 +870,82 @@ export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroup
 
   const result: CallingGroupHierarchical[] = [];
 
-  for (const topic of sortedTopics) {
-    const entry = topicMap.get(topic)!;
+  for (const normTopic of sortedNormTopics) {
+    const entry = topicMap.get(normTopic)!;
 
     // Ordena chamados diretos por order
     entry.direct.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
-    // Ordena subtópicos
-    const sortedSubNames = Array.from(entry.subs.keys()).sort((a, b) => {
-      const keyA = `${topic}:::${a}`;
-      const keyB = `${topic}:::${b}`;
-      const oA = subtopicOrderMap.has(keyA) ? subtopicOrderMap.get(keyA)! : 999;
-      const oB = subtopicOrderMap.has(keyB) ? subtopicOrderMap.get(keyB)! : 999;
-      return oA - oB;
+    // Ordena subtópicos pela ordem canônica oficial, posicionando turmas dinâmicas
+    // de Escola Dominical e Primária na faixa correta (antes de "Professores Não Designados" / "Centro de Recursos" / "Atividades").
+    const isSundaySchool = normTopic === normalizeCallingLookup('Escola Dominical');
+    const isPrimary = normTopic === normalizeCallingLookup('Primária');
+    const getSubgroupRank = (normSub: string): [number, number] => {
+      const key = `${normTopic}:::${normSub}`;
+      const subCallings = entry.subs.get(normSub)?.callings || [];
+      const minOrder = subCallings.reduce((min, item) => Math.min(min, item.order ?? 9999), 9999);
+
+      if (isSundaySchool) {
+        if (normSub === normalizeCallingLookup('Professores Não Designados')) return [2, 0];
+        if (normSub === normalizeCallingLookup('Centro de Recursos')) return [3, 0];
+        if (subtopicOrderMap.has(key)) return [1, subtopicOrderMap.get(key)!];
+        return [1, 500 + minOrder];
+      }
+
+      if (isPrimary) {
+        if (normSub === normalizeCallingLookup('Música')) return [0, 0];
+        if (normSub === normalizeCallingLookup('Raios de Sol')) return [2, 0];
+        if (normSub === normalizeCallingLookup('Berçário')) return [2, 1];
+        if (normSub === normalizeCallingLookup('Professores Não Designados')) return [3, 0];
+        if (normSub === normalizeCallingLookup('Atividade da Primária - Meninos')) return [4, 0];
+        if (normSub === normalizeCallingLookup('Atividade da Primária - Meninas')) return [4, 1];
+        if (subtopicOrderMap.has(key)) return [1, subtopicOrderMap.get(key)!];
+        return [1, 500 + minOrder];
+      }
+
+      if (subtopicOrderMap.has(key)) return [0, subtopicOrderMap.get(key)!];
+      return [1, minOrder];
+    };
+
+    const sortedNormSubs = Array.from(entry.subs.keys()).sort((a, b) => {
+      const [bucketA, orderA] = getSubgroupRank(a);
+      const [bucketB, orderB] = getSubgroupRank(b);
+      if (bucketA !== bucketB) return bucketA - bucketB;
+      return orderA - orderB;
     });
 
     const subgroups: CallingSubgroup[] = [];
     let topicTotal = entry.direct.length;
     let topicAssigned = entry.direct.filter(c => Boolean(c.memberName?.trim())).length;
 
-    for (const subName of sortedSubNames) {
-      const subCallings = entry.subs.get(subName)!;
-      subCallings.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-      topicTotal += subCallings.length;
-      topicAssigned += subCallings.filter(c => Boolean(c.memberName?.trim())).length;
+    for (const normSub of sortedNormSubs) {
+      const subEntry = entry.subs.get(normSub)!;
+      subEntry.callings.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+      topicTotal += subEntry.callings.length;
+      topicAssigned += subEntry.callings.filter(c => Boolean(c.memberName?.trim())).length;
+
+      let description: string | undefined = undefined;
+      if (isSundaySchool || isPrimary) {
+        const descSet = new Set<string>();
+        for (const item of subEntry.callings) {
+          if (item.designation && item.designation.trim()) {
+            descSet.add(item.designation.trim());
+          }
+        }
+        if (descSet.size === 1) {
+          description = Array.from(descSet)[0];
+        }
+      }
 
       subgroups.push({
-        subtopic: subName,
-        callings: subCallings,
+        subtopic: subEntry.label,
+        description,
+        callings: subEntry.callings,
       });
     }
 
     result.push({
-      topic,
+      topic: entry.label,
       directCallings: entry.direct,
       subgroups,
       totalCallings: topicTotal,
@@ -766,41 +979,64 @@ export function isSumoCallingTopic(topic?: string | null): boolean {
 }
 
 /**
- * Retorna todos os tópicos disponíveis no sistema (oficiais + customizados).
+ * Retorna todos os tópicos disponíveis no sistema (oficiais + customizados),
+ * deduplicados sem diferenciar maiúsculas/minúsculas ou acentos.
  */
 export function getAvailableTopics(
   existingCallings: UnitCalling[],
   options?: { excludeSumo?: boolean }
 ): string[] {
-  const topicsSet = new Set<string>();
+  const topicsByNorm = new Map<string, string>();
   for (const item of OFFICIAL_CALLING_TEMPLATES) {
     if (options?.excludeSumo && isSumoCallingTopic(item.topic)) continue;
-    topicsSet.add(item.topic);
+    const norm = normalizeCallingLookup(item.topic);
+    if (!topicsByNorm.has(norm)) {
+      topicsByNorm.set(norm, item.topic);
+    }
   }
   for (const c of existingCallings) {
     if (!c.organization) continue;
     if (options?.excludeSumo && isSumoCallingTopic(c.organization)) continue;
-    topicsSet.add(c.organization);
+    const norm = normalizeCallingLookup(c.organization);
+    if (!topicsByNorm.has(norm)) {
+      topicsByNorm.set(norm, c.organization);
+    }
   }
-  return Array.from(topicsSet);
+  return Array.from(topicsByNorm.values());
 }
 
 /**
- * Retorna todos os subtópicos disponíveis para um determinado tópico.
+ * Retorna todos os subtópicos disponíveis para um determinado tópico,
+ * mantendo ordem e grafia oficiais e deduplicando por chave normalizada.
  */
 export function getAvailableSubtopicsForTopic(topic: string, existingCallings: UnitCalling[]): string[] {
-  const subsSet = new Set<string>();
+  const normTopic = normalizeCallingLookup(topic);
+  if (!normTopic) return [];
+
+  const subsByNorm = new Map<string, string>();
+  const matchesTopic = (candidate: string) => {
+    const normAla = normalizeCallingLookup(formatCallingTextForUnit(candidate, false));
+    const normRamo = normalizeCallingLookup(formatCallingTextForUnit(candidate, true));
+    return normAla === normTopic || normRamo === normTopic;
+  };
+
   for (const item of OFFICIAL_CALLING_TEMPLATES) {
-    if (item.topic === topic && item.subtopic) {
-      subsSet.add(item.subtopic);
+    if (item.subtopic && matchesTopic(item.topic)) {
+      const normSub = normalizeCallingLookup(item.subtopic);
+      if (!subsByNorm.has(normSub)) {
+        subsByNorm.set(normSub, item.subtopic);
+      }
     }
   }
   for (const c of existingCallings) {
-    if (c.organization === topic && c.subtopic) {
-      subsSet.add(c.subtopic);
+    if (c.subtopic && matchesTopic(c.organization)) {
+      const normSub = normalizeCallingLookup(c.subtopic);
+      if (!subsByNorm.has(normSub)) {
+        subsByNorm.set(normSub, c.subtopic);
+      }
     }
   }
-  return Array.from(subsSet);
+  return Array.from(subsByNorm.values());
 }
 
 /**
@@ -1528,6 +1764,7 @@ export function syncLeadershipToCallings(
           memberId: effectiveMemberId,
           designation: pos.designation?.trim() || undefined,
           dateAssigned: formatLocalDate(new Date()),
+          isCustom: false,
           createdAt: now,
           updatedAt: now,
         });
