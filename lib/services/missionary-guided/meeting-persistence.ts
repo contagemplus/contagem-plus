@@ -303,7 +303,7 @@ export function saveGuidedMeeting(
         };
       }
 
-      db.saveMemberForUnit(updatedMember, payload.unitId);
+      db.saveMemberForUnit(updatedMember, payload.unitId, { missionaryFieldsOnly: true });
     }
   }
 

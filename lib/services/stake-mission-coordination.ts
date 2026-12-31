@@ -12,6 +12,7 @@ import { db } from '../storage';
 import { requireActiveStake } from './stake-organizations';
 import {
   canAccessAllStakeUnits,
+  canAccessAllUnitsMissionaryCoordination,
   canAccessStakeModuleCard,
   canEditStakeModuleCard,
   getUserResponsibleUnitIds,
@@ -517,8 +518,11 @@ export function getUserMissionaryPermissions(user: User | null, stakeId: string)
     };
   }
 
-  // Acesso Geral (Presidência da Estaca / Secretariado)
-  if (canAccessAllStakeUnits(user, stakeId)) {
+  // Acesso Geral (Presidência / Secretariado) ou Sumo Conselheiro liberado para todas as unidades / Coordenação Missionária
+  if (
+    canAccessAllStakeUnits(user, stakeId) ||
+    canAccessAllUnitsMissionaryCoordination(user, stakeId)
+  ) {
     return { canViewAll: true, canEditAll: true, editableUnitIds: allUnits };
   }
 

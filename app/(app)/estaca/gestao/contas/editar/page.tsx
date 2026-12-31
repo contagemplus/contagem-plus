@@ -18,7 +18,7 @@ import {
 import { GestaoModuleGuard } from "@/components/stake/management/gestao-module-guard";
 import { HighCouncilAccountFields } from "@/components/stake/management/HighCouncilAccountFields";
 import { db } from "@/lib/storage";
-import { UserAccount, Unit, UnitAccessScope } from "@/lib/types";
+import { UserAccount, Unit, UnitAccessScope, HighCouncilUnitsScope } from "@/lib/types";
 import { mergeUnitCallingOptions, validateSupportDate } from "@/lib/utils/account-form";
 import { matchesNormalizedSearch } from "@/lib/utils/member-search";
 import {
@@ -35,9 +35,11 @@ import {
   UNIT_ACCESS_SCOPE_OPTIONS,
   getMissionaryOnlyCallingOptions,
   getUnitCallingOptions,
+  hasMissionaryHighCouncilResponsibility,
 } from "@/lib/constants/account-management";
 import {
   getUnitAccessScopeForAccount,
+  resolveAccountPermissions,
   updateAccountPermissions,
 } from "@/lib/services/account-permissions";
 import {
@@ -94,6 +96,10 @@ export default function EditarUsuarioPage() {
   const [assignmentType, setAssignmentType] = useState<"unidade" | "quorum_elderes">("unidade");
   const [selectedCounselorTitle, setSelectedCounselorTitle] = useState<string>("");
   const [selectedResponsibilities, setSelectedResponsibilities] = useState<string[]>([]);
+  const [highCouncilMissionaryScope, setHighCouncilMissionaryScope] =
+    useState<HighCouncilUnitsScope>("assigned_unit");
+  const [hasHighCouncilAllUnitsAccess, setHasHighCouncilAllUnitsAccess] =
+    useState<boolean>(false);
   const [isAuditor, setIsAuditor] = useState<boolean>(false);
 
   // Valores originais da conta selecionada para dirty check e resumo de alterações
@@ -108,6 +114,7 @@ export default function EditarUsuarioPage() {
     assignmentType: "unidade" | "quorum_elderes";
     selectedCounselorTitle: string;
     selectedResponsibilities: string[];
+    highCouncilMissionaryScope: HighCouncilUnitsScope;
     isAuditor: boolean;
   } | null>(null);
 
@@ -199,6 +206,11 @@ export default function EditarUsuarioPage() {
       const at = hc?.assignmentType || "unidade";
       const sct = hc?.responsibleCounselorTitle || "";
       const sr = hc?.responsibilities ? [...hc.responsibilities] : [];
+      const resolvedPerms = resolveAccountPermissions(selectedAccount);
+      const hasAllUnits = resolvedPerms.highCouncilUnitScope === "all_units";
+      const hcms: HighCouncilUnitsScope =
+        resolvedPerms.highCouncilMissionaryScope ||
+        (hasMissionaryHighCouncilResponsibility(sr) ? "all_units" : "assigned_unit");
       const aud = Boolean(hc?.isAuditor);
 
       setEditAccessArea(aa);
@@ -211,6 +223,8 @@ export default function EditarUsuarioPage() {
       setAssignmentType(at);
       setSelectedCounselorTitle(sct);
       setSelectedResponsibilities(sr);
+      setHighCouncilMissionaryScope(hcms);
+      setHasHighCouncilAllUnitsAccess(hasAllUnits);
       setIsAuditor(aud);
 
       setOriginalValues({
@@ -224,6 +238,7 @@ export default function EditarUsuarioPage() {
         assignmentType: at,
         selectedCounselorTitle: sct,
         selectedResponsibilities: sr,
+        highCouncilMissionaryScope: hcms,
         isAuditor: aud,
       });
 
@@ -242,6 +257,8 @@ export default function EditarUsuarioPage() {
       setAssignmentType("unidade");
       setSelectedCounselorTitle("");
       setSelectedResponsibilities([]);
+      setHighCouncilMissionaryScope("assigned_unit");
+      setHasHighCouncilAllUnitsAccess(false);
       setIsAuditor(false);
       setOriginalValues(null);
       lastLoadedAccountIdRef.current = null;
@@ -358,6 +375,13 @@ export default function EditarUsuarioPage() {
       const origSorted = [...originalValues.selectedResponsibilities].sort().join(",");
       const currentSorted = [...selectedResponsibilities].sort().join(",");
       if (origSorted !== currentSorted) return true;
+      if (
+        !hasHighCouncilAllUnitsAccess &&
+        hasMissionaryHighCouncilResponsibility(selectedResponsibilities) &&
+        highCouncilMissionaryScope !== originalValues.highCouncilMissionaryScope
+      ) {
+        return true;
+      }
     }
 
     return false;
@@ -374,6 +398,8 @@ export default function EditarUsuarioPage() {
     assignmentType,
     selectedCounselorTitle,
     selectedResponsibilities,
+    highCouncilMissionaryScope,
+    hasHighCouncilAllUnitsAccess,
     isAuditor,
   ]);
 
@@ -408,9 +434,21 @@ export default function EditarUsuarioPage() {
 
   // Toggle de responsabilidades do Sumo Conselheiro
   const handleToggleResponsibility = (code: string) => {
-    setSelectedResponsibilities((prev) =>
-      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
-    );
+    setSelectedResponsibilities((prev) => {
+      const next = prev.includes(code)
+        ? prev.filter((c) => c !== code)
+        : [...prev, code];
+      if (!hasHighCouncilAllUnitsAccess) {
+        const prevHas = hasMissionaryHighCouncilResponsibility(prev);
+        const nextHas = hasMissionaryHighCouncilResponsibility(next);
+        if (!prevHas && nextHas) {
+          setHighCouncilMissionaryScope("all_units");
+        } else if (prevHas && !nextHas) {
+          setHighCouncilMissionaryScope("assigned_unit");
+        }
+      }
+      return next;
+    });
   };
 
   // Alterar área de atuação do líder mantendo a mesma conta
@@ -622,6 +660,18 @@ export default function EditarUsuarioPage() {
         changes.push(`Responsabilidades na Estaca: [${origRespSorted || "Nenhuma"}] → [${newRespSorted || "Nenhuma"}]`);
       }
 
+      if (
+        !hasHighCouncilAllUnitsAccess &&
+        hasMissionaryHighCouncilResponsibility(selectedResponsibilities) &&
+        highCouncilMissionaryScope !== origHc.highCouncilMissionaryScope
+      ) {
+        const scopeLabel = (s: HighCouncilUnitsScope) =>
+          s === "all_units" ? "Todas as alas da Estaca" : "Somente ala/unidade designada";
+        changes.push(
+          `Coordenação Missionária: ${scopeLabel(origHc.highCouncilMissionaryScope)} → ${scopeLabel(highCouncilMissionaryScope)}`
+        );
+      }
+
       if (isAuditor !== origHc.isAuditor) {
         changes.push(`Auditoria da Estaca: ${origHc.isAuditor ? "Sim" : "Não"} → ${isAuditor ? "Sim" : "Não"}`);
       }
@@ -674,6 +724,15 @@ export default function EditarUsuarioPage() {
     setIsSubmitting(true);
     try {
       const normalizedCallingTitle = formatCallingTitle(callingTitle);
+      const isSumoEdit =
+        editAccessArea === "estaca" && normalizedCallingTitle === "Sumo Conselheiro";
+      const nextMissionaryScope: HighCouncilUnitsScope | undefined = isSumoEdit
+        ? hasHighCouncilAllUnitsAccess
+          ? "all_units"
+          : hasMissionaryHighCouncilResponsibility(selectedResponsibilities)
+            ? highCouncilMissionaryScope
+            : "assigned_unit"
+        : undefined;
 
       if (isSupabaseBackendEnabled()) {
         const res = await fetch(`/api/accounts/${selectedAccount.id}`, {
@@ -688,6 +747,9 @@ export default function EditarUsuarioPage() {
             supportDate: supportDate.trim(),
             callingTitle: normalizedCallingTitle,
             highCouncilDetails: payload.updatedHc,
+            ...(nextMissionaryScope
+              ? { highCouncilMissionaryScope: nextMissionaryScope }
+              : {}),
           }),
         });
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -711,6 +773,15 @@ export default function EditarUsuarioPage() {
           accessMode: "restrito",
           unitAccessScope: editUnitAccessScope,
         });
+      } else if (isSumoEdit && nextMissionaryScope) {
+        const currentPerms = resolveAccountPermissions(selectedAccount);
+        if (currentPerms.accessMode === "restrito") {
+          updateAccountPermissions(selectedAccount.id, {
+            accessMode: "restrito",
+            highCouncilUnitScope: currentPerms.highCouncilUnitScope ?? "assigned_unit",
+            highCouncilMissionaryScope: nextMissionaryScope,
+          });
+        }
       }
 
       const now = new Date();
@@ -1260,6 +1331,10 @@ export default function EditarUsuarioPage() {
                 assignedResponsibilities={assignedResponsibilities}
                 selectedResponsibilities={selectedResponsibilities}
                 onToggleResponsibility={handleToggleResponsibility}
+                missionaryScope={highCouncilMissionaryScope}
+                onMissionaryScopeChange={setHighCouncilMissionaryScope}
+                responsibleUnitName={unitMap.get(highCouncilUnitId)}
+                hasAllUnitsAccess={hasHighCouncilAllUnitsAccess}
                 excludedAccount={selectedAccount}
                 isAuditor={isAuditor}
                 onAuditorChange={setIsAuditor}

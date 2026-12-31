@@ -25,7 +25,11 @@ export interface VerifiedServerSession {
   unitAccessScope: 'full' | 'missionary_coordination' | null;
   unitFullAccess: boolean;
   delegatedUnitIds: string[];
-  permissionsOverride: { modules?: { conselho?: Record<string, string>; gestao?: Record<string, string> } } | null;
+  permissionsOverride: {
+    modules?: { conselho?: Record<string, string>; gestao?: Record<string, string> };
+    highCouncilUnitScope?: 'assigned_unit' | 'all_units';
+    highCouncilMissionaryScope?: 'assigned_unit' | 'all_units';
+  } | null;
   status: 'active';
   aal?: 'aal1' | 'aal2' | null;
   memberId?: string | null;
@@ -246,7 +250,18 @@ export function assertServerUnitAccess(
   }
 
   if (session.role === 'estaca' && session.accessMode === 'restrito') {
-    if (session.unitFullAccess && session.delegatedUnitIds.includes(unitId)) {
+    if (
+      session.unitFullAccess &&
+      (session.permissionsOverride?.highCouncilUnitScope === 'all_units' ||
+        session.delegatedUnitIds.includes(unitId))
+    ) {
+      return { ok: true };
+    }
+    if (
+      requiredScope === 'missionary_coordination' &&
+      session.permissionsOverride?.highCouncilMissionaryScope === 'all_units' &&
+      resolveServerCardAccess(session, 'conselho', 'coordenacao_missionaria', 'visualizar')
+    ) {
       return { ok: true };
     }
     return { ok: false, status: 403, error: 'Unidade não delegada a este perfil.' };
@@ -280,13 +295,14 @@ export function assertServerExportAccess(
     if (session.role === 'estaca' && session.accessMode === 'geral') {
       return { ok: true };
     }
-    // DEC-01 = A: Sumo Conselheiro só exporta unidade explicitamente delegada
+    // DEC-01 = A: Sumo Conselheiro só exporta unidade explicitamente delegada (ou todas se liberado)
     if (
       session.role === 'estaca' &&
       session.accessMode === 'restrito' &&
       params.unitId &&
       session.unitFullAccess &&
-      session.delegatedUnitIds.includes(params.unitId)
+      (session.permissionsOverride?.highCouncilUnitScope === 'all_units' ||
+        session.delegatedUnitIds.includes(params.unitId))
     ) {
       return { ok: true };
     }

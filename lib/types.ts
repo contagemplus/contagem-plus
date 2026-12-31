@@ -1103,6 +1103,8 @@ export type AccountAccessMode = 'geral' | 'restrito';
 
 export type UnitAccessScope = 'full' | 'missionary_coordination';
 
+export type HighCouncilUnitsScope = 'assigned_unit' | 'all_units';
+
 export type ModuleCardAccessLevel = 'alterar' | 'visualizar' | 'indisponivel';
 
 export interface AccountModuleCardPermissions {
@@ -1115,6 +1117,8 @@ export interface UserAccountPermissions {
   modules: AccountModuleCardPermissions;
   unitFullAccess: boolean;
   unitAccessScope?: UnitAccessScope;
+  highCouncilUnitScope?: HighCouncilUnitsScope;
+  highCouncilMissionaryScope?: HighCouncilUnitsScope;
   updatedAt?: string;
 }
 

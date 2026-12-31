@@ -2,6 +2,7 @@ import { db } from '../storage';
 import {
   AccessArea,
   HighCouncilDetails,
+  HighCouncilUnitsScope,
   UnitAccessScope,
   UnitCalling,
   UserAccount,
@@ -9,7 +10,10 @@ import {
   PasswordResetToken,
   User,
 } from '../types';
-import { getUnitCallingOptions } from '../constants/account-management';
+import {
+  getUnitCallingOptions,
+  hasMissionaryHighCouncilResponsibility,
+} from '../constants/account-management';
 import { CONTAGEM_STAKE_ID } from './stakes';
 import { getStakeLeadershipSummary } from './stake-leadership';
 import { formatBrazilianPersonName, formatCallingTitle } from '../utils/name-formatting';
@@ -28,6 +32,8 @@ export interface CreateAccountInput {
   stakeId?: string;
   unitId?: string;
   unitAccessScope?: UnitAccessScope;
+  highCouncilUnitScope?: HighCouncilUnitsScope;
+  highCouncilMissionaryScope?: HighCouncilUnitsScope;
   highCouncilDetails?: HighCouncilDetails;
 }
 
@@ -273,6 +279,24 @@ export function createPendingAccount(input: CreateAccountInput): { account: User
         : 'full'
       : undefined;
 
+  const isStakeHighCouncil =
+    input.accessArea === 'estaca' && formattedCallingTitle === 'Sumo Conselheiro';
+  const highCouncilUnitScope: HighCouncilUnitsScope | undefined = isStakeHighCouncil
+    ? input.highCouncilUnitScope === 'all_units'
+      ? 'all_units'
+      : 'assigned_unit'
+    : undefined;
+  const highCouncilMissionaryScope: HighCouncilUnitsScope | undefined = isStakeHighCouncil
+    ? highCouncilUnitScope === 'all_units'
+      ? 'all_units'
+      : input.highCouncilMissionaryScope === 'assigned_unit' ||
+          input.highCouncilMissionaryScope === 'all_units'
+        ? input.highCouncilMissionaryScope
+        : hasMissionaryHighCouncilResponsibility(input.highCouncilDetails?.responsibilities)
+          ? 'all_units'
+          : 'assigned_unit'
+    : undefined;
+
   const account: UserAccount = {
     id: accountId,
     memberId: input.memberId,
@@ -286,7 +310,7 @@ export function createPendingAccount(input: CreateAccountInput): { account: User
     callingTitle: formattedCallingTitle,
     stakeId: input.stakeId || CONTAGEM_STAKE_ID,
     unitId: input.accessArea === 'unidade' ? input.unitId : undefined,
-    highCouncilDetails: formattedCallingTitle === 'Sumo Conselheiro' ? input.highCouncilDetails : undefined,
+    highCouncilDetails: isStakeHighCouncil ? input.highCouncilDetails : undefined,
     ...(unitAccessScope === 'missionary_coordination'
       ? {
           permissions: {
@@ -300,7 +324,23 @@ export function createPendingAccount(input: CreateAccountInput): { account: User
             updatedAt: createdAt,
           },
         }
-      : {}),
+      : isStakeHighCouncil
+        ? {
+            permissions: {
+              accessMode: 'restrito' as const,
+              modules: {
+                conselho: {},
+                gestao: {},
+              },
+              unitFullAccess:
+                highCouncilUnitScope === 'all_units' ||
+                Boolean(input.highCouncilDetails?.responsibleUnitId),
+              highCouncilUnitScope,
+              highCouncilMissionaryScope,
+              updatedAt: createdAt,
+            },
+          }
+        : {}),
     status: 'pending',
     createdAt,
     updatedAt: createdAt,

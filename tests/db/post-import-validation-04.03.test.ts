@@ -140,7 +140,7 @@ describe('04.03 — Validação pós-importação em PostgreSQL/PGlite (sem dado
       .readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    assert.equal(migrationFiles.length, 9);
+    assert.equal(migrationFiles.length, 10);
     for (const file of migrationFiles) {
       await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'));
     }

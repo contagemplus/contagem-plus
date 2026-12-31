@@ -10,6 +10,7 @@ import {
 import { browserSessionStorageDriver } from '../storage/persistence-driver';
 import { isSupabaseBackendEnabled } from '../supabase/config';
 import { User, Unit } from '../types';
+import { canAccessAllStakeUnits } from './account-permissions';
 import { CONTAGEM_STAKE_ID } from './stakes';
 
 function readAuthOrSessionItem(key: string): string | null {
@@ -47,6 +48,10 @@ export interface SupabaseSessionUserInput {
   unitId?: string | null;
   accessMode?: 'geral' | 'restrito';
   delegatedUnitIds?: string[];
+  highCouncilUnitScope?: 'assigned_unit' | 'all_units';
+  permissionsOverride?: {
+    highCouncilUnitScope?: 'assigned_unit' | 'all_units';
+  } | null;
 }
 
 export function resolveEffectiveSupabaseUser(
@@ -109,8 +114,12 @@ export function resolveEffectiveSupabaseUser(
     return { effectiveUser: verifiedUser, visitingStakeUser: null };
   }
 
+  const hasAllUnitsScope =
+    serverSession.accessMode === 'geral' ||
+    serverSession.highCouncilUnitScope === 'all_units' ||
+    serverSession.permissionsOverride?.highCouncilUnitScope === 'all_units';
   if (
-    serverSession.accessMode !== 'geral' &&
+    !hasAllUnitsScope &&
     !(serverSession.delegatedUnitIds || []).includes(targetUnitId)
   ) {
     return { effectiveUser: verifiedUser, visitingStakeUser: null };
@@ -280,36 +289,43 @@ export function getUserAccessSwitchInfo(user: User | null): UserAccessSwitchInfo
   }
 
   if (isHighCouncil) {
+    const hasAllUnitsScope = canAccessAllStakeUnits(evalUser, evalUser.stakeId);
     const unitMap = new Map<string, Unit>();
 
-    // 1. Unidade designada diretamente nos detalhes do Sumo Conselho
-    if (account?.highCouncilDetails?.responsibleUnitId) {
-      const unit = db.getUnit(account.highCouncilDetails.responsibleUnitId);
-      if (unit && unit.active !== false) {
-        unitMap.set(unit.id, unit);
+    if (hasAllUnitsScope) {
+      for (const u of allUnits) {
+        unitMap.set(u.id, u);
       }
-    }
-
-    // 2. Unidades das designações ativas do membro (mordomias)
-    if (account?.memberId) {
-      const assignments = db.getStakeAssignments().filter(
-        a => a.status === 'active' && a.memberId === account.memberId
-      );
-      for (const a of assignments) {
-        for (const uId of a.relatedUnitIds || []) {
-          const u = db.getUnit(uId);
-          if (u && u.active !== false) {
-            unitMap.set(u.id, u);
-          }
+    } else {
+      // 1. Unidade designada diretamente nos detalhes do Sumo Conselho
+      if (account?.highCouncilDetails?.responsibleUnitId) {
+        const unit = db.getUnit(account.highCouncilDetails.responsibleUnitId);
+        if (unit && unit.active !== false) {
+          unitMap.set(unit.id, unit);
         }
       }
 
-      // 3. Perfis do Sumo Conselho
-      const sumoProfiles = db.getStakeSumoProfiles();
-      const profile = sumoProfiles.find(p => p.memberId === account.memberId);
-      if (profile?.unitId) {
-        const u = db.getUnit(profile.unitId);
-        if (u && u.active !== false) unitMap.set(u.id, u);
+      // 2. Unidades das designações ativas do membro (mordomias)
+      if (account?.memberId) {
+        const assignments = db.getStakeAssignments().filter(
+          a => a.status === 'active' && a.memberId === account.memberId
+        );
+        for (const a of assignments) {
+          for (const uId of a.relatedUnitIds || []) {
+            const u = db.getUnit(uId);
+            if (u && u.active !== false) {
+              unitMap.set(u.id, u);
+            }
+          }
+        }
+
+        // 3. Perfis do Sumo Conselho
+        const sumoProfiles = db.getStakeSumoProfiles();
+        const profile = sumoProfiles.find(p => p.memberId === account.memberId);
+        if (profile?.unitId) {
+          const u = db.getUnit(profile.unitId);
+          if (u && u.active !== false) unitMap.set(u.id, u);
+        }
       }
     }
 

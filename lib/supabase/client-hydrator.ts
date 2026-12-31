@@ -70,6 +70,14 @@ export interface SupabaseHydrationSession {
   delegatedUnitIds?: string[];
   callingTitle?: string | null;
   memberName?: string | null;
+  permissionsOverride?: {
+    modules?: {
+      conselho?: Record<string, UserAccountPermissions['modules']['conselho'][string]>;
+      gestao?: Record<string, UserAccountPermissions['modules']['gestao'][string]>;
+    };
+    highCouncilUnitScope?: 'assigned_unit' | 'all_units';
+    highCouncilMissionaryScope?: 'assigned_unit' | 'all_units';
+  } | null;
 }
 
 export type SupabaseHydrationResult =
@@ -248,6 +256,8 @@ interface UserProfileRowRaw {
       conselho?: Record<string, UserAccountPermissions['modules']['conselho'][string]>;
       gestao?: Record<string, UserAccountPermissions['modules']['gestao'][string]>;
     };
+    highCouncilUnitScope?: 'assigned_unit' | 'all_units';
+    highCouncilMissionaryScope?: 'assigned_unit' | 'all_units';
   } | null;
   status: 'pending' | 'active' | 'inactive';
   is_system_admin?: boolean;
@@ -978,12 +988,22 @@ export function buildDbDataFromSupabaseRows(
       profile.unit_access_scope
     );
     const rawOverride = profile.permissions_override?.modules;
-    if (rawOverride && profile.role === 'estaca') {
-      if (rawOverride.conselho && typeof rawOverride.conselho === 'object') {
-        basePermissions.modules.conselho = { ...rawOverride.conselho };
+    if (profile.role === 'estaca') {
+      if (rawOverride) {
+        if (rawOverride.conselho && typeof rawOverride.conselho === 'object') {
+          basePermissions.modules.conselho = { ...rawOverride.conselho };
+        }
+        if (rawOverride.gestao && typeof rawOverride.gestao === 'object') {
+          basePermissions.modules.gestao = { ...rawOverride.gestao };
+        }
       }
-      if (rawOverride.gestao && typeof rawOverride.gestao === 'object') {
-        basePermissions.modules.gestao = { ...rawOverride.gestao };
+      const hcUnitScope = profile.permissions_override?.highCouncilUnitScope;
+      if (hcUnitScope === 'all_units' || hcUnitScope === 'assigned_unit') {
+        basePermissions.highCouncilUnitScope = hcUnitScope;
+      }
+      const hcMissionaryScope = profile.permissions_override?.highCouncilMissionaryScope;
+      if (hcMissionaryScope === 'all_units' || hcMissionaryScope === 'assigned_unit') {
+        basePermissions.highCouncilMissionaryScope = hcMissionaryScope;
       }
     }
 
@@ -1074,11 +1094,26 @@ export function buildDbDataFromSupabaseRows(
       unitId: session.unitId || undefined,
       email: session.email || undefined,
       status: 'active',
-      permissions: buildEmptyPermissions(
-        sessionAccessMode,
-        Boolean(session.unitFullAccess),
-        session.unitAccessScope
-      ),
+      permissions: {
+        ...buildEmptyPermissions(
+          sessionAccessMode,
+          Boolean(session.unitFullAccess),
+          session.unitAccessScope
+        ),
+        ...(session.role === 'estaca' &&
+        (session.permissionsOverride?.highCouncilUnitScope === 'all_units' ||
+          session.permissionsOverride?.highCouncilUnitScope === 'assigned_unit')
+          ? { highCouncilUnitScope: session.permissionsOverride.highCouncilUnitScope }
+          : {}),
+        ...(session.role === 'estaca' &&
+        (session.permissionsOverride?.highCouncilMissionaryScope === 'all_units' ||
+          session.permissionsOverride?.highCouncilMissionaryScope === 'assigned_unit')
+          ? {
+              highCouncilMissionaryScope:
+                session.permissionsOverride.highCouncilMissionaryScope,
+            }
+          : {}),
+      },
       ...(isRestrictedHighCouncil && firstDelegatedUnitId
         ? {
             highCouncilDetails: {

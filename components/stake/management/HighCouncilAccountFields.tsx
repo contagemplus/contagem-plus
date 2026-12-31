@@ -1,14 +1,16 @@
 'use client';
 
 import React from 'react';
-import { Checkbox, Select, Switch } from '@/components/design-system';
+import { Checkbox, MaterialSymbol, Select, Switch } from '@/components/design-system';
 import {
   AREA_VISION_RESPONSIBILITIES,
   HIGH_COUNCIL_ASSIGNMENT_TYPES,
   QUARTERLY_REPORT_RESPONSIBILITIES,
   STEWARDSHIP_ORGANIZATIONS,
+  getMatchedMissionaryResponsibilities,
 } from '@/lib/constants/account-management';
-import type { Unit } from '@/lib/types';
+import type { HighCouncilUnitsScope, Unit } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 export interface AssignedResponsibilityHolder {
   accountId?: string;
@@ -50,6 +52,10 @@ export interface HighCouncilAccountFieldsProps {
   checkboxIdPrefix?: string;
   vaRtTwoColumns?: boolean;
   containerClassName?: string;
+  missionaryScope?: HighCouncilUnitsScope;
+  onMissionaryScopeChange?: (scope: HighCouncilUnitsScope) => void;
+  responsibleUnitName?: string;
+  hasAllUnitsAccess?: boolean;
 }
 
 export function HighCouncilAccountFields({
@@ -79,7 +85,15 @@ export function HighCouncilAccountFields({
   checkboxIdPrefix = 'check',
   vaRtTwoColumns = false,
   containerClassName = 'space-y-5 pt-2 border-t border-outline-variant/20',
+  missionaryScope,
+  onMissionaryScopeChange,
+  responsibleUnitName,
+  hasAllUnitsAccess = false,
 }: HighCouncilAccountFieldsProps) {
+  const matchedMissionary = getMatchedMissionaryResponsibilities(selectedResponsibilities);
+  const effectiveMissionaryScope: HighCouncilUnitsScope =
+    hasAllUnitsAccess ? 'all_units' : missionaryScope ?? 'all_units';
+  const assignedUnitLabel = responsibleUnitName?.trim() || 'ala/unidade designada';
   const isAssignedToOther = (entry?: AssignedResponsibilityHolder): boolean => {
     if (!entry) return false;
     if (!excludedAccount) return true;
@@ -203,6 +217,108 @@ export function HighCouncilAccountFields({
         {renderGroup(vaSectionTitle, AREA_VISION_RESPONSIBILITIES, vaRtGridClass, '-va')}
         {renderGroup(rtSectionTitle, QUARTERLY_REPORT_RESPONSIBILITIES, vaRtGridClass, '-rt')}
         {renderGroup('Mordomias / Organizações', STEWARDSHIP_ORGANIZATIONS, 'grid grid-cols-1 sm:grid-cols-2 gap-2', '-stew')}
+
+        {matchedMissionary.length > 0 && onMissionaryScopeChange && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={cn(
+              'rounded-2xl border p-4 space-y-3',
+              hasAllUnitsAccess || effectiveMissionaryScope === 'all_units'
+                ? 'bg-info-container border-info-border text-on-info-container'
+                : 'bg-warning-container border-warning-border text-on-warning-container'
+            )}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={cn(
+                  'w-9 h-9 rounded-full flex items-center justify-center shrink-0',
+                  hasAllUnitsAccess || effectiveMissionaryScope === 'all_units'
+                    ? 'bg-primary/15 text-primary'
+                    : 'bg-warning/15 text-on-warning-container'
+                )}
+              >
+                <MaterialSymbol
+                  name={
+                    hasAllUnitsAccess || effectiveMissionaryScope === 'all_units'
+                      ? 'public'
+                      : 'lock_person'
+                  }
+                  size={20}
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                {hasAllUnitsAccess ? (
+                  <>
+                    <p className="text-sm font-bold leading-snug">
+                      Acesso completo a todas as alas já ativo
+                    </p>
+                    <p className="text-xs leading-relaxed">
+                      Designação missionária selecionada ({matchedMissionary.join(', ')}). Este líder já possui acesso a todas as alas e ramos da Estaca nas permissões.
+                    </p>
+                  </>
+                ) : effectiveMissionaryScope === 'all_units' ? (
+                  <>
+                    <p className="text-sm font-bold leading-snug">
+                      Coordenação Missionária de todas as alas liberada
+                    </p>
+                    <p className="text-xs leading-relaxed">
+                      Por causa da designação <strong>{matchedMissionary.join(', ')}</strong>, este líder terá acesso à Coordenação Missionária de <strong>todas as alas e ramos da Estaca</strong>. Se preferir, restrinja abaixo somente à unidade designada.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm font-bold leading-snug">
+                      Coordenação Missionária restrita à unidade designada
+                    </p>
+                    <p className="text-xs leading-relaxed">
+                      Mesmo com <strong>{matchedMissionary.join(', ')}</strong>, o acesso à Coordenação Missionária ficará limitado somente a <strong>{assignedUnitLabel}</strong>.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {!hasAllUnitsAccess && (
+              <div
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                role="radiogroup"
+                aria-label="Escopo da Coordenação Missionária para este Sumo Conselheiro"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={effectiveMissionaryScope === 'all_units'}
+                  onClick={() => onMissionaryScopeChange('all_units')}
+                  className={cn(
+                    'min-h-[44px] px-3 py-2 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2',
+                    effectiveMissionaryScope === 'all_units'
+                      ? 'bg-primary text-on-primary border-primary shadow-xs'
+                      : 'bg-surface text-on-surface border-outline-variant/60 hover:bg-surface-container-low'
+                  )}
+                >
+                  <MaterialSymbol name="public" size={18} className="shrink-0" />
+                  <span>Todas as alas (padrão)</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={effectiveMissionaryScope === 'assigned_unit'}
+                  onClick={() => onMissionaryScopeChange('assigned_unit')}
+                  className={cn(
+                    'min-h-[44px] px-3 py-2 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2',
+                    effectiveMissionaryScope === 'assigned_unit'
+                      ? 'bg-primary text-on-primary border-primary shadow-xs'
+                      : 'bg-surface text-on-surface border-outline-variant/60 hover:bg-surface-container-low'
+                  )}
+                >
+                  <MaterialSymbol name="home_work" size={18} className="shrink-0" />
+                  <span className="truncate">Somente {assignedUnitLabel}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="pt-2 border-t border-outline-variant/20">

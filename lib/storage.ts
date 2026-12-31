@@ -1438,7 +1438,10 @@ class LocalStorageDB {
     return member?.unitId === unitId ? member : undefined;
   }
 
-  saveMember(member: Member, options?: { skipFamilyCleanup?: boolean }): void {
+  saveMember(
+    member: Member,
+    options?: { skipFamilyCleanup?: boolean; missionaryFieldsOnly?: boolean }
+  ): void {
     
     // Sanitização e Cópia
     const sanitized = { ...member };
@@ -1588,6 +1591,7 @@ class LocalStorageDB {
       member: { ...sanitized },
       isNew: !existingMember,
       previousUnitId: existingMember?.unitId,
+      ...(options?.missionaryFieldsOnly ? { missionaryFieldsOnly: true } : {}),
     });
     for (const fam of modifiedFamiliesOnTransfer) {
       emitStorageMutation({ type: 'save_family', family: fam });
@@ -1600,7 +1604,11 @@ class LocalStorageDB {
     }
   }
 
-  saveMemberForUnit(member: Member, unitId: string): void {
+  saveMemberForUnit(
+    member: Member,
+    unitId: string,
+    options?: { skipFamilyCleanup?: boolean; missionaryFieldsOnly?: boolean }
+  ): void {
     if (member.unitId !== unitId) {
       throw new Error('O membro não pertence ao escopo da unidade informada.');
     }
@@ -1608,7 +1616,7 @@ class LocalStorageDB {
     if (existing && existing.unitId !== unitId) {
       throw new Error('Não é permitido alterar um membro de outra unidade.');
     }
-    this.saveMember(member);
+    this.saveMember(member, options);
   }
 
   getActiveAssignedGroup(member?: Member | { assignedGroupId?: string } | null): UnitGroup | undefined {
