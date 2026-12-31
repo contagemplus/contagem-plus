@@ -15,7 +15,7 @@ import {
 } from '@/components/design-system';
 import { LoginHeroPanel } from '@/components/auth/LoginHeroPanel';
 import { useMobileKeyboardScroll } from '@/lib/hooks/useMobileKeyboardScroll';
-import { validatePasswordStrength } from '@/lib/security/password-policy';
+import { MIN_PASSWORD_LENGTH, validatePasswordStrength } from '@/lib/security/password-policy';
 
 type InvalidField = 'password' | 'confirmPassword' | null;
 type RecoveryMode = 'token_hash' | 'implicit_hash' | 'session' | 'invalid';
@@ -57,6 +57,30 @@ function RedefinirSenhaContent() {
     let cancelled = false;
 
     const resolveRecoveryState = async () => {
+      // 0. Detecta erro vindo de callback/hash do Supabase Auth e traduz para pt-BR
+      const qError = searchParams.get('error') || searchParams.get('error_code');
+      const qErrorDesc = searchParams.get('error_description');
+      const hashParams =
+        typeof window !== 'undefined' && window.location.hash
+          ? new URLSearchParams(window.location.hash.replace(/^#/, ''))
+          : null;
+      const hError = hashParams?.get('error') || hashParams?.get('error_code');
+      const hErrorDesc = hashParams?.get('error_description');
+
+      if (qError || qErrorDesc || hError || hErrorDesc) {
+        if (typeof window !== 'undefined' && window.location.hash) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        if (!cancelled) {
+          setErrorMessage(
+            'Este link de recuperação é inválido ou expirou. Solicite um novo e-mail em "Esqueceu a senha?" ou peça um novo link à Presidência da Estaca.'
+          );
+          setMode('invalid');
+          setIsLoading(false);
+        }
+        return;
+      }
+
       // 1. Link de primeira parte com ?token_hash=...&type=recovery (imune a bots de prévia do WhatsApp)
       const qTokenHash = searchParams.get('token_hash')?.trim() || '';
       const qType = searchParams.get('type')?.trim() || 'recovery';
@@ -70,8 +94,7 @@ function RedefinirSenhaContent() {
       }
 
       // 2. Fallback para link implícito com #access_token=...&refresh_token=...&type=recovery
-      if (typeof window !== 'undefined' && window.location.hash) {
-        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      if (hashParams) {
         const hAccess = hashParams.get('access_token')?.trim() || '';
         const hRefresh = hashParams.get('refresh_token')?.trim() || '';
         const hType = hashParams.get('type')?.trim() || '';
@@ -148,7 +171,10 @@ function RedefinirSenhaContent() {
 
     setIsSubmitting(true);
     try {
-      const payload: Record<string, string> = { password: trimmedPassword };
+      const payload: Record<string, string> = {
+        password: trimmedPassword,
+        confirmPassword: trimmedConfirm,
+      };
       if (mode === 'token_hash' && tokenHash) {
         payload.tokenHash = tokenHash;
       } else if (mode === 'implicit_hash' && accessToken && refreshToken) {
@@ -161,9 +187,23 @@ function RedefinirSenhaContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        recoverySessionActive?: boolean;
+      };
 
       if (!res.ok) {
+        if (data.recoverySessionActive) {
+          // O token descartável já estabeleceu sessão autenticada de recuperação:
+          // alterna para 'session' e limpa a query para que a próxima tentativa não reenvie o token já usado.
+          setMode('session');
+          setTokenHash('');
+          setAccessToken('');
+          setRefreshToken('');
+          if (typeof window !== 'undefined' && (window.location.search || window.location.hash)) {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+        }
         setFormError(data.error || 'Não foi possível redefinir a senha. Solicite um novo link.');
         setIsSubmitting(false);
         return;
@@ -179,6 +219,17 @@ function RedefinirSenhaContent() {
   };
 
   const stepKey = isLoading ? 'loading' : isSuccess ? 'success' : mode === 'invalid' ? 'error' : 'form';
+
+  const trimmedPasswordCheck = password.trim();
+  const hasMinLength = trimmedPasswordCheck.length >= MIN_PASSWORD_LENGTH;
+  const passwordCharClasses =
+    (/[a-z]/.test(trimmedPasswordCheck) ? 1 : 0) +
+    (/[A-Z]/.test(trimmedPasswordCheck) ? 1 : 0) +
+    (/[0-9]/.test(trimmedPasswordCheck) ? 1 : 0) +
+    (/[^a-zA-Z0-9]/.test(trimmedPasswordCheck) ? 1 : 0);
+  const hasEnoughClasses = passwordCharClasses >= 3;
+  const passwordsMatch =
+    trimmedPasswordCheck.length > 0 && trimmedPasswordCheck === confirmPassword.trim();
 
   return (
     <main
@@ -341,6 +392,48 @@ function RedefinirSenhaContent() {
                       }
                     />
                   </div>
+
+                  <ul
+                    aria-label="Requisitos da nova senha"
+                    className="rounded-xl bg-surface-container-low/70 border border-outline-variant/30 p-3 space-y-1.5 text-xs"
+                  >
+                    <li
+                      className={`flex items-center gap-2 ${
+                        hasMinLength ? 'text-on-success-container font-semibold' : 'text-on-surface-variant'
+                      }`}
+                    >
+                      <MaterialSymbol
+                        name={hasMinLength ? 'check_circle' : 'radio_button_unchecked'}
+                        size={16}
+                        className="shrink-0"
+                      />
+                      <span>Pelo menos {MIN_PASSWORD_LENGTH} caracteres</span>
+                    </li>
+                    <li
+                      className={`flex items-center gap-2 ${
+                        hasEnoughClasses ? 'text-on-success-container font-semibold' : 'text-on-surface-variant'
+                      }`}
+                    >
+                      <MaterialSymbol
+                        name={hasEnoughClasses ? 'check_circle' : 'radio_button_unchecked'}
+                        size={16}
+                        className="shrink-0"
+                      />
+                      <span>Combine 3 tipos (maiúscula, minúscula, número ou símbolo)</span>
+                    </li>
+                    <li
+                      className={`flex items-center gap-2 ${
+                        passwordsMatch ? 'text-on-success-container font-semibold' : 'text-on-surface-variant'
+                      }`}
+                    >
+                      <MaterialSymbol
+                        name={passwordsMatch ? 'check_circle' : 'radio_button_unchecked'}
+                        size={16}
+                        className="shrink-0"
+                      />
+                      <span>As duas senhas coincidem</span>
+                    </li>
+                  </ul>
 
                   <PrimaryButton
                     type="submit"
