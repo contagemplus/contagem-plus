@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   HIGH_COUNCIL_MISSIONARY_RESPONSIBILITY_CODES,
   getMatchedMissionaryResponsibilities,
   hasMissionaryHighCouncilResponsibility,
 } from '@/lib/constants/account-management';
 import { db } from '@/lib/storage';
+import {
+  registerStorageMutationHandler,
+  type StorageMutationEvent,
+} from '@/lib/storage/mutation-bus';
+import {
+  REMOTE_MUTATION_QUEUE_PREFIX,
+  flushRemoteMutationQueue,
+} from '@/lib/supabase/remote-sync-bridge';
 import { CONTAGEM_STAKE_ID } from '@/lib/services/stakes';
 import { createPendingAccount } from '@/lib/services/account-management';
 import {
@@ -515,5 +526,167 @@ describe('Escopo de unidades e Coordenação Missionária do Sumo Conselho', () 
     assert.equal(profileRow.permissions_override?.highCouncilUnitScope, 'assigned_unit');
     assert.equal(profileRow.permissions_override?.highCouncilMissionaryScope, 'assigned_unit');
     assert.deepEqual(delegationsHistory[2], [IDS.unitA]);
+  });
+
+  it('6. saveMemberForUnit com missionaryFieldsOnly emite flag e envia UPDATE cirúrgico sem upsert', async () => {
+    const unit = db.getUnitsByStake(CONTAGEM_STAKE_ID)[0];
+    const member = db.getMembers(unit.id)[0];
+    assert.ok(unit && member);
+
+    const emitted: StorageMutationEvent[] = [];
+    registerStorageMutationHandler((evt) => {
+      emitted.push(evt);
+    });
+    try {
+      db.saveMemberForUnit(
+        {
+          ...member,
+          covenantProgress: {
+            ...(member.covenantProgress || {}),
+            coordinationNotes: 'Acompanhamento sintético',
+            updatedAt: '2026-12-30T15:00:00.000Z',
+          },
+        },
+        unit.id,
+        { missionaryFieldsOnly: true }
+      );
+    } finally {
+      registerStorageMutationHandler(null);
+    }
+
+    const saveEvt = emitted.find((e) => e.type === 'save_member');
+    assert.ok(saveEvt && saveEvt.type === 'save_member');
+    assert.equal(saveEvt.missionaryFieldsOnly, true);
+    assert.equal(saveEvt.isNew, false);
+
+    // Simula fila remota com cliente Supabase falso para validar o payload exato
+    const recordedOps: Array<{
+      table: string;
+      method: string;
+      payload?: Record<string, unknown>;
+      filters: Array<[string, string]>;
+    }> = [];
+
+    const mockClient = {
+      from(table: string) {
+        return {
+          upsert(payload: Record<string, unknown>) {
+            recordedOps.push({ table, method: 'upsert', payload, filters: [] });
+            return Promise.resolve({ error: null });
+          },
+          update(payload: Record<string, unknown>) {
+            const op: (typeof recordedOps)[number] = {
+              table,
+              method: 'update',
+              payload,
+              filters: [],
+            };
+            recordedOps.push(op);
+            const builder = {
+              eq(col: string, val: string) {
+                op.filters.push([col, val]);
+                return builder;
+              },
+              then(resolve: (v: { error: null }) => unknown) {
+                return Promise.resolve({ error: null }).then(resolve);
+              },
+            };
+            return builder;
+          },
+        };
+      },
+    } as unknown as SupabaseClient;
+
+    const memStore = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => memStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        memStore.set(k, v);
+      },
+      removeItem: (k: string) => {
+        memStore.delete(k);
+      },
+    };
+    const queueKey = `${REMOTE_MUTATION_QUEUE_PREFIX}${IDS.hcUser}`;
+    storage.setItem(
+      queueKey,
+      JSON.stringify([
+        {
+          id: 'mut_missionary_only_1',
+          stakeId: IDS.stake,
+          userId: IDS.hcUser,
+          event: saveEvt,
+          status: 'pending',
+          attempts: 0,
+          createdAt: '2026-12-30T15:00:00.000Z',
+          updatedAt: '2026-12-30T15:00:00.000Z',
+        },
+      ])
+    );
+
+    const flushRes = await flushRemoteMutationQueue(IDS.hcUser, {
+      client: mockClient,
+      storage,
+    });
+    assert.equal(flushRes.synced, 1);
+    assert.equal(flushRes.failed, 0);
+    assert.equal(recordedOps.length, 1);
+    assert.equal(recordedOps[0].table, 'members');
+    assert.equal(recordedOps[0].method, 'update');
+    assert.deepEqual(Object.keys(recordedOps[0].payload || {}).sort(), [
+      'aaronic_priesthood_date',
+      'covenant_progress',
+      'friend_info',
+      'has_aaronic_priesthood',
+    ]);
+    assert.deepEqual(
+      recordedOps[0].filters.map(([c]) => c),
+      ['id', 'stake_id', 'unit_id']
+    );
+  });
+
+  it('7. Migration RLS 04.04 mantém menor privilégio e protege colunas pessoais por trigger', () => {
+    const migrationPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20261230000100_0404_high_council_unit_and_missionary_scope.sql'
+    );
+    const sql = fs.readFileSync(migrationPath, 'utf-8');
+
+    assert.match(sql, /create or replace function private\.has_high_council_missionary_all_units/i);
+    assert.match(sql, /create or replace function private\.enforce_missionary_member_update_fields/i);
+    assert.match(sql, /set search_path = ''/i);
+    assert.match(sql, /revoke all on function private\.has_high_council_missionary_all_units\(uuid, text\) from public, anon;/i);
+    assert.match(sql, /revoke all on function private\.enforce_missionary_member_update_fields\(\) from public, anon;/i);
+    assert.match(sql, /errcode = '42501'/i);
+
+    for (const policyName of [
+      'unit_callings_select',
+      'unit_families_select',
+      'unit_family_members_select',
+      'attendance_sessions_select',
+      'attendance_records_select',
+      'members_update',
+    ]) {
+      assert.match(sql, new RegExp(`drop policy if exists ${policyName}\\b`, 'i'));
+      assert.match(sql, new RegExp(`create policy ${policyName}\\b`, 'i'));
+    }
+
+    // Não afrouxa atas, ajustes, templates, histórico nem INSERT/DELETE em membros
+    for (const forbiddenPolicy of [
+      'create policy sacramental_minutes_',
+      'create policy attendance_adjustments_',
+      'create policy welcome_member_templates_',
+      'create policy member_unit_history_',
+      'create policy members_insert',
+      'create policy members_delete',
+      'create policy unit_callings_insert',
+      'create policy unit_callings_update',
+      'create policy unit_families_insert',
+      'create policy unit_families_update',
+      'create policy attendance_sessions_insert',
+      'create policy attendance_sessions_update',
+    ]) {
+      assert.equal(sql.toLowerCase().includes(forbiddenPolicy), false);
+    }
   });
 });

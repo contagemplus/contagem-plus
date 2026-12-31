@@ -35,7 +35,13 @@ export type StorageMutationEvent =
   | { type: 'save_unit'; unit: Unit }
   | { type: 'save_unit_profile'; profile: UnitProfile }
   | { type: 'save_group'; group: UnitGroup }
-  | { type: 'save_member'; member: Member; isNew: boolean; previousUnitId?: string }
+  | {
+      type: 'save_member';
+      member: Member;
+      isNew: boolean;
+      previousUnitId?: string;
+      missionaryFieldsOnly?: boolean;
+    }
   | { type: 'save_family'; family: UnitFamily }
   | { type: 'delete_family'; id: string; unitId?: string }
   | { type: 'save_unit_calling'; calling: UnitCalling; scope: 'unit' | 'stake' }

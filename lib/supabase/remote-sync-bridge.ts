@@ -420,6 +420,25 @@ async function applyMutationToSupabase(
       const m = event.member;
       const memberId = toSupabaseUuid(m.id);
       const unitId = toSupabaseUuid(m.unitId);
+
+      // Atualização cirúrgica na Coordenação Missionária Guiada: evita .upsert (que exige INSERT)
+      // e não envia colunas pessoais/cadastrais protegidas pelo trigger trg_members_guard_missionary_update.
+      if (event.missionaryFieldsOnly && !event.isNew) {
+        const { error } = await client
+          .from('members')
+          .update({
+            friend_info: m.friendInfo || null,
+            has_aaronic_priesthood: Boolean(m.hasAaronicPriesthood),
+            aaronic_priesthood_date: normalizeIsoDate(m.aaronicPriesthoodDate) || null,
+            covenant_progress: m.covenantProgress || null,
+          })
+          .eq('id', memberId)
+          .eq('stake_id', resolvedStakeId)
+          .eq('unit_id', unitId);
+        ensureNoError(error);
+        return;
+      }
+
       const memberStatus =
         m.memberStatus || (m.isFriendOfChurch ? 'amigo_da_igreja' : 'membro');
 

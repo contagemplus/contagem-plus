@@ -858,7 +858,7 @@ export function removePersonHistoryItems(params: {
     updatedProgress.updatedAt = nowIso;
     updatedMember.covenantProgress = updatedProgress;
     updatedMember.updatedAt = nowIso;
-    db.saveMemberForUnit(updatedMember, params.unitId);
+    db.saveMemberForUnit(updatedMember, params.unitId, { missionaryFieldsOnly: true });
   }
 
   return {
