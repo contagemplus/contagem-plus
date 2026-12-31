@@ -232,6 +232,12 @@ export function CallingEditSheet({
             calling.memberName.trim().toLowerCase() === formattedMemberName.toLowerCase())
       );
 
+    const isDynamicClassSubtopic =
+      mode === 'edit' &&
+      (finalTopic === 'Escola Dominical' || finalTopic === 'Primária') &&
+      Boolean(finalSubtopic) &&
+      (calling?.subtopic || '').trim().toLowerCase() === finalSubtopic.trim().toLowerCase();
+
     const savedCalling: UnitCalling = {
       id: calling?.id || `calling_${unitId}_${generateId()}`,
       unitId,
@@ -240,7 +246,8 @@ export function CallingEditSheet({
       title: finalTitle,
       memberId: formattedMemberName ? memberId : undefined,
       memberName: formattedMemberName ? formattedMemberName : undefined,
-      designation: isSameMember ? calling?.designation : undefined,
+      designation:
+        isSameMember || isDynamicClassSubtopic ? calling?.designation : undefined,
       dateAssigned: formattedMemberName && dateAssigned ? dateAssigned : undefined,
       order: calling?.order,
       // Se for create, é customizado (líder pode excluir). Se for edit, preserva isCustom (nunca promove oficial/undefined para custom).

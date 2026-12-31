@@ -36,6 +36,8 @@ export const STAKE_ORGANIZATION_ICONS: Record<string, string> = {
   'Bem-Estar e Autossuficiência': 'health_and_safety',
   'Instalações': 'domain',
   'Início do Serviço Militar': 'shield',
+  'Missionários de Serviço da Igreja': 'volunteer_activism',
+  'Adultos Solteiros': 'person',
   'Tecnologia': 'devices',
   'Chamados Adicionais': 'star',
 };

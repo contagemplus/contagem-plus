@@ -41,6 +41,10 @@ export default function StakeLeadershipPage() {
     void dbTick;
     return user ? canEditStakeModuleCard(user, 'conselho', 'lideranca', stakeId) : true;
   }, [user, stakeId, dbTick]);
+  const canImportSpreadsheet = useMemo(() => {
+    void dbTick;
+    return !user || canEditStakeModuleCard(user, 'gestao', 'base_dados_backup', stakeId);
+  }, [user, stakeId, dbTick]);
 
   const [callings, setCallings] = useState<UnitCalling[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -527,7 +531,7 @@ export default function StakeLeadershipPage() {
       <div className="space-y-3 pt-1">
         <BackButton href="/estaca/sumo" />
 
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">
               Liderança da Estaca
@@ -537,7 +541,17 @@ export default function StakeLeadershipPage() {
             </p>
           </div>
           {canEdit && (
-            <div className="shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {canImportSpreadsheet && (
+                <Link
+                  href="/estaca/gestao/base-dados/importar-chamados?scope=stake"
+                  id="btn-import-stake-callings-spreadsheet"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl border border-outline-variant/60 bg-surface text-on-surface font-semibold text-sm hover:bg-surface-container-low transition-colors"
+                >
+                  <MaterialSymbol name="upload_file" size={18} />
+                  <span>Importar planilha</span>
+                </Link>
+              )}
               <PrimaryButton iconLeft="add" onClick={handleOpenCreate}>
                 <span className="hidden sm:inline">Novo Chamado</span>
                 <span className="sm:hidden">Novo</span>

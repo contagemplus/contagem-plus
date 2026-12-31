@@ -420,7 +420,7 @@ export default function ChamadosPage() {
   const vacantCallings = totalCallings - assignedCallings;
 
   // Renderizador de um chamado individual
-  const renderCallingItem = (calling: UnitCalling) => {
+  const renderCallingItem = (calling: UnitCalling, suppressDesignationBadge = false) => {
     const isAssigned = Boolean(calling.memberName?.trim());
     
     // Identifica o gênero do membro designado para ajustar o título gramaticalmente
@@ -466,7 +466,7 @@ export default function ChamadosPage() {
           </span>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            {calling.designation && (
+            {calling.designation && !suppressDesignationBadge && (
               <span className="text-xs font-semibold text-on-info-container bg-info-container rounded-full px-2.5 py-0.5">
                 {calling.designation}
               </span>
@@ -953,13 +953,20 @@ export default function ChamadosPage() {
                                       className="text-primary shrink-0" 
                                     />
                                     <div className="flex flex-col min-w-0">
-                                      <span className="text-sm font-semibold text-on-surface truncate">
-                                        {displaySubTitle}
-                                      </span>
-                                      <span className="text-[11px] text-on-surface-variant">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-sm font-semibold text-on-surface truncate">
+                                          {displaySubTitle}
+                                        </span>
+                                        {sub.description && (
+                                          <span className="text-xs font-semibold bg-info-container text-on-info-container px-2 py-0.5 rounded-full">
+                                            {sub.description}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-xs text-on-surface-variant">
                                         {sub.callings.length} {sub.callings.length === 1 ? 'chamado' : 'chamados'}
                                         {subVacant > 0 && (
-                                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-info-container text-info-deep px-1.5 py-0.5 rounded ml-1 shadow-xs">
+                                          <span className="inline-flex items-center gap-1 text-xs font-semibold bg-info-container text-info-deep px-1.5 py-0.5 rounded ml-1 shadow-xs">
                                             · {subVacant} em aberto
                                           </span>
                                         )}
@@ -978,7 +985,9 @@ export default function ChamadosPage() {
                                 <div className="t-acc-panel" aria-hidden={!isSubExpanded}>
                                   <div className="t-acc-panel-inner">
                                     <div className="border-t border-outline-variant/30 divide-y divide-outline-variant/20 bg-surface">
-                                      {sub.callings.map(calling => renderCallingItem(calling))}
+                                      {sub.callings.map(calling =>
+                                        renderCallingItem(calling, Boolean(sub.description))
+                                      )}
                                     </div>
                                   </div>
                                 </div>

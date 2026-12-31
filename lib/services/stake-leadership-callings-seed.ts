@@ -35,6 +35,10 @@ export const OFFICIAL_STAKE_CALLING_TEMPLATES: CallingTemplateItem[] = [
   { topic: 'Moças da Estaca', title: 'Secretária', isCustom: true },
 
   // 5. Escola Dominical
+  { topic: 'Escola Dominical', title: 'Presidente' },
+  { topic: 'Escola Dominical', title: 'Primeiro Conselheiro' },
+  { topic: 'Escola Dominical', title: 'Segundo Conselheiro' },
+  { topic: 'Escola Dominical', title: 'Secretário' },
   { topic: 'Escola Dominical', title: 'Coordenadora de Ensino', isCustom: true },
 
   // 6. Primária da Estaca
@@ -94,7 +98,10 @@ export const OFFICIAL_STAKE_CALLING_TEMPLATES: CallingTemplateItem[] = [
   // 18. Início do Serviço Militar
   { topic: 'Início do Serviço Militar', title: 'Especialista de Início do Serviço Militar' },
 
-  // 19. Tecnologia
+  // 19. Missionários de Serviço da Igreja
+  { topic: 'Missionários de Serviço da Igreja', title: 'Missionário de Serviço da Igreja da Estaca' },
+
+  // 20. Tecnologia
   { topic: 'Tecnologia', title: 'Especialista de Tecnologia' },
 
   // 20. Chamados Adicionais

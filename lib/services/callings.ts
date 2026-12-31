@@ -133,14 +133,14 @@ export const OFFICIAL_CALLING_TEMPLATES: CallingTemplateItem[] = [
   { topic: 'Escola Dominical', title: 'Primeiro (a) Conselheiro (a)' },
   { topic: 'Escola Dominical', title: 'Segundo (a) Conselheiro (a)' },
   { topic: 'Escola Dominical', title: 'Secretário (a)' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho JAS', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Casados', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho MAS', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Novos Amigos', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Online', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 11 a 13', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 14 e 15', title: 'Professor(a) da Escola Dominical' },
-  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 16 a 18', title: 'Professor(a) da Escola Dominical' },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho JAS', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Casados', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho MAS', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Novos Amigos', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho Online', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 11 a 13', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 14 e 15', title: 'Professor(a) da Escola Dominical', isCustom: true },
+  { topic: 'Escola Dominical', subtopic: 'Doutrina Evangelho ORM 16 a 18', title: 'Professor(a) da Escola Dominical', isCustom: true },
   { topic: 'Escola Dominical', subtopic: 'Professores Não Designados', title: 'Professor(a) da Escola Dominical' },
   { topic: 'Escola Dominical', subtopic: 'Centro de Recursos', title: 'Especialista do Centro de Recursos' },
 
@@ -647,6 +647,7 @@ export function seedDefaultCallingsForUnit(
  */
 export interface CallingSubgroup {
   subtopic: string;
+  description?: string;
   callings: UnitCalling[];
 }
 
@@ -875,13 +876,42 @@ export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroup
     // Ordena chamados diretos por order
     entry.direct.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
-    // Ordena subtópicos pela ordem canônica oficial
+    // Ordena subtópicos pela ordem canônica oficial, posicionando turmas dinâmicas
+    // de Escola Dominical e Primária na faixa correta (antes de "Professores Não Designados" / "Centro de Recursos" / "Atividades").
+    const isSundaySchool = normTopic === normalizeCallingLookup('Escola Dominical');
+    const isPrimary = normTopic === normalizeCallingLookup('Primária');
+    const getSubgroupRank = (normSub: string): [number, number] => {
+      const key = `${normTopic}:::${normSub}`;
+      const subCallings = entry.subs.get(normSub)?.callings || [];
+      const minOrder = subCallings.reduce((min, item) => Math.min(min, item.order ?? 9999), 9999);
+
+      if (isSundaySchool) {
+        if (normSub === normalizeCallingLookup('Professores Não Designados')) return [2, 0];
+        if (normSub === normalizeCallingLookup('Centro de Recursos')) return [3, 0];
+        if (subtopicOrderMap.has(key)) return [1, subtopicOrderMap.get(key)!];
+        return [1, 500 + minOrder];
+      }
+
+      if (isPrimary) {
+        if (normSub === normalizeCallingLookup('Música')) return [0, 0];
+        if (normSub === normalizeCallingLookup('Raios de Sol')) return [2, 0];
+        if (normSub === normalizeCallingLookup('Berçário')) return [2, 1];
+        if (normSub === normalizeCallingLookup('Professores Não Designados')) return [3, 0];
+        if (normSub === normalizeCallingLookup('Atividade da Primária - Meninos')) return [4, 0];
+        if (normSub === normalizeCallingLookup('Atividade da Primária - Meninas')) return [4, 1];
+        if (subtopicOrderMap.has(key)) return [1, subtopicOrderMap.get(key)!];
+        return [1, 500 + minOrder];
+      }
+
+      if (subtopicOrderMap.has(key)) return [0, subtopicOrderMap.get(key)!];
+      return [1, minOrder];
+    };
+
     const sortedNormSubs = Array.from(entry.subs.keys()).sort((a, b) => {
-      const keyA = `${normTopic}:::${a}`;
-      const keyB = `${normTopic}:::${b}`;
-      const oA = subtopicOrderMap.has(keyA) ? subtopicOrderMap.get(keyA)! : 999;
-      const oB = subtopicOrderMap.has(keyB) ? subtopicOrderMap.get(keyB)! : 999;
-      return oA - oB;
+      const [bucketA, orderA] = getSubgroupRank(a);
+      const [bucketB, orderB] = getSubgroupRank(b);
+      if (bucketA !== bucketB) return bucketA - bucketB;
+      return orderA - orderB;
     });
 
     const subgroups: CallingSubgroup[] = [];
@@ -894,8 +924,22 @@ export function groupCallingsHierarchical(callings: UnitCalling[]): CallingGroup
       topicTotal += subEntry.callings.length;
       topicAssigned += subEntry.callings.filter(c => Boolean(c.memberName?.trim())).length;
 
+      let description: string | undefined = undefined;
+      if (isSundaySchool || isPrimary) {
+        const descSet = new Set<string>();
+        for (const item of subEntry.callings) {
+          if (item.designation && item.designation.trim()) {
+            descSet.add(item.designation.trim());
+          }
+        }
+        if (descSet.size === 1) {
+          description = Array.from(descSet)[0];
+        }
+      }
+
       subgroups.push({
         subtopic: subEntry.label,
+        description,
         callings: subEntry.callings,
       });
     }
