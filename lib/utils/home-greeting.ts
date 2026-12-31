@@ -128,9 +128,8 @@ export function resolveHomeGreetingHeader(
 
   if (
     !trimmedRaw ||
-    (!account.memberId &&
-      (trimmedRaw.toLowerCase() === trimmedUsername ||
-        (trimmedCalling && trimmedRaw.toLowerCase() === trimmedCalling.toLowerCase())))
+    trimmedRaw.toLowerCase() === trimmedUsername ||
+    (trimmedCalling && trimmedRaw.toLowerCase() === trimmedCalling.toLowerCase())
   ) {
     return { title: 'Visão Geral', isPersonalized: false };
   }

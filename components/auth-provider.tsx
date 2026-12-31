@@ -171,6 +171,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 unitAccessScope?: 'full' | 'missionary_coordination' | null;
                 unitFullAccess?: boolean;
                 delegatedUnitIds?: string[];
+                callingTitle?: string | null;
+                memberName?: string | null;
               };
             };
             if (!cancelled && data.session) {
@@ -186,6 +188,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   unitAccessScope: data.session.unitAccessScope,
                   unitFullAccess: data.session.unitFullAccess,
                   delegatedUnitIds: data.session.delegatedUnitIds,
+                  callingTitle: data.session.callingTitle,
+                  memberName: data.session.memberName,
                 },
                 { force: sessionAttempt > 0 }
               );

@@ -5,6 +5,7 @@ import {
   getTimeOfDayGreeting,
   resolveHomeGreetingHeader,
 } from '../home-greeting';
+import { buildDbDataFromSupabaseRows } from '../../supabase/client-hydrator';
 import type { User, UserAccount } from '../../types';
 
 function makeAccount(overrides: Partial<UserAccount>): UserAccount {
@@ -197,5 +198,76 @@ describe('Home greeting helper (saudação personalizada)', () => {
       }),
       { title: 'Visão Geral', isPersonalized: false }
     );
+
+    // Mesmo com memberId preenchido, nunca duplica chamado ou username como nome
+    assert.deepEqual(
+      resolveHomeGreetingHeader({
+        user,
+        mounted: true,
+        accountOverride: makeAccount({
+          memberId: 'mem_fora_rls',
+          memberName: 'Sumo Conselheiro',
+          callingTitle: 'Sumo Conselheiro',
+        }),
+        visitingStakeUserOverride: null,
+      }),
+      { title: 'Visão Geral', isPersonalized: false }
+    );
+  });
+
+  it('usa session.memberName na hidratação quando o próprio membro do Sumo Conselheiro está fora da RLS da unidade delegada', () => {
+    const dbData = buildDbDataFromSupabaseRows(
+      {
+        userId: 'usr_sumo_syn',
+        username: 'lucas.almeida',
+        role: 'estaca',
+        stakeId: 'stake_syn',
+        accessMode: 'restrito',
+        delegatedUnitIds: ['unit_delegada'],
+        callingTitle: 'Sumo Conselheiro',
+        memberName: 'Lucas Henrique de Almeida',
+      },
+      {
+        stakes: [{ id: 'stake_syn', name: 'Estaca Sintética', status: 'active', created_at: '', updated_at: '' }],
+        units: [{ id: 'unit_delegada', stake_id: 'stake_syn', name: 'Ala Delegada', active: true }],
+        members: [], // RLS retornou apenas membros da ala delegada (o próprio membro pertence à ala de origem)
+        userProfiles: [
+          {
+            id: 'usr_sumo_syn',
+            stake_id: 'stake_syn',
+            unit_id: null,
+            member_id: 'mem_origem_fora_rls',
+            username: 'lucas.almeida',
+            email: 'lucas@exemplo.invalid',
+            role: 'estaca',
+            calling_title: 'Sumo Conselheiro',
+            access_mode: 'restrito',
+            unit_access_scope: null,
+            unit_full_access: true,
+            status: 'active',
+            created_at: '2026-01-01T00:00:00.000Z',
+            updated_at: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        userDelegations: [{ user_id: 'usr_sumo_syn', unit_id: 'unit_delegada' }],
+      }
+    );
+
+    const acc = (dbData.userAccounts || []).find((a) => a.id === 'usr_sumo_syn');
+    assert.ok(acc);
+    assert.equal(acc.memberName, 'Lucas Henrique de Almeida');
+
+    const header = resolveHomeGreetingHeader({
+      user: { id: 'usr_sumo_syn', username: 'lucas.almeida', role: 'estaca', stakeId: 'stake_syn' },
+      mounted: true,
+      now: new Date(2026, 0, 1, 20, 0),
+      accountOverride: acc,
+      visitingStakeUserOverride: null,
+    });
+    assert.deepEqual(header, {
+      title: 'Boa noite, Lucas de Almeida',
+      subtitle: 'Sumo Conselheiro',
+      isPersonalized: true,
+    });
   });
 });
