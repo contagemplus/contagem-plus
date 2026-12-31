@@ -6,7 +6,16 @@ import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/storage';
 import { Input, PrimaryButton, SecondaryButton, MaterialSymbol, UnitIcon, StepTransition } from '@/components/design-system';
 import { verifyUserPassword } from '@/lib/services/account-management';
-import { getHomePathForUser } from '@/lib/services/account-permissions';
+import {
+  canAccessAllStakeUnits,
+  getHomePathForUser,
+  getUserResponsibleUnitIds,
+} from '@/lib/services/account-permissions';
+import {
+  extractUnitIdFromPath,
+  resolveSafePostLoginPath,
+} from '@/lib/utils/post-login-redirect';
+import { setMemoryStakeUser } from '@/lib/services/access-switching';
 import {
   getUserAccessSwitchInfo,
   switchActiveUnit,
@@ -121,9 +130,60 @@ export default function Login() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('selecao') === '1') return;
-      window.location.replace(getHomePathForUser(user));
+      const safeNext = resolveSafePostLoginPath(params.get('next'), user);
+      if (safeNext) {
+        window.location.replace(safeNext);
+      } else {
+        window.location.replace(getHomePathForUser(user));
+      }
     }
   }, [isLoading, user, step]);
+
+  const redirectAfterSuccessfulLogin = (sessionUser: User, isStakeLeaderFlag: boolean): boolean => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    const safeNext = resolveSafePostLoginPath(params.get('next'), sessionUser);
+    if (!safeNext) return false;
+
+    if (sessionUser.role === 'unidade' || !isStakeLeaderFlag) {
+      navigateTo(safeNext);
+      return true;
+    }
+
+    if (safeNext.startsWith('/estaca/')) {
+      navigateTo(safeNext);
+      return true;
+    }
+
+    // Líder da Estaca acessando deep link de unidade (ex.: Frequência Retroativa)
+    const targetUnitId = extractUnitIdFromPath(safeNext);
+    if (targetUnitId) {
+      const canAccess =
+        canAccessAllStakeUnits(sessionUser, sessionUser.stakeId) ||
+        getUserResponsibleUnitIds(sessionUser, sessionUser.stakeId).includes(targetUnitId);
+      if (canAccess) {
+        const storage = rememberMe ? localStorage : sessionStorage;
+        const other = rememberMe ? sessionStorage : localStorage;
+        const visitingUser: User = {
+          id: sessionUser.id,
+          username: sessionUser.username,
+          role: 'unidade',
+          stakeId: sessionUser.stakeId,
+          unitId: targetUnitId,
+        };
+        other.removeItem('contagem_stake_user');
+        other.removeItem('auth_user');
+        storage.setItem('contagem_stake_user', JSON.stringify(sessionUser));
+        storage.setItem('auth_user', JSON.stringify(visitingUser));
+        setMemoryStakeUser(sessionUser);
+        setSessionUser?.(visitingUser);
+        navigateTo(safeNext);
+        return true;
+      }
+    }
+
+    return false;
+  };
 
   const failValidation = (field: InvalidField, message: string) => {
     setError(message);
@@ -269,6 +329,10 @@ export default function Login() {
           });
         }
         setSessionUser?.(sessionUser);
+        if (redirectAfterSuccessfulLogin(sessionUser, sessionUser.role === 'estaca')) {
+          setIsSubmitting(false);
+          return;
+        }
         if (sessionUser.role === 'estaca') {
           setAuthenticatedStakeUser(sessionUser);
           setStep('select_base');
@@ -311,6 +375,10 @@ export default function Login() {
           userAccount?.accessArea === 'estaca' ||
           targetUsername.toLowerCase() === 'estaca';
 
+        if (loggedUser && redirectAfterSuccessfulLogin(loggedUser, isStakeLeader)) {
+          setIsSubmitting(false);
+          return;
+        }
         if (isStakeLeader && loggedUser) {
           setAuthenticatedStakeUser(loggedUser);
           setStep('select_base');
@@ -413,6 +481,10 @@ export default function Login() {
       setSessionUser?.(sessionUser);
       setMfaFactorId(null);
       setTotpCode('');
+      if (redirectAfterSuccessfulLogin(sessionUser, sessionUser.role === 'estaca')) {
+        setIsSubmitting(false);
+        return;
+      }
       if (sessionUser.role === 'estaca') {
         setAuthenticatedStakeUser(sessionUser);
         setStep('select_base');

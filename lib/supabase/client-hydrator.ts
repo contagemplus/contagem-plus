@@ -20,6 +20,7 @@ import type {
   MissionaryGeneralTopics,
   MissionaryMeetingParticipant,
   MissionaryPersonDiscussion,
+  RetroactivePermission,
   SacramentalMeetingRecord,
   Stake,
   StakeAssignment,
@@ -526,6 +527,18 @@ interface ConferenceAttendanceEntryRowRaw {
   updated_at: string;
 }
 
+interface RetroactivePermissionRowRaw {
+  id: string;
+  stake_id: string;
+  unit_id: string;
+  target_sunday: string;
+  reason: string | null;
+  status: 'active' | 'used' | 'expired' | 'revoked';
+  expires_at: string;
+  used_at: string | null;
+  created_at: string;
+}
+
 export interface SupabaseHydrationRows {
   stakes: StakeRowRaw[];
   units: UnitRowRaw[];
@@ -559,6 +572,7 @@ export interface SupabaseHydrationRows {
   conferenceAssignments?: ConferencePayloadRowRaw[];
   conferenceAttendances?: ConferencePayloadRowRaw[];
   conferenceAttendanceEntries?: ConferenceAttendanceEntryRowRaw[];
+  retroactivePermissions?: RetroactivePermissionRowRaw[];
 }
 
 const STAKE_COLUMNS = 'id, name, status, created_at, updated_at';
@@ -615,6 +629,8 @@ const STAKE_CONFERENCE_SESSION_COLUMNS =
 const CONFERENCE_PAYLOAD_COLUMNS = 'id, stake_id, conference_id, unit_id, payload, created_at, updated_at';
 const CONFERENCE_ATTENDANCE_ENTRY_COLUMNS =
   'id, stake_id, conference_id, session_id, unit_id, is_visitors, recorded_by_user_id, recorded_by_name, sector_label, delta, client_operation_id, batch_operation_id, created_at, updated_at';
+const RETROACTIVE_PERMISSION_COLUMNS =
+  'id, stake_id, unit_id, target_sunday, reason, status, expires_at, used_at, created_at';
 const CONFERENCE_VISITORS_UNIT_KEY = '__conference_visitors__';
 
 function mapConferenceTransmissionsFromRaw(
@@ -1417,6 +1433,21 @@ export function buildDbDataFromSupabaseRows(
     };
   });
 
+  const retroactivePermissions: RetroactivePermission[] = (
+    rows.retroactivePermissions || []
+  ).map((row) => ({
+    id: row.id,
+    token: '',
+    stakeId: row.stake_id,
+    unitId: row.unit_id,
+    targetSunday: normalizeIsoDate(row.target_sunday) || '',
+    reason: row.reason || 'Autorizado pela Estaca',
+    createdAt: row.created_at || nowIso,
+    expiresAt: row.expires_at || undefined,
+    usedAt: row.used_at || undefined,
+    status: row.status,
+  }));
+
   return {
     users: Array.from(usersById.values()),
     stakes,
@@ -1448,7 +1479,7 @@ export function buildDbDataFromSupabaseRows(
     missionaryActions,
     unitCallings,
     stakeLeadershipCallings,
-    retroactivePermissions: [],
+    retroactivePermissions,
     userAccounts: Array.from(accountsById.values()),
     userInvites,
     passwordResetTokens: [],
@@ -1631,6 +1662,7 @@ export async function hydrateLocalStoreFromSupabase(
         conferenceAssignments,
         conferenceAttendances,
         conferenceAttendanceEntries,
+        retroactivePermissions,
       ] = await Promise.all([
         client
           .from('stakes')
@@ -1872,6 +1904,14 @@ export async function hydrateLocalStoreFromSupabase(
             .order('created_at', { ascending: false })
             .order('id', { ascending: true })
         ),
+        fetchPaginatedSecondaryRows<RetroactivePermissionRowRaw>(() =>
+          client
+            .from('retroactive_permissions')
+            .select(RETROACTIVE_PERMISSION_COLUMNS)
+            .eq('stake_id', session.stakeId)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+        ),
       ]);
 
       if (stakesRes.error) {
@@ -1938,6 +1978,7 @@ export async function hydrateLocalStoreFromSupabase(
         conferenceAssignments,
         conferenceAttendances,
         conferenceAttendanceEntries,
+        retroactivePermissions,
       });
 
       const store = options?.store ?? db;

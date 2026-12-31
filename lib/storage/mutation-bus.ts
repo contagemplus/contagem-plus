@@ -46,7 +46,12 @@ export type StorageMutationEvent =
   | { type: 'delete_family'; id: string; unitId?: string }
   | { type: 'save_unit_calling'; calling: UnitCalling; scope: 'unit' | 'stake' }
   | { type: 'delete_unit_calling'; id: string }
-  | { type: 'save_session'; session: AttendanceSession; records: AttendanceRecord[] }
+  | {
+      type: 'save_session';
+      session: AttendanceSession;
+      records: AttendanceRecord[];
+      retroactivePermissionId?: string;
+    }
   | { type: 'delete_session'; id: string; unitId?: string; sessionDate?: string; groupId?: string }
   | { type: 'save_sacramental_minute'; record: SacramentalMeetingRecord }
   | { type: 'delete_sacramental_minute'; id: string }

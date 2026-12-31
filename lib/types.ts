@@ -1071,8 +1071,9 @@ export interface RetroactivePermission {
   targetSunday: string;
   reason: string;
   createdAt: string;
+  expiresAt?: string;
   usedAt?: string;
-  status: 'active' | 'used' | 'expired';
+  status: 'active' | 'used' | 'expired' | 'revoked';
 }
 
 /**
