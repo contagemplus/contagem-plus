@@ -279,7 +279,20 @@ describe('Permissões de Usuários (/estaca/gestao/contas/permissoes)', () => {
     assert.ok(sumoUnits.length >= 1);
     assert.ok(sumoUnits.length < db.getUnitsByStake(CONTAGEM_STAKE_ID).length);
 
-    // Coordenação missionária: edita somente as unidades sob responsabilidade
+    // Coordenação missionária: como roberto.alves possui "Obra Missionária", inicia liberada para todas as alas
+    const missPermsAuto = getUserMissionaryPermissions(sumoUser, CONTAGEM_STAKE_ID);
+    assert.equal(missPermsAuto.canEditAll, true);
+    assert.equal(
+      missPermsAuto.editableUnitIds.length,
+      db.getUnitsByStake(CONTAGEM_STAKE_ID).filter((u) => u.active !== false).length
+    );
+
+    // Ao restringir explicitamente a Coordenação Missionária para a unidade designada, edita apenas sumoUnits
+    updateAccountPermissions(robertoAcc.id, {
+      accessMode: 'restrito',
+      highCouncilUnitScope: 'assigned_unit',
+      highCouncilMissionaryScope: 'assigned_unit',
+    });
     const missPerms = getUserMissionaryPermissions(sumoUser, CONTAGEM_STAKE_ID);
     assert.equal(missPerms.canEditAll, false);
     assert.deepEqual(missPerms.editableUnitIds, sumoUnits);

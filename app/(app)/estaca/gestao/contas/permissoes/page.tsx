@@ -29,9 +29,14 @@ import {
   type CallingPermissionMemberItem,
   type ModuleCardDefinition,
 } from "@/lib/services/account-permissions";
-import { UNIT_ACCESS_SCOPE_OPTIONS } from "@/lib/constants/account-management";
+import {
+  HIGH_COUNCIL_MISSIONARY_SCOPE_OPTIONS,
+  HIGH_COUNCIL_UNIT_SCOPE_OPTIONS,
+  UNIT_ACCESS_SCOPE_OPTIONS,
+} from "@/lib/constants/account-management";
 import type {
   AccountAccessMode,
+  HighCouncilUnitsScope,
   ModuleCardAccessLevel,
   UnitAccessScope,
 } from "@/lib/types";
@@ -255,6 +260,8 @@ function MemberPermissionRow({
     modules?: typeof permissions.modules;
     unitFullAccess?: boolean;
     unitAccessScope?: UnitAccessScope;
+    highCouncilUnitScope?: HighCouncilUnitsScope;
+    highCouncilMissionaryScope?: HighCouncilUnitsScope;
   }): Promise<boolean> => {
     if (!isSupabaseBackendEnabled()) return true;
     const res = await fetch(`/api/accounts/${account.id}`, {
@@ -414,6 +421,74 @@ function MemberPermissionRow({
     }
   };
 
+  const handleHighCouncilUnitScopeChange = async (nextScope: HighCouncilUnitsScope) => {
+    if (isInactiveAccount) {
+      toast.warning("Conta inativa. Reative o acesso em Editar usuário para alterar permissões.");
+      return;
+    }
+    const nextMissionaryScope: HighCouncilUnitsScope =
+      nextScope === "all_units"
+        ? "all_units"
+        : (item.matchedMissionaryResponsibilities?.length || 0) > 0
+          ? permissions.highCouncilMissionaryScope || "all_units"
+          : permissions.highCouncilMissionaryScope || "assigned_unit";
+    try {
+      const ok = await persistPermissionsPatch({
+        accessMode: "restrito",
+        modules: permissions.modules,
+        unitFullAccess: nextScope === "all_units" ? true : permissions.unitFullAccess,
+        highCouncilUnitScope: nextScope,
+        highCouncilMissionaryScope: nextMissionaryScope,
+      });
+      if (!ok) return;
+      updateAccountPermissions(account.id, {
+        accessMode: "restrito",
+        modules: permissions.modules,
+        unitFullAccess: nextScope === "all_units" ? true : permissions.unitFullAccess,
+        highCouncilUnitScope: nextScope,
+        highCouncilMissionaryScope: nextMissionaryScope,
+      });
+      toast.success(
+        nextScope === "all_units"
+          ? `${account.memberName} agora possui acesso a todas as unidades da Estaca.`
+          : `${account.memberName} agora acessa somente a unidade designada.`
+      );
+    } catch {
+      toast.error("Não foi possível atualizar o escopo de unidades do Sumo Conselheiro.");
+    }
+  };
+
+  const handleHighCouncilMissionaryScopeChange = async (nextScope: HighCouncilUnitsScope) => {
+    if (isInactiveAccount) {
+      toast.warning("Conta inativa. Reative o acesso em Editar usuário para alterar permissões.");
+      return;
+    }
+    try {
+      const ok = await persistPermissionsPatch({
+        accessMode: "restrito",
+        modules: permissions.modules,
+        unitFullAccess: permissions.unitFullAccess,
+        highCouncilUnitScope: permissions.highCouncilUnitScope || "assigned_unit",
+        highCouncilMissionaryScope: nextScope,
+      });
+      if (!ok) return;
+      updateAccountPermissions(account.id, {
+        accessMode: "restrito",
+        modules: permissions.modules,
+        unitFullAccess: permissions.unitFullAccess,
+        highCouncilUnitScope: permissions.highCouncilUnitScope || "assigned_unit",
+        highCouncilMissionaryScope: nextScope,
+      });
+      toast.success(
+        nextScope === "all_units"
+          ? `Coordenação Missionária de todas as alas liberada para ${account.memberName}.`
+          : `Coordenação Missionária de ${account.memberName} restrita à unidade designada.`
+      );
+    } catch {
+      toast.error("Não foi possível atualizar o escopo da Coordenação Missionária.");
+    }
+  };
+
   const handleResetDefaults = async () => {
     if (isInactiveAccount) return;
     const defaults = buildDefaultPermissionsForAccount(account);
@@ -429,6 +504,8 @@ function MemberPermissionRow({
         modules: defaults.modules,
         unitFullAccess: defaults.unitFullAccess,
         unitAccessScope: defaults.unitAccessScope,
+        highCouncilUnitScope: defaults.highCouncilUnitScope,
+        highCouncilMissionaryScope: defaults.highCouncilMissionaryScope,
       });
       if (!ok) return;
       updateAccountPermissions(account.id, defaults);
@@ -554,12 +631,29 @@ function MemberPermissionRow({
                 )}
               </div>
 
-              {item.assignedUnitLabel && (
-                <div className="sm:col-span-2 flex items-center gap-1.5 text-xs font-semibold text-management">
-                  <MaterialSymbol name="verified" size={14} />
+              {(isGeral || permissions.highCouncilUnitScope === "all_units") ? (
+                <div className="sm:col-span-2 flex items-center gap-1.5 text-xs font-semibold text-on-success-container">
+                  <MaterialSymbol name="public" size={14} />
                   <span>
-                    Base da unidade designada ({item.assignedUnitLabel}): acesso completo garantido
+                    Base de todas as unidades da Estaca: acesso completo liberado
                   </span>
+                </div>
+              ) : (
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-management">
+                  {item.assignedUnitLabel && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <MaterialSymbol name="verified" size={14} />
+                      <span>
+                        Base da unidade designada ({item.assignedUnitLabel}): acesso completo garantido
+                      </span>
+                    </span>
+                  )}
+                  {permissions.highCouncilMissionaryScope === "all_units" && (
+                    <span className="inline-flex items-center gap-1 text-on-info-container">
+                      <MaterialSymbol name="public" size={14} />
+                      <span>Coordenação Missionária: todas as unidades</span>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -722,7 +816,163 @@ function MemberPermissionRow({
           </span>
         </div>
       ) : (
-        <div className="space-y-2.5 pt-1">
+        <div className="space-y-3 pt-1">
+          {item.isHighCouncil && (
+            <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low/60 p-3.5 space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+                    <MaterialSymbol name="apartment" size={16} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-on-surface">
+                      Acesso às alas/unidades da Estaca
+                    </p>
+                    <p className="text-xs text-on-surface-variant">
+                      Escolha se este Sumo Conselheiro acessa apenas a unidade designada ou todas as alas e ramos.
+                    </p>
+                  </div>
+                </div>
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                  role="radiogroup"
+                  aria-label={`Escopo de unidades da Estaca para ${account.memberName}`}
+                >
+                  {HIGH_COUNCIL_UNIT_SCOPE_OPTIONS.map((opt) => {
+                    const selected =
+                      (permissions.highCouncilUnitScope || "assigned_unit") === opt.value;
+                    const displayLabel =
+                      opt.value === "assigned_unit" && item.assignedUnitLabel
+                        ? `Somente ${item.assignedUnitLabel}`
+                        : opt.label;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        id={`btn-hc-unit-scope-${opt.value}-${account.id}`}
+                        disabled={isInactiveAccount}
+                        onClick={() => handleHighCouncilUnitScopeChange(opt.value)}
+                        className={cn(
+                          "text-left p-3 rounded-xl border transition-all min-h-[44px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-start gap-2.5",
+                          selected
+                            ? "border-primary bg-primary/8 text-on-surface shadow-xs"
+                            : "border-outline-variant/40 bg-surface text-on-surface hover:bg-surface-container"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0",
+                            selected ? "border-primary" : "border-outline"
+                          )}
+                        >
+                          {selected && <span className="w-2 h-2 rounded-full bg-primary" />}
+                        </span>
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span className="block text-xs font-bold leading-snug">
+                            {displayLabel}
+                          </span>
+                          <span className="block text-xs text-on-surface-variant leading-snug">
+                            {opt.description}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-outline-variant/25 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-full bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+                      <MaterialSymbol name="campaign" size={16} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-on-surface">
+                        Coordenação Missionária
+                      </p>
+                      {(item.matchedMissionaryResponsibilities?.length || 0) > 0 && (
+                        <p className="text-xs text-on-surface-variant">
+                          Designações missionárias:{" "}
+                          <strong className="text-on-surface">
+                            {item.matchedMissionaryResponsibilities!.join(", ")}
+                          </strong>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {(item.matchedMissionaryResponsibilities?.length || 0) > 0 && (
+                    <StatusChip
+                      label="Automático pela designação"
+                      variant="info"
+                    />
+                  )}
+                </div>
+
+                {permissions.highCouncilUnitScope === "all_units" ? (
+                  <div className="rounded-xl bg-info-container border border-info-border px-3 py-2.5 text-xs text-on-info-container flex items-center gap-2">
+                    <MaterialSymbol name="public" size={16} className="shrink-0" />
+                    <span>
+                      Todas as alas e ramos já estão liberados na Coordenação Missionária porque o acesso completo às unidades está ativo.
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                    role="radiogroup"
+                    aria-label={`Escopo da Coordenação Missionária para ${account.memberName}`}
+                  >
+                    {HIGH_COUNCIL_MISSIONARY_SCOPE_OPTIONS.map((opt) => {
+                      const selected =
+                        (permissions.highCouncilMissionaryScope || "assigned_unit") ===
+                        opt.value;
+                      const displayLabel =
+                        opt.value === "assigned_unit" && item.assignedUnitLabel
+                          ? `Somente ${item.assignedUnitLabel}`
+                          : opt.label;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          id={`btn-hc-missionary-scope-${opt.value}-${account.id}`}
+                          disabled={isInactiveAccount}
+                          onClick={() => handleHighCouncilMissionaryScopeChange(opt.value)}
+                          className={cn(
+                            "text-left p-3 rounded-xl border transition-all min-h-[44px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-start gap-2.5",
+                            selected
+                              ? "border-primary bg-primary/8 text-on-surface shadow-xs"
+                              : "border-outline-variant/40 bg-surface text-on-surface hover:bg-surface-container"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0",
+                              selected ? "border-primary" : "border-outline"
+                            )}
+                          >
+                            {selected && <span className="w-2 h-2 rounded-full bg-primary" />}
+                          </span>
+                          <span className="min-w-0 flex-1 space-y-0.5">
+                            <span className="block text-xs font-bold leading-snug">
+                              {displayLabel}
+                            </span>
+                            <span className="block text-xs text-on-surface-variant leading-snug">
+                              {opt.description}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           <ModulePermissionDropdown
             accountId={account.id}
             moduleKey="conselho"

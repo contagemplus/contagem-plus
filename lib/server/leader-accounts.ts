@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { STAKE_PRESIDENCY_CALLINGS } from '@/lib/constants/account-management';
+import {
+  STAKE_PRESIDENCY_CALLINGS,
+  hasMissionaryHighCouncilResponsibility,
+} from '@/lib/constants/account-management';
 import { writeServerAuditLog } from '@/lib/server/audit-log';
 import {
   isCrossSiteRequest,
@@ -14,7 +17,11 @@ import { checkDistributedRateLimit } from '@/lib/server/distributed-rate-limit';
 import { readBoundedJsonBody } from '@/lib/server/request-limits';
 import { isSupabaseBackendEnabled } from '@/lib/supabase/config';
 import { createSupabaseAdminClient } from '@/lib/supabase/server';
-import type { ModuleCardAccessLevel, UnitAccessScope } from '@/lib/types';
+import type {
+  HighCouncilUnitsScope,
+  ModuleCardAccessLevel,
+  UnitAccessScope,
+} from '@/lib/types';
 
 const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store',
@@ -48,6 +55,8 @@ export interface LeaderProfileDbRow {
       conselho?: Record<string, ModuleCardAccessLevel>;
       gestao?: Record<string, ModuleCardAccessLevel>;
     };
+    highCouncilUnitScope?: HighCouncilUnitsScope;
+    highCouncilMissionaryScope?: HighCouncilUnitsScope;
   } | null;
   status: 'pending' | 'active' | 'inactive';
   is_system_admin?: boolean;
@@ -65,6 +74,8 @@ export interface LeaderAccountsStore {
     id: string;
     name: string;
   } | null>;
+  listActiveUnitIdsInStake?: (stakeId: string) => Promise<string[]>;
+  getStakeSumoProfileUnitId?: (stakeId: string, memberId: string) => Promise<string | null>;
   findProfileByMemberInStake: (memberId: string, stakeId: string) => Promise<{
     id: string;
     status: 'pending' | 'active' | 'inactive';
@@ -91,7 +102,7 @@ export interface LeaderAccountsStore {
     access_mode: 'geral' | 'restrito';
     unit_access_scope: UnitAccessScope | null;
     unit_full_access: boolean;
-    permissions_override: null;
+    permissions_override: LeaderProfileDbRow['permissions_override'];
     status: 'pending';
     is_system_admin: false;
   }) => Promise<{ ok: true; createdAt: string } | { ok: false; error: string }>;
@@ -302,16 +313,41 @@ function sanitizeCardLevelMap(raw: unknown): Record<string, ModuleCardAccessLeve
   return clean;
 }
 
+function parseHighCouncilUnitsScope(value: unknown): HighCouncilUnitsScope | undefined {
+  if (value === 'all_units' || value === 'assigned_unit') {
+    return value;
+  }
+  return undefined;
+}
+
 function sanitizePermissionsOverride(
-  rawModules: unknown
-): { modules: { conselho: Record<string, ModuleCardAccessLevel>; gestao: Record<string, ModuleCardAccessLevel> } } | null {
-  if (!rawModules || typeof rawModules !== 'object' || Array.isArray(rawModules)) {
+  rawModules: unknown,
+  extras?: {
+    highCouncilUnitScope?: HighCouncilUnitsScope;
+    highCouncilMissionaryScope?: HighCouncilUnitsScope;
+  }
+): LeaderProfileDbRow['permissions_override'] {
+  const hasModules = Boolean(
+    rawModules && typeof rawModules === 'object' && !Array.isArray(rawModules)
+  );
+  const hasExtras = Boolean(
+    extras?.highCouncilUnitScope || extras?.highCouncilMissionaryScope
+  );
+  if (!hasModules && !hasExtras) {
     return null;
   }
-  const obj = rawModules as Record<string, unknown>;
+  const obj = hasModules ? (rawModules as Record<string, unknown>) : {};
   const conselho = sanitizeCardLevelMap(obj.conselho);
   const gestao = sanitizeCardLevelMap(obj.gestao);
-  return { modules: { conselho, gestao } };
+  return {
+    modules: { conselho, gestao },
+    ...(extras?.highCouncilUnitScope
+      ? { highCouncilUnitScope: extras.highCouncilUnitScope }
+      : {}),
+    ...(extras?.highCouncilMissionaryScope
+      ? { highCouncilMissionaryScope: extras.highCouncilMissionaryScope }
+      : {}),
+  };
 }
 
 function createDefaultStore(): LeaderAccountsStore {
@@ -341,6 +377,25 @@ function createDefaultStore(): LeaderAccountsStore {
         .maybeSingle();
       if (!data) return null;
       return { id: String(data.id), name: String(data.name) };
+    },
+    async listActiveUnitIdsInStake(stakeId) {
+      const { data } = await admin
+        .from('units')
+        .select('id')
+        .eq('stake_id', stakeId)
+        .eq('active', true);
+      return (data || []).map((row) => String(row.id));
+    },
+    async getStakeSumoProfileUnitId(stakeId, memberId) {
+      const { data } = await admin
+        .from('stake_sumo_profiles')
+        .select('unit_id')
+        .eq('stake_id', stakeId)
+        .eq('member_id', memberId)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return data?.unit_id ? String(data.unit_id) : null;
     },
     async findProfileByMemberInStake(memberId, stakeId) {
       const { data } = await admin
@@ -823,12 +878,33 @@ export async function handleCreateLeaderAccount(
     }
   }
 
+  const isStakeHighCouncil = accessArea === 'estaca' && callingTitle === 'Sumo Conselheiro';
+  const requestedHcUnitScope = isStakeHighCouncil
+    ? parseHighCouncilUnitsScope(body.highCouncilUnitScope) ?? 'assigned_unit'
+    : undefined;
+  const requestedHcMissionaryScope = isStakeHighCouncil
+    ? requestedHcUnitScope === 'all_units'
+      ? 'all_units'
+      : parseHighCouncilUnitsScope(body.highCouncilMissionaryScope) ??
+        (hasMissionaryHighCouncilResponsibility(sanitizedHc.responsibilities)
+          ? 'all_units'
+          : 'assigned_unit')
+    : undefined;
+  const initialPermissionsOverride: LeaderProfileDbRow['permissions_override'] =
+    isStakeHighCouncil
+      ? {
+          modules: { conselho: {}, gestao: {} },
+          highCouncilUnitScope: requestedHcUnitScope,
+          highCouncilMissionaryScope: requestedHcMissionaryScope,
+        }
+      : null;
+
   const isStakeGeneral = accessArea === 'estaca' && isStakePresidencyOrSecretaryCalling(callingTitle);
   const accessMode: 'geral' | 'restrito' = isStakeGeneral ? 'geral' : 'restrito';
   const unitFullAccess =
     accessArea === 'unidade'
       ? unitAccessScope === 'full'
-      : isStakeGeneral || callingTitle === 'Sumo Conselheiro';
+      : isStakeGeneral || isStakeHighCouncil;
 
   const authRes = await store.createAuthUser({
     email: buildPendingPlaceholderEmail(),
@@ -850,7 +926,7 @@ export async function handleCreateLeaderAccount(
     access_mode: accessMode,
     unit_access_scope: unitAccessScope,
     unit_full_access: unitFullAccess,
-    permissions_override: null,
+    permissions_override: initialPermissionsOverride,
     status: 'pending',
     is_system_admin: false,
   });
@@ -860,11 +936,17 @@ export async function handleCreateLeaderAccount(
     return NextResponse.json({ error: profileRes.error }, { status: 500, headers: NO_STORE_HEADERS });
   }
 
-  if (responsibleUnitId) {
+  const initialDelegatedUnitIds =
+    isStakeHighCouncil && requestedHcUnitScope === 'all_units' && store.listActiveUnitIdsInStake
+      ? await store.listActiveUnitIdsInStake(session.stakeId)
+      : responsibleUnitId
+        ? [responsibleUnitId]
+        : [];
+  if (initialDelegatedUnitIds.length > 0) {
     const delRes = await store.replaceUserDelegations({
       userId: authRes.userId,
       stakeId: session.stakeId,
-      unitIds: [responsibleUnitId],
+      unitIds: initialDelegatedUnitIds,
       grantedBy: session.userId,
     });
     if (!delRes.ok) {
@@ -968,6 +1050,10 @@ export async function handleCreateLeaderAccount(
         accessMode,
         unitAccessScope: unitAccessScope ?? undefined,
         unitFullAccess,
+        ...(requestedHcUnitScope ? { highCouncilUnitScope: requestedHcUnitScope } : {}),
+        ...(requestedHcMissionaryScope
+          ? { highCouncilMissionaryScope: requestedHcMissionaryScope }
+          : {}),
         createdAt: profileRes.createdAt,
       },
       invite: {
@@ -1143,15 +1229,80 @@ export async function handleUpdateLeaderAccount(
       );
     }
 
+    const existingUnitScope = parseHighCouncilUnitsScope(
+      target.permissions_override?.highCouncilUnitScope
+    );
+    const existingMissionaryScope = parseHighCouncilUnitsScope(
+      target.permissions_override?.highCouncilMissionaryScope
+    );
+    const requestedHcUnitScope = parseHighCouncilUnitsScope(body.highCouncilUnitScope);
+    const requestedHcMissionaryScope = parseHighCouncilUnitsScope(
+      body.highCouncilMissionaryScope
+    );
+    const isTargetHighCouncil =
+      (target.calling_title || '').toLowerCase().includes('sumo') ||
+      Boolean(existingUnitScope || existingMissionaryScope || requestedHcUnitScope || requestedHcMissionaryScope);
+    const nextHcUnitScope: HighCouncilUnitsScope | undefined =
+      requestedMode === 'restrito' && isTargetHighCouncil
+        ? requestedHcUnitScope ?? existingUnitScope ?? 'assigned_unit'
+        : undefined;
+    const nextHcMissionaryScope: HighCouncilUnitsScope | undefined =
+      requestedMode === 'restrito' && isTargetHighCouncil
+        ? nextHcUnitScope === 'all_units'
+          ? 'all_units'
+          : requestedHcMissionaryScope ?? existingMissionaryScope
+        : undefined;
+    const rawModulesPayload =
+      body.modules !== undefined ? body.modules : target.permissions_override?.modules;
+    const nextPermissionsOverride =
+      requestedMode === 'geral'
+        ? null
+        : sanitizePermissionsOverride(rawModulesPayload, {
+            highCouncilUnitScope: nextHcUnitScope,
+            highCouncilMissionaryScope: nextHcMissionaryScope,
+          });
+    const nextUnitFullAccess =
+      requestedMode === 'geral' || nextHcUnitScope === 'all_units' ? true : rawUnitFullAccess;
+
     const upd = await store.updateProfile(target.id, session.stakeId, {
       access_mode: requestedMode,
       unit_access_scope: null,
-      unit_full_access: requestedMode === 'geral' ? true : rawUnitFullAccess,
-      permissions_override: requestedMode === 'geral' ? null : sanitizedOverride,
+      unit_full_access: nextUnitFullAccess,
+      permissions_override: nextPermissionsOverride,
     });
     if (!upd.ok) {
       return NextResponse.json({ error: upd.error }, { status: 500, headers: NO_STORE_HEADERS });
     }
+
+    if (requestedMode === 'restrito' && requestedHcUnitScope) {
+      if (requestedHcUnitScope === 'all_units' && store.listActiveUnitIdsInStake) {
+        const allActiveIds = await store.listActiveUnitIdsInStake(session.stakeId);
+        const delRes = await store.replaceUserDelegations({
+          userId: target.id,
+          stakeId: session.stakeId,
+          unitIds: allActiveIds,
+          grantedBy: session.userId,
+        });
+        if (!delRes.ok) {
+          return NextResponse.json({ error: delRes.error }, { status: 500, headers: NO_STORE_HEADERS });
+        }
+      } else if (requestedHcUnitScope === 'assigned_unit') {
+        const assignedUnitId =
+          target.member_id && store.getStakeSumoProfileUnitId
+            ? await store.getStakeSumoProfileUnitId(session.stakeId, target.member_id)
+            : null;
+        const delRes = await store.replaceUserDelegations({
+          userId: target.id,
+          stakeId: session.stakeId,
+          unitIds: assignedUnitId ? [assignedUnitId] : [],
+          grantedBy: session.userId,
+        });
+        if (!delRes.ok) {
+          return NextResponse.json({ error: delRes.error }, { status: 500, headers: NO_STORE_HEADERS });
+        }
+      }
+    }
+
     await store.writeAuditLog({
       stakeId: session.stakeId,
       unitId: null,
@@ -1159,13 +1310,20 @@ export async function handleUpdateLeaderAccount(
       action: 'ACCOUNT_PERMISSIONS_UPDATED',
       entityType: 'user_profile',
       entityId: target.id,
-      metadata: { role: 'estaca', accessMode: requestedMode },
+      metadata: {
+        role: 'estaca',
+        accessMode: requestedMode,
+        ...(nextHcUnitScope ? { highCouncilUnitScope: nextHcUnitScope } : {}),
+        ...(nextHcMissionaryScope ? { highCouncilMissionaryScope: nextHcMissionaryScope } : {}),
+      },
     });
     return NextResponse.json(
       {
         ok: true,
         accessMode: requestedMode,
-        unitFullAccess: requestedMode === 'geral' ? true : rawUnitFullAccess,
+        unitFullAccess: nextUnitFullAccess,
+        ...(nextHcUnitScope ? { highCouncilUnitScope: nextHcUnitScope } : {}),
+        ...(nextHcMissionaryScope ? { highCouncilMissionaryScope: nextHcMissionaryScope } : {}),
       },
       { headers: NO_STORE_HEADERS }
     );
@@ -1288,8 +1446,32 @@ export async function handleUpdateLeaderAccount(
           : isStakePresidencyOrSecretaryCalling(callingTitle)
             ? 'geral'
             : 'restrito';
+    const isTargetSumo = callingTitle === 'Sumo Conselheiro';
+    const existingUnitScope =
+      parseHighCouncilUnitsScope(target.permissions_override?.highCouncilUnitScope) ??
+      'assigned_unit';
+    const requestedMissionaryScope = parseHighCouncilUnitsScope(
+      body.highCouncilMissionaryScope
+    );
+    const nextMissionaryScope: HighCouncilUnitsScope | undefined = isTargetSumo
+      ? existingUnitScope === 'all_units'
+        ? 'all_units'
+        : requestedMissionaryScope ??
+          (hasMissionaryHighCouncilResponsibility(sanitizedHc.responsibilities)
+            ? 'all_units'
+            : 'assigned_unit')
+      : undefined;
     const nextUnitFullAccess =
-      nextAccessMode === 'geral' ? true : callingTitle === 'Sumo Conselheiro' || target.unit_full_access;
+      nextAccessMode === 'geral' ? true : isTargetSumo || target.unit_full_access;
+    const nextPermissionsOverride: LeaderProfileDbRow['permissions_override'] =
+      nextAccessMode === 'geral'
+        ? null
+        : isTargetSumo
+          ? sanitizePermissionsOverride(target.permissions_override?.modules, {
+              highCouncilUnitScope: existingUnitScope,
+              highCouncilMissionaryScope: nextMissionaryScope,
+            })
+          : sanitizePermissionsOverride(target.permissions_override?.modules);
 
     const upd = await store.updateProfile(target.id, session.stakeId, {
       role: 'estaca',
@@ -1298,14 +1480,21 @@ export async function handleUpdateLeaderAccount(
       access_mode: nextAccessMode,
       unit_access_scope: null,
       unit_full_access: nextUnitFullAccess,
+      permissions_override: nextPermissionsOverride,
     });
     if (!upd.ok) {
       return NextResponse.json({ error: upd.error }, { status: 500, headers: NO_STORE_HEADERS });
     }
+    const nextDelegatedUnitIds =
+      isTargetSumo && existingUnitScope === 'all_units' && store.listActiveUnitIdsInStake
+        ? await store.listActiveUnitIdsInStake(session.stakeId)
+        : responsibleUnitId
+          ? [responsibleUnitId]
+          : [];
     const delRes = await store.replaceUserDelegations({
       userId: target.id,
       stakeId: session.stakeId,
-      unitIds: responsibleUnitId ? [responsibleUnitId] : [],
+      unitIds: nextDelegatedUnitIds,
       grantedBy: session.userId,
     });
     if (!delRes.ok) {

@@ -19,7 +19,7 @@ import { GestaoModuleGuard } from "@/components/stake/management/gestao-module-g
 import { useSafeAuth } from "@/components/auth-provider";
 import { HighCouncilAccountFields } from "@/components/stake/management/HighCouncilAccountFields";
 import { db } from "@/lib/storage";
-import { Member, Unit, UnitAccessScope } from "@/lib/types";
+import { Member, Unit, UnitAccessScope, HighCouncilUnitsScope } from "@/lib/types";
 import { mergeUnitCallingOptions, validateSupportDate } from "@/lib/utils/account-form";
 import { searchMembers } from "@/lib/utils/member-search";
 import {
@@ -34,6 +34,7 @@ import {
   STAKE_CALLING_OPTIONS,
   STAKE_PRESIDENCY_CALLINGS,
   UNIT_ACCESS_SCOPE_OPTIONS,
+  hasMissionaryHighCouncilResponsibility,
 } from "@/lib/constants/account-management";
 import {
   generateSuggestedUsername,
@@ -92,6 +93,8 @@ export default function NovoUsuarioPage() {
   const [assignmentType, setAssignmentType] = useState<"unidade" | "quorum_elderes">("unidade");
   const [selectedCounselorTitle, setSelectedCounselorTitle] = useState<string>("");
   const [selectedResponsibilities, setSelectedResponsibilities] = useState<string[]>([]);
+  const [highCouncilMissionaryScope, setHighCouncilMissionaryScope] =
+    useState<HighCouncilUnitsScope>("assigned_unit");
   const [isAuditor, setIsAuditor] = useState<boolean>(false);
 
   // 6. Campos de Unidade
@@ -196,6 +199,7 @@ export default function NovoUsuarioPage() {
     setAssignmentType("unidade");
     setSelectedCounselorTitle("");
     setSelectedResponsibilities([]);
+    setHighCouncilMissionaryScope("assigned_unit");
     setIsAuditor(false);
   };
 
@@ -441,9 +445,19 @@ export default function NovoUsuarioPage() {
 
   // Alterna responsabilidade no Sumo Conselho
   const handleToggleResponsibility = (code: string) => {
-    setSelectedResponsibilities((prev) =>
-      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
-    );
+    setSelectedResponsibilities((prev) => {
+      const next = prev.includes(code)
+        ? prev.filter((c) => c !== code)
+        : [...prev, code];
+      const prevHasMissionary = hasMissionaryHighCouncilResponsibility(prev);
+      const nextHasMissionary = hasMissionaryHighCouncilResponsibility(next);
+      if (!prevHasMissionary && nextHasMissionary) {
+        setHighCouncilMissionaryScope("all_units");
+      } else if (prevHasMissionary && !nextHasMissionary) {
+        setHighCouncilMissionaryScope("assigned_unit");
+      }
+      return next;
+    });
   };
 
   // Lista objetiva do que ainda falta preencher antes de liberar "Gerar convite"
@@ -528,6 +542,12 @@ export default function NovoUsuarioPage() {
       }
 
       const normalizedCallingTitle = formatCallingTitle(callingTitle);
+      const effectiveHighCouncilMissionaryScope: HighCouncilUnitsScope | undefined =
+        accessArea === "estaca" && normalizedCallingTitle === "Sumo Conselheiro"
+          ? hasMissionaryHighCouncilResponsibility(selectedResponsibilities)
+            ? highCouncilMissionaryScope
+            : "assigned_unit"
+          : undefined;
 
       if (isSupabaseBackendEnabled()) {
         const res = await fetch("/api/accounts", {
@@ -543,6 +563,9 @@ export default function NovoUsuarioPage() {
             unitId: accessArea === "unidade" ? selectedUnitId : undefined,
             unitAccessScope: accessArea === "unidade" ? unitAccessScope : undefined,
             highCouncilDetails,
+            ...(effectiveHighCouncilMissionaryScope
+              ? { highCouncilMissionaryScope: effectiveHighCouncilMissionaryScope }
+              : {}),
           }),
         });
         const data = (await res.json().catch(() => ({}))) as {
@@ -559,6 +582,8 @@ export default function NovoUsuarioPage() {
             status: "pending";
             accessMode: "geral" | "restrito";
             unitAccessScope?: UnitAccessScope;
+            highCouncilUnitScope?: HighCouncilUnitsScope;
+            highCouncilMissionaryScope?: HighCouncilUnitsScope;
             unitFullAccess: boolean;
             createdAt: string;
           };
@@ -601,6 +626,12 @@ export default function NovoUsuarioPage() {
             ...(data.account.unitAccessScope
               ? { unitAccessScope: data.account.unitAccessScope }
               : {}),
+            ...(data.account.highCouncilUnitScope
+              ? { highCouncilUnitScope: data.account.highCouncilUnitScope }
+              : {}),
+            ...(data.account.highCouncilMissionaryScope
+              ? { highCouncilMissionaryScope: data.account.highCouncilMissionaryScope }
+              : {}),
           },
           status: "pending",
           createdAt: data.account.createdAt,
@@ -641,6 +672,9 @@ export default function NovoUsuarioPage() {
         unitId: accessArea === "unidade" ? selectedUnitId : undefined,
         unitAccessScope: accessArea === "unidade" ? unitAccessScope : undefined,
         highCouncilDetails,
+        ...(effectiveHighCouncilMissionaryScope
+          ? { highCouncilMissionaryScope: effectiveHighCouncilMissionaryScope }
+          : {}),
       });
 
       setGeneratedInvite({
@@ -1131,6 +1165,9 @@ export default function NovoUsuarioPage() {
                       assignedResponsibilities={assignedResponsibilities}
                       selectedResponsibilities={selectedResponsibilities}
                       onToggleResponsibility={handleToggleResponsibility}
+                      missionaryScope={highCouncilMissionaryScope}
+                      onMissionaryScopeChange={setHighCouncilMissionaryScope}
+                      responsibleUnitName={unitMap.get(highCouncilUnitId)}
                       isAuditor={isAuditor}
                       onAuditorChange={setIsAuditor}
                       auditorSwitchId="switch-auditoria"

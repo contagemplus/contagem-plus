@@ -82,6 +82,147 @@ export function getUnitCallingOptions(unitNameOrType?: string): string[] {
   ];
 }
 
+export const HIGH_COUNCIL_MISSIONARY_RESPONSIBILITY_CODES = [
+  'Obra Missionária',
+  'Mais Missionários',
+  'Retenção',
+  'Reativação',
+  'VA3',
+  'VA5',
+  'VA6',
+  'RT3',
+  'RT8',
+] as const;
+
+const HIGH_COUNCIL_MISSIONARY_MATCHERS: ReadonlyArray<{
+  canonical: (typeof HIGH_COUNCIL_MISSIONARY_RESPONSIBILITY_CODES)[number];
+  codePrefix?: string;
+  phrases: readonly string[];
+}> = [
+  {
+    canonical: 'Obra Missionária',
+    phrases: ['obra missionaria'],
+  },
+  {
+    canonical: 'Mais Missionários',
+    phrases: ['mais missionarios', 'mais missionario'],
+  },
+  {
+    canonical: 'Retenção',
+    phrases: ['retencao'],
+  },
+  {
+    canonical: 'Reativação',
+    phrases: ['reativacao'],
+  },
+  {
+    canonical: 'VA3',
+    codePrefix: 'va3',
+    phrases: ['membros retornando'],
+  },
+  {
+    canonical: 'VA5',
+    codePrefix: 'va5',
+    phrases: ['batismos de conversos', 'batismos e conversos'],
+  },
+  {
+    canonical: 'VA6',
+    codePrefix: 'va6',
+    phrases: ['missionarios servindo'],
+  },
+  {
+    canonical: 'RT3',
+    codePrefix: 'rt3',
+    phrases: ['futuros missionarios'],
+  },
+  {
+    canonical: 'RT8',
+    codePrefix: 'rt8',
+    phrases: ['conversos recentes'],
+  },
+];
+
+function normalizeResponsibilityToken(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Retorna a lista sem duplicatas das designações voltadas para a obra missionária
+ * presentes nas responsabilidades selecionadas para um Sumo Conselheiro.
+ */
+export function getMatchedMissionaryResponsibilities(
+  responsibilities?: readonly string[] | null
+): string[] {
+  if (!Array.isArray(responsibilities) || responsibilities.length === 0) return [];
+  const matched = new Set<string>();
+
+  for (const raw of responsibilities) {
+    if (typeof raw !== 'string') continue;
+    const norm = normalizeResponsibilityToken(raw);
+    if (!norm) continue;
+
+    for (const matcher of HIGH_COUNCIL_MISSIONARY_MATCHERS) {
+      if (matcher.codePrefix) {
+        const codeRegex = new RegExp(`^${matcher.codePrefix}(?:\\b|[^a-z0-9])`);
+        if (codeRegex.test(norm)) {
+          matched.add(matcher.canonical);
+          continue;
+        }
+      }
+      if (matcher.phrases.some((phrase) => norm.includes(phrase))) {
+        matched.add(matcher.canonical);
+      }
+    }
+  }
+
+  return Array.from(matched);
+}
+
+/**
+ * Indica se alguma das responsabilidades do Sumo Conselheiro é voltada para a obra missionária,
+ * liberando por padrão o acesso à Coordenação Missionária de todas as alas.
+ */
+export function hasMissionaryHighCouncilResponsibility(
+  responsibilities?: readonly string[] | null
+): boolean {
+  return getMatchedMissionaryResponsibilities(responsibilities).length > 0;
+}
+
+export const HIGH_COUNCIL_UNIT_SCOPE_OPTIONS = [
+  {
+    value: 'assigned_unit' as const,
+    label: 'Somente ala/unidade designada',
+    description:
+      'Acessa a base, membros, frequência e indicadores apenas da unidade sob sua responsabilidade.',
+  },
+  {
+    value: 'all_units' as const,
+    label: 'Todas as alas/unidades da Estaca',
+    description:
+      'Acessa a base, membros, frequência, indicadores e Coordenação Missionária de todas as alas e ramos.',
+  },
+] as const;
+
+export const HIGH_COUNCIL_MISSIONARY_SCOPE_OPTIONS = [
+  {
+    value: 'all_units' as const,
+    label: 'Todas as alas/unidades da Estaca',
+    description:
+      'Pode acompanhar e lançar reuniões de Coordenação Missionária em todas as alas e ramos.',
+  },
+  {
+    value: 'assigned_unit' as const,
+    label: 'Somente ala/unidade designada',
+    description:
+      'Acompanha e lança reuniões de Coordenação Missionária apenas na unidade designada.',
+  },
+] as const;
+
 export const UNIT_ACCESS_SCOPE_OPTIONS = [
   {
     value: 'full' as const,

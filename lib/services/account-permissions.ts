@@ -1,7 +1,12 @@
 import { db } from '../storage';
+import {
+  getMatchedMissionaryResponsibilities,
+  hasMissionaryHighCouncilResponsibility,
+} from '../constants/account-management';
 import type {
   AccountAccessMode,
   AccountModuleCardPermissions,
+  HighCouncilUnitsScope,
   ModuleCardAccessLevel,
   UnitAccessScope,
   User,
@@ -118,6 +123,7 @@ export interface CallingPermissionMemberItem {
   isUnitLeader: boolean;
   assignedUnitLabel?: string;
   sumoDetails?: SumoMemberAssignmentsDisplay;
+  matchedMissionaryResponsibilities?: string[];
   permissions: UserAccountPermissions;
 }
 
@@ -191,6 +197,40 @@ export function getUnitAccessScopeForAccount(
 }
 
 /**
+ * Reúne as responsabilidades de um Sumo Conselheiro a partir da conta e do perfil do Sumo Conselho.
+ */
+export function collectHighCouncilResponsibilitiesForAccount(
+  account: Pick<UserAccount, 'memberId' | 'stakeId' | 'highCouncilDetails'>,
+  stakeId?: string
+): string[] {
+  const raw = new Set<string>();
+  for (const r of account.highCouncilDetails?.responsibilities || []) {
+    if (r?.trim()) raw.add(r.trim());
+  }
+
+  const effectiveStakeId = stakeId || account.stakeId || CONTAGEM_STAKE_ID;
+  if (account.memberId) {
+    try {
+      const sumoProfiles = db.getStakeSumoProfiles(effectiveStakeId);
+      const matched = sumoProfiles.find((p) => p.memberId === account.memberId);
+      if (matched?.responsibilities) {
+        for (const r of matched.responsibilities) {
+          if (r.type === 'VA' || r.type === 'RT') {
+            if (r.code?.trim()) raw.add(r.code.trim());
+          } else if (r.label?.trim()) {
+            raw.add(r.label.trim());
+          }
+        }
+      }
+    } catch {
+      // Ignora caso storage não esteja populado em testes isolados
+    }
+  }
+
+  return Array.from(raw);
+}
+
+/**
  * Retorna a configuração padrão de permissões de acordo com o chamado do usuário.
  */
 export function buildDefaultPermissionsForAccount(
@@ -217,6 +257,15 @@ export function buildDefaultPermissionsForAccount(
     const conselho = buildModuleMap(CONSELHO_MODULE_CARDS, 'visualizar');
     // Sumo Conselheiros precisam lançar e editar o controle mensal das alas sob sua responsabilidade
     conselho.coordenacao_missionaria = 'alterar';
+    const hcResponsibilities = collectHighCouncilResponsibilitiesForAccount(
+      account,
+      account.stakeId
+    );
+    const missionaryScope: HighCouncilUnitsScope = hasMissionaryHighCouncilResponsibility(
+      hcResponsibilities
+    )
+      ? 'all_units'
+      : 'assigned_unit';
     return {
       accessMode: 'restrito',
       modules: {
@@ -224,6 +273,8 @@ export function buildDefaultPermissionsForAccount(
         gestao: buildModuleMap(GESTAO_MODULE_CARDS, 'indisponivel'),
       },
       unitFullAccess: Boolean(account.highCouncilDetails?.responsibleUnitId),
+      highCouncilUnitScope: 'assigned_unit',
+      highCouncilMissionaryScope: missionaryScope,
     };
   }
 
@@ -273,8 +324,26 @@ export function resolveAccountPermissions(
     ...(saved.modules?.gestao || {}),
   };
 
+  const accessMode: AccountAccessMode = saved.accessMode === 'geral' ? 'geral' : 'restrito';
+  const isSumo = isHighCouncilTitle(account.callingTitle);
+  const highCouncilUnitScope: HighCouncilUnitsScope | undefined = isSumo
+    ? accessMode === 'geral'
+      ? 'all_units'
+      : saved.highCouncilUnitScope === 'all_units'
+        ? 'all_units'
+        : 'assigned_unit'
+    : undefined;
+  const highCouncilMissionaryScope: HighCouncilUnitsScope | undefined = isSumo
+    ? accessMode === 'geral' || highCouncilUnitScope === 'all_units'
+      ? 'all_units'
+      : saved.highCouncilMissionaryScope === 'assigned_unit' ||
+          saved.highCouncilMissionaryScope === 'all_units'
+        ? saved.highCouncilMissionaryScope
+        : defaults.highCouncilMissionaryScope
+    : undefined;
+
   return {
-    accessMode: saved.accessMode === 'geral' ? 'geral' : 'restrito',
+    accessMode,
     modules: {
       conselho,
       gestao,
@@ -283,6 +352,8 @@ export function resolveAccountPermissions(
       typeof saved.unitFullAccess === 'boolean'
         ? saved.unitFullAccess
         : defaults.unitFullAccess,
+    ...(highCouncilUnitScope ? { highCouncilUnitScope } : {}),
+    ...(highCouncilMissionaryScope ? { highCouncilMissionaryScope } : {}),
     updatedAt: saved.updatedAt,
   };
 }
@@ -403,6 +474,9 @@ export function listPermissionCallingGroups(
           sumoDetails.responsibleUnitName !== 'Não definida'
             ? sumoDetails.responsibleUnitName
             : undefined;
+        const matchedMissionaryResponsibilities = getMatchedMissionaryResponsibilities(
+          collectHighCouncilResponsibilitiesForAccount(acc, stakeId)
+        );
 
         sumoMembers.push({
           account: acc,
@@ -411,6 +485,7 @@ export function listPermissionCallingGroups(
           isUnitLeader: false,
           assignedUnitLabel: responsibleUnitName,
           sumoDetails,
+          matchedMissionaryResponsibilities,
           permissions: resolvedPermissions,
         });
       } else if (isStakePresidencyOrSecretaryTitle(acc.callingTitle)) {
@@ -518,6 +593,8 @@ export function updateAccountPermissions(
     modules?: Partial<AccountModuleCardPermissions>;
     unitFullAccess?: boolean;
     unitAccessScope?: UnitAccessScope;
+    highCouncilUnitScope?: HighCouncilUnitsScope;
+    highCouncilMissionaryScope?: HighCouncilUnitsScope;
   }
 ): UserAccount {
   const account = db.getUserAccount(accountId);
@@ -531,6 +608,25 @@ export function updateAccountPermissions(
     input.unitAccessScope === 'missionary_coordination' || input.unitAccessScope === 'full'
       ? input.unitAccessScope
       : getUnitAccessScopeForAccount(account);
+  const isSumo = account.accessArea === 'estaca' && isHighCouncilTitle(account.callingTitle);
+  const nextHighCouncilUnitScope: HighCouncilUnitsScope | undefined =
+    isSumo && input.accessMode === 'restrito'
+      ? input.highCouncilUnitScope === 'all_units' ||
+        input.highCouncilUnitScope === 'assigned_unit'
+        ? input.highCouncilUnitScope
+        : current.highCouncilUnitScope === 'all_units'
+          ? 'all_units'
+          : 'assigned_unit'
+      : undefined;
+  const nextHighCouncilMissionaryScope: HighCouncilUnitsScope | undefined =
+    isSumo && input.accessMode === 'restrito'
+      ? nextHighCouncilUnitScope === 'all_units'
+        ? 'all_units'
+        : input.highCouncilMissionaryScope === 'all_units' ||
+            input.highCouncilMissionaryScope === 'assigned_unit'
+          ? input.highCouncilMissionaryScope
+          : current.highCouncilMissionaryScope
+      : undefined;
 
   const nextPermissions: UserAccountPermissions =
     account.accessArea === 'unidade'
@@ -563,9 +659,15 @@ export function updateAccountPermissions(
                   },
                 },
           unitFullAccess:
-            typeof input.unitFullAccess === 'boolean'
-              ? input.unitFullAccess
-              : current.unitFullAccess,
+            nextHighCouncilUnitScope === 'all_units'
+              ? true
+              : typeof input.unitFullAccess === 'boolean'
+                ? input.unitFullAccess
+                : current.unitFullAccess,
+          ...(nextHighCouncilUnitScope ? { highCouncilUnitScope: nextHighCouncilUnitScope } : {}),
+          ...(nextHighCouncilMissionaryScope
+            ? { highCouncilMissionaryScope: nextHighCouncilMissionaryScope }
+            : {}),
           updatedAt: nowIso,
         };
 
@@ -734,7 +836,8 @@ export function getEffectivePermissionsForUser(
 }
 
 /**
- * Indica se o usuário possui Acesso Geral a todas as unidades da Estaca.
+ * Indica se o usuário possui acesso completo a todas as unidades da Estaca
+ * (Acesso Geral ou Sumo Conselheiro liberado para todas as alas/unidades).
  */
 export function canAccessAllStakeUnits(
   user: User | null,
@@ -742,7 +845,52 @@ export function canAccessAllStakeUnits(
 ): boolean {
   if (!user || user.role !== 'estaca') return false;
   const effectiveStakeId = user.stakeId || stakeId;
-  return getEffectivePermissionsForUser(user, effectiveStakeId).accessMode === 'geral';
+  const perms = getEffectivePermissionsForUser(user, effectiveStakeId);
+  return (
+    perms.accessMode === 'geral' ||
+    (perms.unitFullAccess !== false && perms.highCouncilUnitScope === 'all_units')
+  );
+}
+
+/**
+ * Indica se o usuário da Estaca pode acessar e lançar Coordenação Missionária em todas as alas/unidades.
+ * - Presidência / Secretariado (acesso geral): true.
+ * - Sumo Conselheiro com acesso a todas as unidades: true.
+ * - Sumo Conselheiro com designação missionária (sem restrição explícita para unidade designada): true.
+ */
+export function canAccessAllUnitsMissionaryCoordination(
+  user: User | null,
+  stakeId: string = CONTAGEM_STAKE_ID
+): boolean {
+  if (!user || user.role !== 'estaca') return false;
+  const effectiveStakeId = user.stakeId || stakeId;
+  const perms = getEffectivePermissionsForUser(user, effectiveStakeId);
+  if (perms.accessMode === 'geral') return true;
+  if (perms.highCouncilUnitScope === 'all_units') return true;
+  if (perms.highCouncilMissionaryScope === 'all_units') return true;
+  if (perms.highCouncilMissionaryScope === 'assigned_unit') return false;
+
+  const account = resolveUserAccountForSession(user, effectiveStakeId);
+  if (account) {
+    return hasMissionaryHighCouncilResponsibility(
+      collectHighCouncilResponsibilitiesForAccount(account, effectiveStakeId)
+    );
+  }
+
+  try {
+    const sumoProfiles = db.getStakeSumoProfiles(effectiveStakeId);
+    const matchedProfile = sumoProfiles.find((p) => p.memberId === user.id);
+    if (matchedProfile?.responsibilities) {
+      const labels = matchedProfile.responsibilities
+        .map((r) => (r.type === 'VA' || r.type === 'RT' ? r.code : r.label))
+        .filter((v): v is string => Boolean(v));
+      return hasMissionaryHighCouncilResponsibility(labels);
+    }
+  } catch {
+    // Ignora caso storage não esteja populado em testes isolados
+  }
+
+  return false;
 }
 
 /**

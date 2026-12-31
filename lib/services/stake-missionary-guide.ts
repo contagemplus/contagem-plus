@@ -5,8 +5,8 @@ import {
 } from '../types';
 import { db } from '../storage';
 import {
-  canAccessAllStakeUnits,
   canEditStakeModuleCard,
+  getEffectivePermissionsForUser,
 } from './account-permissions';
 import { generateId } from '../utils/id';
 
@@ -779,9 +779,9 @@ export function resetAllOriginalMissionaryGuideTopics(
  * Apenas usuários da Estaca com Acesso Geral (Presidência / Secretariado) e permissão de edição.
  */
 export function canManageMissionaryGuide(user: any, stakeId: string): boolean {
-  if (!user) return false;
+  if (!user || user.role !== 'estaca') return false;
   return (
-    canAccessAllStakeUnits(user, stakeId) &&
+    getEffectivePermissionsForUser(user, stakeId).accessMode === 'geral' &&
     canEditStakeModuleCard(user, 'conselho', 'coordenacao_missionaria', stakeId)
   );
 }
