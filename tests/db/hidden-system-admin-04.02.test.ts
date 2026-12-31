@@ -94,7 +94,7 @@ describe('04.02 — Conta superior oculta (is_system_admin) sob RLS estrito', ()
       .filter((f) => f.endsWith('.sql'))
       .sort();
 
-    assert.equal(migrationFiles.length, 9);
+    assert.equal(migrationFiles.length, 10);
     for (const file of migrationFiles) {
       await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'));
     }

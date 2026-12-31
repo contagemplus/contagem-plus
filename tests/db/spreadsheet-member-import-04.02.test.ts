@@ -80,7 +80,7 @@ describe('04.02 — Importação transacional de planilhas em PGlite (base limpa
       .readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    assert.equal(migrationFiles.length, 9);
+    assert.equal(migrationFiles.length, 10);
     for (const file of migrationFiles) {
       await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'));
     }
